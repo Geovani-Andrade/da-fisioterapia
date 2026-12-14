@@ -1,0 +1,47 @@
+export type TipoAtendimento = 'clinica' | 'domiciliar';
+
+export type StatusAtendimento = 'agendado' | 'realizado' | 'cancelado' | 'faltou';
+
+export interface Paciente {
+  id: string;
+  nome_completo: string;
+  telefone: string | null;
+  tipo_atendimento: TipoAtendimento;
+  endereco: string | null;
+  valor_sessao: number;
+  ativo: boolean;
+  observacoes: string | null;
+  criado_em: string;
+}
+
+export type NovoPaciente = Omit<Paciente, 'id' | 'criado_em'>;
+
+export interface Atendimento {
+  id: string;
+  paciente_id: string;
+  data_hora: string;
+  duracao_minutos?: number;
+  tipo_atendimento: TipoAtendimento;
+  status: StatusAtendimento;
+  valor: number;
+  pago: boolean;
+  data_pagamento: string | null;
+  observacoes: string | null;
+  criado_em: string;
+}
+
+export type NovoAtendimento = Omit<Atendimento, 'id' | 'criado_em'>;
+
+export interface ResumoFinanceiroPaciente {
+  id: string;
+  nome_completo: string;
+  telefone: string | null;
+  tipo_atendimento: TipoAtendimento;
+  valor_sessao: number;
+  ativo: boolean;
+  total_sessoes_realizadas: number;
+  sessoes_pagas: number;
+  sessoes_a_receber: number;
+  valor_a_receber: number;
+  valor_recebido: number;
+}
