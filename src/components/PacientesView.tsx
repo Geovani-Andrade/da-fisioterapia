@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
+  atualizarPaciente,
   cadastrarPaciente,
+  listarPacientes,
   listarResumoFinanceiroPacientes,
   quitarProximaSessaoPendente,
   registrarAtendimento,
 } from '../services/clinicaService';
 import type {
+  Paciente,
   ResumoFinanceiroPaciente,
   TipoAtendimento,
 } from '../types/clinica';
@@ -28,11 +31,15 @@ function formatarTipoAtendimento(tipo: TipoAtendimento): string {
 }
 
 export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
-  const [pacientes, setPacientes] = useState<ResumoFinanceiroPaciente[]>([]);
+  const [pacientesResumo, setPacientesResumo] = useState<
+    ResumoFinanceiroPaciente[]
+  >([]);
+  const [pacientesCadastro, setPacientesCadastro] = useState<Paciente[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
   const [mensagemSucesso, setMensagemSucesso] = useState<string | null>(null);
 
+  // Formulário de novo paciente
   const [nomeCompleto, setNomeCompleto] = useState('');
   const [telefone, setTelefone] = useState('');
   const [tipoAtendimento, setTipoAtendimento] =
@@ -42,12 +49,29 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
   const [observacoes, setObservacoes] = useState('');
   const [salvando, setSalvando] = useState(false);
 
+  // Edição de paciente existente
+  const [pacienteEditandoId, setPacienteEditandoId] = useState<string | null>(
+    null,
+  );
+  const [editNome, setEditNome] = useState('');
+  const [editTelefone, setEditTelefone] = useState('');
+  const [editTipo, setEditTipo] = useState<TipoAtendimento>('clinica');
+  const [editEndereco, setEditEndereco] = useState('');
+  const [editValorSessao, setEditValorSessao] = useState('');
+  const [editObservacoes, setEditObservacoes] = useState('');
+  const [editAtivo, setEditAtivo] = useState(true);
+  const [salvandoEdicao, setSalvandoEdicao] = useState(false);
+
   async function carregarDados() {
     try {
       setCarregando(true);
       setErro(null);
-      const lista = await listarResumoFinanceiroPacientes();
-      setPacientes(lista);
+      const [listaResumo, listaCompleta] = await Promise.all([
+        listarResumoFinanceiroPacientes(),
+        listarPacientes(),
+      ]);
+      setPacientesResumo(listaResumo);
+      setPacientesCadastro(listaCompleta);
     } catch (err) {
       setErro(
         err instanceof Error ? err.message : 'Erro ao carregar pacientes.',
@@ -62,7 +86,7 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
   }, []);
 
   const totaisGerais = useMemo(() => {
-    return pacientes.reduce(
+    return pacientesResumo.reduce(
       (acc, p) => {
         acc.realizadas += Number(p.total_sessoes_realizadas ?? 0);
         acc.pagas += Number(p.sessoes_pagas ?? 0);
@@ -79,7 +103,66 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
         valorRecebido: 0,
       },
     );
-  }, [pacientes]);
+  }, [pacientesResumo]);
+
+  function iniciarEdicao(paciente: Paciente) {
+    setPacienteEditandoId(paciente.id);
+    setEditNome(paciente.nome_completo);
+    setEditTelefone(paciente.telefone ?? '');
+    setEditTipo(paciente.tipo_atendimento);
+    setEditEndereco(paciente.endereco ?? '');
+    setEditValorSessao(String(paciente.valor_sessao));
+    setEditObservacoes(paciente.observacoes ?? '');
+    setEditAtivo(paciente.ativo);
+    setErro(null);
+    setMensagemSucesso(null);
+  }
+
+  function cancelarEdicao() {
+    setPacienteEditandoId(null);
+    setErro(null);
+  }
+
+  async function handleSalvarEdicao(e: FormEvent) {
+    e.preventDefault();
+    if (!pacienteEditandoId) return;
+
+    const valorNumerico = Number(editValorSessao.replace(',', '.'));
+    if (
+      !editNome.trim() ||
+      Number.isNaN(valorNumerico) ||
+      valorNumerico < 0
+    ) {
+      setErro('Informe o nome completo e um valor de sessão válido.');
+      return;
+    }
+
+    try {
+      setSalvandoEdicao(true);
+      setErro(null);
+      setMensagemSucesso(null);
+
+      await atualizarPaciente(pacienteEditandoId, {
+        nome_completo: editNome.trim(),
+        telefone: editTelefone.trim() || null,
+        tipo_atendimento: editTipo,
+        endereco: editTipo === 'domiciliar' ? editEndereco.trim() || null : null,
+        valor_sessao: valorNumerico,
+        ativo: editAtivo,
+        observacoes: editObservacoes.trim() || null,
+      });
+
+      setPacienteEditandoId(null);
+      setMensagemSucesso('Dados e observações do paciente atualizados.');
+      await carregarDados();
+    } catch (err) {
+      setErro(
+        err instanceof Error ? err.message : 'Erro ao atualizar paciente.',
+      );
+    } finally {
+      setSalvandoEdicao(false);
+    }
+  }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -188,92 +271,199 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
       </h2>
 
       {mostrarCadastro && (
-        <form onSubmit={handleSubmit} className="card">
-          <div className="form-grid">
-            <div className="field">
-              <label htmlFor="nome-paciente">Nome completo</label>
-              <input
-                id="nome-paciente"
-                type="text"
-                value={nomeCompleto}
-                onChange={(e) => setNomeCompleto(e.target.value)}
-                placeholder="Ex.: Maria Clara Silva"
-                required
-              />
-            </div>
-
-            <div className="field">
-              <label htmlFor="telefone-paciente">Telefone</label>
-              <input
-                id="telefone-paciente"
-                type="text"
-                value={telefone}
-                onChange={(e) => setTelefone(e.target.value)}
-                placeholder="Ex.: (35) 99999-9999"
-              />
-            </div>
-
-            <div className="field">
-              <label htmlFor="tipo-atendimento">Tipo de atendimento</label>
-              <select
-                id="tipo-atendimento"
-                value={tipoAtendimento}
-                onChange={(e) =>
-                  setTipoAtendimento(e.target.value as TipoAtendimento)
-                }
-              >
-                <option value="clinica">Clínica</option>
-                <option value="domiciliar">Domiciliar</option>
-              </select>
-            </div>
-
-            {tipoAtendimento === 'domiciliar' && (
+        <>
+          <form onSubmit={handleSubmit} className="card">
+            <h3>Novo Paciente</h3>
+            <div className="form-grid">
               <div className="field">
-                <label htmlFor="endereco-paciente">Endereço</label>
+                <label htmlFor="nome-paciente">Nome completo</label>
                 <input
-                  id="endereco-paciente"
+                  id="nome-paciente"
                   type="text"
-                  value={endereco}
-                  onChange={(e) => setEndereco(e.target.value)}
-                  placeholder="Rua, número e bairro"
+                  value={nomeCompleto}
+                  onChange={(e) => setNomeCompleto(e.target.value)}
+                  placeholder="Ex.: Maria Clara Silva"
+                  required
                 />
               </div>
-            )}
 
-            <div className="field">
-              <label htmlFor="valor-sessao">Valor da sessão (R$)</label>
-              <input
-                id="valor-sessao"
-                type="text"
-                value={valorSessao}
-                onChange={(e) => setValorSessao(e.target.value)}
-                placeholder="Ex.: 120 ou 120,00"
-                required
-              />
+              <div className="field">
+                <label htmlFor="telefone-paciente">Telefone</label>
+                <input
+                  id="telefone-paciente"
+                  type="text"
+                  value={telefone}
+                  onChange={(e) => setTelefone(e.target.value)}
+                  placeholder="Ex.: (35) 99999-9999"
+                />
+              </div>
+
+              <div className="field">
+                <label htmlFor="tipo-atendimento">Tipo de atendimento</label>
+                <select
+                  id="tipo-atendimento"
+                  value={tipoAtendimento}
+                  onChange={(e) =>
+                    setTipoAtendimento(e.target.value as TipoAtendimento)
+                  }
+                >
+                  <option value="clinica">Clínica</option>
+                  <option value="domiciliar">Domiciliar</option>
+                </select>
+              </div>
+
+              {tipoAtendimento === 'domiciliar' && (
+                <div className="field">
+                  <label htmlFor="endereco-paciente">Endereço</label>
+                  <input
+                    id="endereco-paciente"
+                    type="text"
+                    value={endereco}
+                    onChange={(e) => setEndereco(e.target.value)}
+                    placeholder="Rua, número e bairro"
+                  />
+                </div>
+              )}
+
+              <div className="field">
+                <label htmlFor="valor-sessao">Valor da sessão (R$)</label>
+                <input
+                  id="valor-sessao"
+                  type="text"
+                  value={valorSessao}
+                  onChange={(e) => setValorSessao(e.target.value)}
+                  placeholder="Ex.: 120 ou 120,00"
+                  required
+                />
+              </div>
+
+              <div className="field field-full">
+                <label htmlFor="observacoes-paciente">Observações</label>
+                <textarea
+                  id="observacoes-paciente"
+                  value={observacoes}
+                  onChange={(e) => setObservacoes(e.target.value)}
+                  placeholder="Detalhes clínicos, histórico, restrições, queixas, evolução..."
+                  rows={4}
+                />
+              </div>
             </div>
 
-            <div className="field field-full">
-              <label htmlFor="observacoes-paciente">Observações</label>
-              <textarea
-                id="observacoes-paciente"
-                value={observacoes}
-                onChange={(e) => setObservacoes(e.target.value)}
-                placeholder="Detalhes clínicos, histórico, restrições, queixas, evolução..."
-                rows={4}
-              />
+            <div style={{ marginTop: '14px' }}>
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={salvando}
+              >
+                {salvando ? 'Salvando...' : 'Cadastrar Paciente'}
+              </button>
             </div>
-          </div>
+          </form>
 
-          <div style={{ marginTop: '14px' }}>
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={salvando}
-            >
-              {salvando ? 'Salvando...' : 'Cadastrar Paciente'}
-            </button>
-          </div>
-        </form>
+          {pacienteEditandoId && (
+            <form onSubmit={handleSalvarEdicao} className="card">
+              <h3>Editando: {editNome}</h3>
+              <div className="form-grid">
+                <div className="field">
+                  <label htmlFor="edit-nome">Nome completo</label>
+                  <input
+                    id="edit-nome"
+                    type="text"
+                    value={editNome}
+                    onChange={(e) => setEditNome(e.target.value)}
+                    required
+                  />
+                </div>
+
+                <div className="field">
+                  <label htmlFor="edit-telefone">Telefone</label>
+                  <input
+                    id="edit-telefone"
+                    type="text"
+                    value={editTelefone}
+                    onChange={(e) => setEditTelefone(e.target.value)}
+                  />
+                </div>
+
+                <div className="field">
+                  <label htmlFor="edit-tipo">Tipo de atendimento</label>
+                  <select
+                    id="edit-tipo"
+                    value={editTipo}
+                    onChange={(e) =>
+                      setEditTipo(e.target.value as TipoAtendimento)
+                    }
+                  >
+                    <option value="clinica">Clínica</option>
+                    <option value="domiciliar">Domiciliar</option>
+                  </select>
+                </div>
+
+                {editTipo === 'domiciliar' && (
+                  <div className="field">
+                    <label htmlFor="edit-endereco">Endereço</label>
+                    <input
+                      id="edit-endereco"
+                      type="text"
+                      value={editEndereco}
+                      onChange={(e) => setEditEndereco(e.target.value)}
+                    />
+                  </div>
+                )}
+
+                <div className="field">
+                  <label htmlFor="edit-valor">Valor da sessão (R$)</label>
+                  <input
+                    id="edit-valor"
+                    type="text"
+                    value={editValorSessao}
+                    onChange={(e) => setEditValorSessao(e.target.value)}
+                    required
+                  />
+                </div>
+
+                <div className="field field-checkbox">
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={editAtivo}
+                      onChange={(e) => setEditAtivo(e.target.checked)}
+                    />
+                    Paciente ativo
+                  </label>
+                </div>
+
+                <div className="field field-full">
+                  <label htmlFor="edit-observacoes">Observações clínicas</label>
+                  <textarea
+                    id="edit-observacoes"
+                    value={editObservacoes}
+                    onChange={(e) => setEditObservacoes(e.target.value)}
+                    rows={5}
+                  />
+                </div>
+              </div>
+
+              <div className="actions-group" style={{ marginTop: '14px' }}>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={salvandoEdicao}
+                >
+                  {salvandoEdicao ? 'Salvando...' : 'Salvar Alterações'}
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={cancelarEdicao}
+                  disabled={salvandoEdicao}
+                >
+                  Cancelar
+                </button>
+              </div>
+            </form>
+          )}
+        </>
       )}
 
       {mensagemSucesso && (
@@ -287,9 +477,67 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
         </div>
       )}
 
+      {mostrarCadastro && (
+        <div className="card">
+          <h3>Pacientes Cadastrados</h3>
+          {carregando ? (
+            <p>Carregando pacientes...</p>
+          ) : pacientesCadastro.length === 0 ? (
+            <p>Nenhum paciente cadastrado ainda.</p>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Paciente</th>
+                    <th>Telefone</th>
+                    <th>Tipo</th>
+                    <th>Valor Sessão</th>
+                    <th>Status</th>
+                    <th>Observações</th>
+                    <th>Ação</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pacientesCadastro.map((p) => (
+                    <tr key={p.id}>
+                      <td>
+                        <strong>{p.nome_completo}</strong>
+                      </td>
+                      <td>{p.telefone || '—'}</td>
+                      <td>{formatarTipoAtendimento(p.tipo_atendimento)}</td>
+                      <td>{formatarMoeda(p.valor_sessao)}</td>
+                      <td>
+                        <span
+                          className={`badge ${
+                            p.ativo ? 'badge-realizado' : 'badge-cancelado'
+                          }`}
+                        >
+                          {p.ativo ? 'Ativo' : 'Inativo'}
+                        </span>
+                      </td>
+                      <td>{p.observacoes || '—'}</td>
+                      <td>
+                        <button
+                          type="button"
+                          className="btn"
+                          onClick={() => iniciarEdicao(p)}
+                        >
+                          Editar / Ver Obs.
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
       {mostrarFinanceiro && (
         <>
-          {!carregando && pacientes.length > 0 && (
+          {!carregando && pacientesResumo.length > 0 && (
             <div className="summary-grid">
               <div className="summary-box">
                 <span className="summary-label">Total Realizadas</span>
@@ -320,7 +568,7 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
 
           {carregando ? (
             <div className="card">Carregando pacientes...</div>
-          ) : pacientes.length === 0 ? (
+          ) : pacientesResumo.length === 0 ? (
             <div className="card">Nenhum paciente cadastrado ainda.</div>
           ) : (
             <div className="table-wrap">
@@ -339,7 +587,7 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
                   </tr>
                 </thead>
                 <tbody>
-                  {pacientes.map((p) => (
+                  {pacientesResumo.map((p) => (
                     <tr key={p.id}>
                       <td>
                         <strong>{p.nome_completo}</strong>
