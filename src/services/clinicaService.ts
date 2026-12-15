@@ -256,21 +256,26 @@ export async function inscreverNewsletter(
   contato: string,
   perfil: PerfilNewsletter,
 ): Promise<NewsletterInscrito> {
-  const { data, error } = await supabase
-    .from('newsletter_inscritos')
-    .insert({
-      nome: nome.trim(),
-      contato: contato.trim(),
-      perfil,
-    })
-    .select()
-    .single();
+  const nomeLimpo = nome.trim();
+  const contatoLimpo = contato.trim();
+
+  const { error } = await supabase.from('newsletter_inscritos').insert({
+    nome: nomeLimpo,
+    contato: contatoLimpo,
+    perfil,
+  });
 
   if (error) {
     throw new Error(`Erro ao salvar inscrição na newsletter: ${error.message}`);
   }
 
-  return data as NewsletterInscrito;
+  return {
+    id: crypto.randomUUID(),
+    nome: nomeLimpo,
+    contato: contatoLimpo,
+    perfil,
+    created_at: new Date().toISOString(),
+  };
 }
 
 export async function listarNotasFiscais(): Promise<NotaFiscal[]> {
@@ -294,7 +299,8 @@ export async function criarRascunhoNotaFiscal(
     .insert({
       paciente_id: input.paciente_id,
       paciente_nome: input.paciente_nome.trim(),
-      cpf_cnpj_tomador: (input.cpf_cnpj_tomador ?? 'Não informado').trim() || 'Não informado',
+      cpf_cnpj_tomador:
+        (input.cpf_cnpj_tomador ?? 'Não informado').trim() || 'Não informado',
       descricao_servico: input.descricao_servico.trim(),
       valor: input.valor,
       status: input.status ?? 'Rascunho pronto para API NFS-e',

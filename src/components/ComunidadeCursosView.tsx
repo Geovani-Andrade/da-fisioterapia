@@ -3,6 +3,7 @@ import {
   inscreverNewsletter,
   listarInscritosNewsletter,
 } from '../services/clinicaService';
+import { supabase } from '../services/supabase';
 import type {
   NewsletterInscrito,
   PerfilNewsletter,
@@ -37,6 +38,7 @@ export function ComunidadeCursosView() {
   const [contatoNews, setContatoNews] = useState('');
   const [perfilNews, setPerfilNews] = useState<PerfilNewsletter>('Paciente');
 
+  const [autenticado, setAutenticado] = useState(false);
   const [inscritos, setInscritos] = useState<NewsletterInscrito[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [salvando, setSalvando] = useState(false);
@@ -96,23 +98,57 @@ export function ComunidadeCursosView() {
   const [erro, setErro] = useState<string | null>(null);
 
   useEffect(() => {
-    async function carregarInscritos() {
+    let ativo = true;
+
+    async function sincronizarSessaoEInscritos(temSessao: boolean) {
+      if (!ativo) return;
+      setAutenticado(temSessao);
+
+      if (!temSessao) {
+        setInscritos([]);
+        setCarregando(false);
+        return;
+      }
+
       try {
         setCarregando(true);
+        setErro(null);
         const lista = await listarInscritosNewsletter();
-        setInscritos(lista);
+        if (ativo) {
+          setInscritos(lista);
+        }
       } catch (err) {
-        setErro(
-          err instanceof Error
-            ? err.message
-            : 'Erro ao carregar inscritos da newsletter.',
-        );
+        if (ativo) {
+          setErro(
+            err instanceof Error
+              ? err.message
+              : 'Erro ao carregar inscritos da newsletter.',
+          );
+        }
       } finally {
-        setCarregando(false);
+        if (ativo) {
+          setCarregando(false);
+        }
       }
     }
 
-    void carregarInscritos();
+    async function iniciar() {
+      const { data } = await supabase.auth.getSession();
+      await sincronizarSessaoEInscritos(Boolean(data.session));
+    }
+
+    void iniciar();
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, novaSessao) => {
+      void sincronizarSessaoEInscritos(Boolean(novaSessao));
+    });
+
+    return () => {
+      ativo = false;
+      subscription.unsubscribe();
+    };
   }, []);
 
   async function handleInscreverNewsletter(e: FormEvent) {
@@ -130,8 +166,11 @@ export function ComunidadeCursosView() {
         perfilNews,
       );
 
-      setInscritos((atual) => [novo, ...atual]);
-      setAviso(`Inscrição salva no banco para ${novo.nome} (${novo.perfil}).`);
+      if (autenticado && novo) {
+        setInscritos((atual) => [novo, ...atual]);
+      }
+
+      setAviso(`Inscrição salva com sucesso para ${nomeNews.trim()} (${perfilNews}).`);
       setNomeNews('');
       setContatoNews('');
     } catch (err) {
@@ -208,26 +247,28 @@ export function ComunidadeCursosView() {
           </div>
         </form>
 
-        <div style={{ marginTop: '14px' }}>
-          <h4>Inscritos salvos ({inscritos.length})</h4>
-          {carregando ? (
-            <p>Carregando inscritos...</p>
-          ) : inscritos.length === 0 ? (
-            <p>Nenhum inscrito cadastrado ainda.</p>
-          ) : (
-            <ul className="day-list">
-              {inscritos.map((item) => (
-                <li key={item.id} className="day-list-item">
-                  <div className="day-list-info">
-                    <strong>{item.nome}</strong>
-                    <span>· {item.contato}</span>
-                  </div>
-                  <span className="badge badge-pago">{item.perfil}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+        {autenticado && (
+          <div style={{ marginTop: '14px' }}>
+            <h4>Inscritos salvos ({inscritos.length})</h4>
+            {carregando ? (
+              <p>Carregando inscritos...</p>
+            ) : inscritos.length === 0 ? (
+              <p>Nenhum inscrito cadastrado ainda.</p>
+            ) : (
+              <ul className="day-list">
+                {inscritos.map((item) => (
+                  <li key={item.id} className="day-list-item">
+                    <div className="day-list-info">
+                      <strong>{item.nome}</strong>
+                      <span>· {item.contato}</span>
+                    </div>
+                    <span className="badge badge-pago">{item.perfil}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="card">
