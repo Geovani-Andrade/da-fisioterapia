@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   cadastrarPaciente,
   listarResumoFinanceiroPacientes,
@@ -21,6 +21,10 @@ function formatarMoeda(valor: number): string {
     style: 'currency',
     currency: 'BRL',
   });
+}
+
+function formatarTipoAtendimento(tipo: TipoAtendimento): string {
+  return tipo === 'domiciliar' ? 'Domiciliar' : 'Clínica';
 }
 
 export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
@@ -56,6 +60,26 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
   useEffect(() => {
     carregarDados();
   }, []);
+
+  const totaisGerais = useMemo(() => {
+    return pacientes.reduce(
+      (acc, p) => {
+        acc.realizadas += Number(p.total_sessoes_realizadas ?? 0);
+        acc.pagas += Number(p.sessoes_pagas ?? 0);
+        acc.aReceberQtd += Number(p.sessoes_a_receber ?? 0);
+        acc.valorAReceber += Number(p.valor_a_receber ?? 0);
+        acc.valorRecebido += Number(p.valor_recebido ?? 0);
+        return acc;
+      },
+      {
+        realizadas: 0,
+        pagas: 0,
+        aReceberQtd: 0,
+        valorAReceber: 0,
+        valorRecebido: 0,
+      },
+    );
+  }, [pacientes]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -106,6 +130,7 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
   async function handleSessaoAReceber(paciente: ResumoFinanceiroPaciente) {
     try {
       setErro(null);
+      setMensagemSucesso(null);
       const agoraIso = new Date().toISOString();
 
       await registrarAtendimento({
@@ -120,6 +145,9 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
         observacoes: null,
       });
 
+      setMensagemSucesso(
+        `Sessão a receber lançada para ${paciente.nome_completo}.`,
+      );
       await carregarDados();
     } catch (err) {
       setErro(
@@ -131,7 +159,13 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
   async function handleSessaoPaga(paciente: ResumoFinanceiroPaciente) {
     try {
       setErro(null);
-      await quitarProximaSessaoPendente(paciente);
+      setMensagemSucesso(null);
+      const resultado = await quitarProximaSessaoPendente(paciente);
+      setMensagemSucesso(
+        resultado === 'quitada'
+          ? `Uma sessão pendente de ${paciente.nome_completo} foi quitada.`
+          : `Sessão paga adiantada registrada para ${paciente.nome_completo}.`,
+      );
       await carregarDados();
     } catch (err) {
       setErro(
@@ -154,34 +188,35 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
       </h2>
 
       {mostrarCadastro && (
-        <form onSubmit={handleSubmit}>
-          <div>
-            <label>
-              Nome completo:
+        <form onSubmit={handleSubmit} className="card">
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor="nome-paciente">Nome completo</label>
               <input
+                id="nome-paciente"
                 type="text"
                 value={nomeCompleto}
                 onChange={(e) => setNomeCompleto(e.target.value)}
+                placeholder="Ex.: Maria Clara Silva"
                 required
               />
-            </label>
-          </div>
+            </div>
 
-          <div>
-            <label>
-              Telefone:
+            <div className="field">
+              <label htmlFor="telefone-paciente">Telefone</label>
               <input
+                id="telefone-paciente"
                 type="text"
                 value={telefone}
                 onChange={(e) => setTelefone(e.target.value)}
+                placeholder="Ex.: (35) 99999-9999"
               />
-            </label>
-          </div>
+            </div>
 
-          <div>
-            <label>
-              Tipo de atendimento:
+            <div className="field">
+              <label htmlFor="tipo-atendimento">Tipo de atendimento</label>
               <select
+                id="tipo-atendimento"
                 value={tipoAtendimento}
                 onChange={(e) =>
                   setTipoAtendimento(e.target.value as TipoAtendimento)
@@ -190,105 +225,158 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
                 <option value="clinica">Clínica</option>
                 <option value="domiciliar">Domiciliar</option>
               </select>
-            </label>
-          </div>
+            </div>
 
-          {tipoAtendimento === 'domiciliar' && (
-            <div>
-              <label>
-                Endereço:
+            {tipoAtendimento === 'domiciliar' && (
+              <div className="field">
+                <label htmlFor="endereco-paciente">Endereço</label>
                 <input
+                  id="endereco-paciente"
                   type="text"
                   value={endereco}
                   onChange={(e) => setEndereco(e.target.value)}
+                  placeholder="Rua, número e bairro"
                 />
-              </label>
-            </div>
-          )}
+              </div>
+            )}
 
-          <div>
-            <label>
-              Valor da sessão (R$):
+            <div className="field">
+              <label htmlFor="valor-sessao">Valor da sessão (R$)</label>
               <input
+                id="valor-sessao"
                 type="text"
                 value={valorSessao}
                 onChange={(e) => setValorSessao(e.target.value)}
                 placeholder="Ex.: 120 ou 120,00"
                 required
               />
-            </label>
-          </div>
+            </div>
 
-          <div>
-            <label>
-              Observações:
+            <div className="field">
+              <label htmlFor="observacoes-paciente">Observações</label>
               <input
+                id="observacoes-paciente"
                 type="text"
                 value={observacoes}
                 onChange={(e) => setObservacoes(e.target.value)}
+                placeholder="Opcional"
               />
-            </label>
+            </div>
           </div>
 
-          <button type="submit" disabled={salvando}>
-            {salvando ? 'Salvando...' : 'Cadastrar Paciente'}
-          </button>
+          <div style={{ marginTop: '14px' }}>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={salvando}
+            >
+              {salvando ? 'Salvando...' : 'Cadastrar Paciente'}
+            </button>
+          </div>
         </form>
       )}
 
-      {mensagemSucesso && <p>{mensagemSucesso}</p>}
-      {erro && <p role="alert">{erro}</p>}
+      {mensagemSucesso && (
+        <div className="alert-success" role="status">
+          {mensagemSucesso}
+        </div>
+      )}
+      {erro && (
+        <div className="alert-error" role="alert">
+          {erro}
+        </div>
+      )}
 
-      {mostrarFinanceiro &&
-        (carregando ? (
-          <p>Carregando pacientes...</p>
-        ) : pacientes.length === 0 ? (
-          <p>Nenhum paciente cadastrado ainda.</p>
-        ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>Paciente</th>
-                <th>Tipo</th>
-                <th>Valor Sessão</th>
-                <th>Realizadas</th>
-                <th>Sessões Pagas</th>
-                <th>A Receber (Qtd)</th>
-                <th>Valor a Receber</th>
-                <th>Valor Recebido</th>
-                <th>Ações</th>
-              </tr>
-            </thead>
-            <tbody>
-              {pacientes.map((p) => (
-                <tr key={p.id}>
-                  <td>{p.nome_completo}</td>
-                  <td>{p.tipo_atendimento}</td>
-                  <td>{formatarMoeda(p.valor_sessao)}</td>
-                  <td>{p.total_sessoes_realizadas}</td>
-                  <td>{p.sessoes_pagas}</td>
-                  <td>{p.sessoes_a_receber}</td>
-                  <td>{formatarMoeda(p.valor_a_receber)}</td>
-                  <td>{formatarMoeda(p.valor_recebido)}</td>
-                  <td>
-                    <button
-                      type="button"
-                      onClick={() => handleSessaoAReceber(p)}
-                    >
-                      + Sessão (A Receber)
-                    </button>{' '}
-                    <button
-                      type="button"
-                      onClick={() => handleSessaoPaga(p)}
-                    >
-                      + Sessão (Paga)
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        ))}
+      {mostrarFinanceiro && (
+        <>
+          {!carregando && pacientes.length > 0 && (
+            <div className="summary-grid">
+              <div className="summary-box">
+                <span className="summary-label">Total Realizadas</span>
+                <span className="summary-value">{totaisGerais.realizadas}</span>
+              </div>
+              <div className="summary-box">
+                <span className="summary-label">Sessões Pagas</span>
+                <span className="summary-value">{totaisGerais.pagas}</span>
+              </div>
+              <div className="summary-box">
+                <span className="summary-label">A Receber (Qtd)</span>
+                <span className="summary-value">{totaisGerais.aReceberQtd}</span>
+              </div>
+              <div className="summary-box">
+                <span className="summary-label">Valor a Receber</span>
+                <span className="summary-value">
+                  {formatarMoeda(totaisGerais.valorAReceber)}
+                </span>
+              </div>
+              <div className="summary-box">
+                <span className="summary-label">Valor Recebido</span>
+                <span className="summary-value">
+                  {formatarMoeda(totaisGerais.valorRecebido)}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {carregando ? (
+            <div className="card">Carregando pacientes...</div>
+          ) : pacientes.length === 0 ? (
+            <div className="card">Nenhum paciente cadastrado ainda.</div>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Paciente</th>
+                    <th>Tipo</th>
+                    <th>Valor Sessão</th>
+                    <th>Realizadas</th>
+                    <th>Sessões Pagas</th>
+                    <th>A Receber (Qtd)</th>
+                    <th>Valor a Receber</th>
+                    <th>Valor Recebido</th>
+                    <th>Ações</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pacientes.map((p) => (
+                    <tr key={p.id}>
+                      <td>
+                        <strong>{p.nome_completo}</strong>
+                      </td>
+                      <td>{formatarTipoAtendimento(p.tipo_atendimento)}</td>
+                      <td>{formatarMoeda(p.valor_sessao)}</td>
+                      <td>{p.total_sessoes_realizadas}</td>
+                      <td>{p.sessoes_pagas}</td>
+                      <td>{p.sessoes_a_receber}</td>
+                      <td>{formatarMoeda(p.valor_a_receber)}</td>
+                      <td>{formatarMoeda(p.valor_recebido)}</td>
+                      <td>
+                        <div className="actions-group">
+                          <button
+                            type="button"
+                            className="btn"
+                            onClick={() => handleSessaoAReceber(p)}
+                          >
+                            + Sessão (A Receber)
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-success"
+                            onClick={() => handleSessaoPaga(p)}
+                          >
+                            + Sessão (Paga)
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
     </section>
   );
 }

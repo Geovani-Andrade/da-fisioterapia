@@ -11,23 +11,26 @@ export function App() {
     <main>
       <h1>DA Fisioterapia</h1>
 
-      <nav aria-label="Navegação principal">
+      <nav className="tabs-nav" aria-label="Navegação principal">
         <button
           type="button"
+          className={`tab-btn ${abaAtiva === 'cadastro' ? 'active' : ''}`}
           onClick={() => setAbaAtiva('cadastro')}
           disabled={abaAtiva === 'cadastro'}
         >
           Cadastro
-        </button>{' '}
+        </button>
         <button
           type="button"
+          className={`tab-btn ${abaAtiva === 'financeiro' ? 'active' : ''}`}
           onClick={() => setAbaAtiva('financeiro')}
           disabled={abaAtiva === 'financeiro'}
         >
           Controle / Resumo Financeiro
-        </button>{' '}
+        </button>
         <button
           type="button"
+          className={`tab-btn ${abaAtiva === 'agenda' ? 'active' : ''}`}
           onClick={() => setAbaAtiva('agenda')}
           disabled={abaAtiva === 'agenda'}
         >
@@ -35,7 +38,7 @@ export function App() {
         </button>
       </nav>
 
-      <div style={{ marginTop: '1rem' }}>
+      <div style={{ marginTop: '16px' }}>
         {abaAtiva === 'cadastro' && <PacientesView modo="cadastro" />}
         {abaAtiva === 'financeiro' && <PacientesView modo="financeiro" />}
         {abaAtiva === 'agenda' && <AgendaView />}

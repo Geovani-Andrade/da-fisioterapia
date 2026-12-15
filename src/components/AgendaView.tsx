@@ -41,6 +41,32 @@ function chaveDataLocal(date: Date): string {
   return `${ano}-${mes}-${dia}`;
 }
 
+function formatarDataBr(chaveIso: string): string {
+  const [anoParte, mesParte, diaParte] = chaveIso.split('-').map(Number);
+  if (!anoParte || !mesParte || !diaParte) {
+    return chaveIso;
+  }
+  return new Date(anoParte, mesParte - 1, diaParte).toLocaleDateString('pt-BR', {
+    weekday: 'short',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  });
+}
+
+function formatarStatus(status: StatusAtendimento): string {
+  if (status === 'realizado') return 'Atendido';
+  if (status === 'cancelado') return 'Cancelado';
+  if (status === 'faltou') return 'Faltou';
+  return 'Agendado';
+}
+
+function classeBadgeStatus(status: StatusAtendimento): string {
+  if (status === 'realizado') return 'badge badge-realizado';
+  if (status === 'cancelado') return 'badge badge-cancelado';
+  return 'badge badge-agendado';
+}
+
 function dataInputPadrao(ano: number, mesIndexZero: number): string {
   const hoje = new Date();
   if (hoje.getFullYear() === ano && hoje.getMonth() === mesIndexZero) {
@@ -51,6 +77,8 @@ function dataInputPadrao(ano: number, mesIndexZero: number): string {
 
 export function AgendaView() {
   const hoje = new Date();
+  const chaveHoje = chaveDataLocal(hoje);
+
   const [ano, setAno] = useState<number>(hoje.getFullYear());
   const [mes, setMes] = useState<number>(hoje.getMonth());
   const [modo, setModo] = useState<ModoVisualizacao>('grade');
@@ -71,6 +99,7 @@ export function AgendaView() {
   const [carregando, setCarregando] = useState<boolean>(true);
   const [salvando, setSalvando] = useState<boolean>(false);
   const [erro, setErro] = useState<string | null>(null);
+  const [mensagemSucesso, setMensagemSucesso] = useState<string | null>(null);
 
   async function carregarAgenda() {
     try {
@@ -107,6 +136,7 @@ export function AgendaView() {
     setMes(novoMes);
     setDiaSelecionado(padrao);
     setDataAgendamento(padrao);
+    setMensagemSucesso(null);
   }
 
   const atendimentosPorDia = useMemo(() => {
@@ -160,6 +190,7 @@ export function AgendaView() {
     try {
       setSalvando(true);
       setErro(null);
+      setMensagemSucesso(null);
 
       const dataHoraLocal = new Date(
         anoParte,
@@ -185,6 +216,9 @@ export function AgendaView() {
       });
 
       setDiaSelecionado(dataAgendamento);
+      setMensagemSucesso(
+        `Sessão agendada para ${paciente.nome_completo} às ${formatarHoraCheia(horaCheia)}.`,
+      );
       await carregarAgenda();
     } catch (err) {
       setErro(
@@ -201,7 +235,13 @@ export function AgendaView() {
   ) {
     try {
       setErro(null);
+      setMensagemSucesso(null);
       await atualizarStatusAtendimento(id, novoStatus);
+      setMensagemSucesso(
+        novoStatus === 'realizado'
+          ? 'Atendimento marcado como atendido.'
+          : `Atendimento atualizado para ${formatarStatus(novoStatus).toLowerCase()}.`,
+      );
       await carregarAgenda();
     } catch (err) {
       setErro(
@@ -222,64 +262,43 @@ export function AgendaView() {
     <section>
       <h2>Agenda / Calendário</h2>
 
-      <div>
-        <button type="button" onClick={() => mudarMes(-1)}>
-          Mês Anterior
-        </button>{' '}
-        <strong style={{ textTransform: 'capitalize' }}>{tituloMes}</strong>{' '}
-        <button type="button" onClick={() => mudarMes(1)}>
-          Próximo Mês
-        </button>{' '}
-        <button
-          type="button"
-          onClick={() => setModo('grade')}
-          disabled={modo === 'grade'}
-        >
-          Grade
-        </button>{' '}
-        <button
-          type="button"
-          onClick={() => setModo('lista')}
-          disabled={modo === 'lista'}
-        >
-          Lista
-        </button>
-      </div>
-
-      <form onSubmit={handleAgendar} style={{ marginTop: '1rem' }}>
+      <form onSubmit={handleAgendar} className="card">
         <h3>Novo Agendamento (Blocos de 1h • 50 min de sessão)</h3>
-        <div>
-          <label>
-            Paciente:{' '}
+        <div className="form-grid">
+          <div className="field">
+            <label htmlFor="agenda-paciente">Paciente</label>
             <select
+              id="agenda-paciente"
               value={pacienteId}
               onChange={(e) => setPacienteId(e.target.value)}
             >
               {pacientes.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.nome_completo} ({p.tipo_atendimento})
+                  {p.nome_completo} (
+                  {p.tipo_atendimento === 'domiciliar'
+                    ? 'Domiciliar'
+                    : 'Clínica'}
+                  )
                 </option>
               ))}
             </select>
-          </label>
-        </div>
+          </div>
 
-        <div>
-          <label>
-            Data:{' '}
+          <div className="field">
+            <label htmlFor="agenda-data">Data</label>
             <input
+              id="agenda-data"
               type="date"
               value={dataAgendamento}
               onChange={(e) => setDataAgendamento(e.target.value)}
               required
             />
-          </label>
-        </div>
+          </div>
 
-        <div>
-          <label>
-            Horário de início (hora cheia):{' '}
+          <div className="field">
+            <label htmlFor="agenda-hora">Horário de início (hora cheia)</label>
             <select
+              id="agenda-hora"
               value={horaCheia}
               onChange={(e) => setHoraCheia(Number(e.target.value))}
             >
@@ -289,136 +308,208 @@ export function AgendaView() {
                 </option>
               ))}
             </select>
-          </label>
+          </div>
+
+          <div className="field field-checkbox">
+            <label>
+              <input
+                type="checkbox"
+                checked={jaPago}
+                onChange={(e) => setJaPago(e.target.checked)}
+              />
+              Sessão já paga
+            </label>
+          </div>
         </div>
 
-        <div>
-          <label>
-            <input
-              type="checkbox"
-              checked={jaPago}
-              onChange={(e) => setJaPago(e.target.checked)}
-            />{' '}
-            Sessão já paga
-          </label>
+        <div style={{ marginTop: '14px' }}>
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={salvando || pacientes.length === 0}
+          >
+            {salvando ? 'Agendando...' : 'Agendar Sessão'}
+          </button>
         </div>
-
-        <button type="submit" disabled={salvando || pacientes.length === 0}>
-          {salvando ? 'Agendando...' : 'Agendar Sessão'}
-        </button>
       </form>
 
-      {erro && <p role="alert">{erro}</p>}
-
-      {carregando ? (
-        <p>Carregando agenda...</p>
-      ) : modo === 'grade' ? (
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(7, 1fr)',
-            gap: '0.5rem',
-            marginTop: '1rem',
-          }}
-        >
-          {DIAS_SEMANA.map((diaSemana) => (
-            <div key={diaSemana}>
-              <strong>{diaSemana}</strong>
-            </div>
-          ))}
-
-          {celulasGrade.map((celula, idx) => {
-            if (!celula.chave || !celula.dia) {
-              return <div key={`vazio-${idx}`} />;
-            }
-
-            const itensDia = atendimentosPorDia.get(celula.chave) ?? [];
-            const selecionada = celula.chave === diaSelecionado;
-
-            return (
-              <div
-                key={celula.chave}
-                onClick={() => {
-                  setDiaSelecionado(celula.chave!);
-                  setDataAgendamento(celula.chave!);
-                }}
-                style={{
-                  border: selecionada ? '2px solid #000' : '1px solid #ccc',
-                  padding: '0.4rem',
-                  cursor: 'pointer',
-                }}
-              >
-                <div>
-                  <strong>{celula.dia}</strong>
-                </div>
-                {itensDia.map((item) => (
-                  <div key={item.id} style={{ fontSize: '0.85rem' }}>
-                    <span>
-                      {item.status === 'realizado' ? '[Atendido] ' : ''}
-                      {formatarIntervalo50Min(item.data_hora)} —{' '}
-                      {item.paciente_nome}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            );
-          })}
+      {mensagemSucesso && (
+        <div className="alert-success" role="status">
+          {mensagemSucesso}
         </div>
-      ) : (
-        <div style={{ marginTop: '1rem' }}>
-          {diasComAtendimentoOrdenados.length === 0 ? (
-            <p>Nenhum atendimento registrado neste mês.</p>
-          ) : (
-            diasComAtendimentoOrdenados.map(([chave, itens]) => (
-              <div key={chave} style={{ marginBottom: '1rem' }}>
-                <h4>{chave}</h4>
-                <ul>
+      )}
+      {erro && (
+        <div className="alert-error" role="alert">
+          {erro}
+        </div>
+      )}
+
+      <div className="card">
+        <div className="agenda-toolbar">
+          <div className="agenda-nav">
+            <button
+              type="button"
+              className="btn"
+              onClick={() => mudarMes(-1)}
+            >
+              Mês Anterior
+            </button>
+            <strong className="agenda-month-title">{tituloMes}</strong>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => mudarMes(1)}
+            >
+              Próximo Mês
+            </button>
+          </div>
+
+          <div className="actions-group">
+            <button
+              type="button"
+              className={`btn ${modo === 'grade' ? 'btn-primary' : ''}`}
+              onClick={() => setModo('grade')}
+              disabled={modo === 'grade'}
+            >
+              Grade
+            </button>
+            <button
+              type="button"
+              className={`btn ${modo === 'lista' ? 'btn-primary' : ''}`}
+              onClick={() => setModo('lista')}
+              disabled={modo === 'lista'}
+            >
+              Lista
+            </button>
+          </div>
+        </div>
+
+        {carregando ? (
+          <p>Carregando agenda...</p>
+        ) : modo === 'grade' ? (
+          <div className="calendar-grid">
+            {DIAS_SEMANA.map((diaSemana) => (
+              <div key={diaSemana} className="calendar-weekday">
+                {diaSemana}
+              </div>
+            ))}
+
+            {celulasGrade.map((celula, idx) => {
+              if (!celula.chave || !celula.dia) {
+                return <div key={`vazio-${idx}`} />;
+              }
+
+              const itensDia = atendimentosPorDia.get(celula.chave) ?? [];
+              const selecionada = celula.chave === diaSelecionado;
+              const ehHoje = celula.chave === chaveHoje;
+
+              return (
+                <div
+                  key={celula.chave}
+                  onClick={() => {
+                    setDiaSelecionado(celula.chave!);
+                    setDataAgendamento(celula.chave!);
+                  }}
+                  className={`calendar-cell ${selecionada ? 'selected' : ''} ${
+                    ehHoje ? 'today' : ''
+                  }`}
+                >
+                  <div>
+                    <span className="calendar-day-num">{celula.dia}</span>
+                  </div>
+                  {itensDia.map((item) => {
+                    const atendido = item.status === 'realizado';
+                    return (
+                      <div
+                        key={item.id}
+                        className={`calendar-item ${atendido ? 'atendido' : ''}`}
+                        title={`${formatarIntervalo50Min(item.data_hora)} — ${
+                          item.paciente_nome
+                        } (${formatarStatus(item.status)})`}
+                      >
+                        {atendido ? '✓ ' : ''}
+                        {formatarIntervalo50Min(item.data_hora)} —{' '}
+                        {item.paciente_nome}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })}
+          </div>
+        ) : diasComAtendimentoOrdenados.length === 0 ? (
+          <p>Nenhum atendimento registrado neste mês.</p>
+        ) : (
+          <div>
+            {diasComAtendimentoOrdenados.map(([chave, itens]) => (
+              <div key={chave} style={{ marginBottom: '14px' }}>
+                <h4>{formatarDataBr(chave)}</h4>
+                <ul className="day-list">
                   {itens.map((item) => (
-                    <li key={item.id}>
-                      <strong>
-                        {item.status === 'realizado' ? '✓ Atendido — ' : ''}
-                        {formatarIntervalo50Min(item.data_hora)}
-                      </strong>{' '}
-                      {item.paciente_nome} ({item.status}
-                      {item.pago ? ', pago' : ', a receber'})
+                    <li key={item.id} className="day-list-item">
+                      <div className="day-list-info">
+                        <strong>{formatarIntervalo50Min(item.data_hora)}</strong>
+                        <span>{item.paciente_nome}</span>
+                        <span className={classeBadgeStatus(item.status)}>
+                          {formatarStatus(item.status)}
+                        </span>
+                        <span
+                          className={`badge ${
+                            item.pago ? 'badge-pago' : 'badge-pendente'
+                          }`}
+                        >
+                          {item.pago ? 'Pago' : 'A Receber'}
+                        </span>
+                      </div>
                     </li>
                   ))}
                 </ul>
               </div>
-            ))
-          )}
-        </div>
-      )}
+            ))}
+          </div>
+        )}
+      </div>
 
-      <div style={{ marginTop: '1.5rem' }}>
-        <h3>Atendimentos em {diaSelecionado}</h3>
+      <div className="card">
+        <h3>Atendimentos em {formatarDataBr(diaSelecionado)}</h3>
         {atendimentosDoDiaSelecionado.length === 0 ? (
           <p>Nenhum atendimento neste dia.</p>
         ) : (
-          <ul>
+          <ul className="day-list">
             {atendimentosDoDiaSelecionado.map((item) => (
-              <li key={item.id}>
-                <span>
-                  {item.status === 'realizado' ? '[Atendido] ' : ''}
-                  {formatarIntervalo50Min(item.data_hora)} —{' '}
-                  <strong>{item.paciente_nome}</strong> ({item.status} •{' '}
-                  {item.pago ? 'Pago' : 'A Receber'})
-                </span>{' '}
+              <li key={item.id} className="day-list-item">
+                <div className="day-list-info">
+                  <strong>{formatarIntervalo50Min(item.data_hora)}</strong>
+                  <span>{item.paciente_nome}</span>
+                  <span className={classeBadgeStatus(item.status)}>
+                    {formatarStatus(item.status)}
+                  </span>
+                  <span
+                    className={`badge ${
+                      item.pago ? 'badge-pago' : 'badge-pendente'
+                    }`}
+                  >
+                    {item.pago ? 'Pago' : 'A Receber'}
+                  </span>
+                </div>
+
                 {item.status !== 'realizado' && item.status !== 'cancelado' && (
-                  <>
+                  <div className="actions-group">
                     <button
                       type="button"
+                      className="btn btn-success"
                       onClick={() => handleAlterarStatus(item.id, 'realizado')}
                     >
                       Marcar Atendido
-                    </button>{' '}
+                    </button>
                     <button
                       type="button"
+                      className="btn btn-danger"
                       onClick={() => handleAlterarStatus(item.id, 'cancelado')}
                     >
                       Cancelar
                     </button>
-                  </>
+                  </div>
                 )}
               </li>
             ))}
