@@ -1,16 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { listarPacientes } from '../services/clinicaService';
-import type { Paciente } from '../types/clinica';
-
-interface RascunhoNotaFiscal {
-  id: string;
-  pacienteNome: string;
-  cpfCnpjTomador: string;
-  descricaoServico: string;
-  valor: number;
-  dataEmissao: string;
-  status: 'Rascunho pronto para API NFS-e';
-}
+import {
+  criarRascunhoNotaFiscal,
+  listarNotasFiscais,
+  listarPacientes,
+} from '../services/clinicaService';
+import type { NotaFiscal, Paciente } from '../types/clinica';
 
 function formatarMoeda(valor: number): string {
   return valor.toLocaleString('pt-BR', {
@@ -19,9 +13,16 @@ function formatarMoeda(valor: number): string {
   });
 }
 
+function formatarData(iso: string): string {
+  const data = new Date(iso);
+  if (Number.isNaN(data.getTime())) return iso;
+  return data.toLocaleDateString('pt-BR');
+}
+
 export function NotasFiscaisView() {
   const [pacientes, setPacientes] = useState<Paciente[]>([]);
   const [carregando, setCarregando] = useState(true);
+  const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
 
@@ -31,28 +32,37 @@ export function NotasFiscaisView() {
   const [descricaoNf, setDescricaoNf] = useState(
     'Atendimento de Fisioterapia (sessão individual de 50 minutos)',
   );
-  const [notasGeradas, setNotasGeradas] = useState<RascunhoNotaFiscal[]>([]);
+  const [notasGeradas, setNotasGeradas] = useState<NotaFiscal[]>([]);
 
   useEffect(() => {
     async function carregar() {
       try {
         setCarregando(true);
-        const lista = await listarPacientes();
-        const ativos = lista.filter((p) => p.ativo);
+        const [listaPacientes, listaNotas] = await Promise.all([
+          listarPacientes(),
+          listarNotasFiscais(),
+        ]);
+
+        const ativos = listaPacientes.filter((p) => p.ativo);
         setPacientes(ativos);
+        setNotasGeradas(listaNotas);
+
         if (ativos.length > 0) {
           setPacienteNfId(ativos[0].id);
           setValorNfTexto(String(ativos[0].valor_sessao));
         }
       } catch (err) {
         setErro(
-          err instanceof Error ? err.message : 'Erro ao carregar pacientes.',
+          err instanceof Error
+            ? err.message
+            : 'Erro ao carregar dados de notas fiscais.',
         );
       } finally {
         setCarregando(false);
       }
     }
-    carregar();
+
+    void carregar();
   }, []);
 
   function handleTrocarPacienteNf(novoId: string) {
@@ -63,7 +73,7 @@ export function NotasFiscaisView() {
     }
   }
 
-  function handleGerarRascunhoNf(e: FormEvent) {
+  async function handleGerarRascunhoNf(e: FormEvent) {
     e.preventDefault();
     const paciente = pacientes.find((p) => p.id === pacienteNfId);
     const valorNum = Number(valorNfTexto.replace(',', '.'));
@@ -73,21 +83,32 @@ export function NotasFiscaisView() {
       return;
     }
 
-    setErro(null);
-    const novaNota: RascunhoNotaFiscal = {
-      id: String(Date.now()),
-      pacienteNome: paciente.nome_completo,
-      cpfCnpjTomador: cpfCnpjTomador.trim() || 'Não informado',
-      descricaoServico: descricaoNf.trim(),
-      valor: valorNum,
-      dataEmissao: new Date().toLocaleDateString('pt-BR'),
-      status: 'Rascunho pronto para API NFS-e',
-    };
+    try {
+      setSalvando(true);
+      setErro(null);
+      setAviso(null);
 
-    setNotasGeradas((atual) => [novaNota, ...atual]);
-    setAviso(
-      `Rascunho de NFS-e gerado para ${paciente.nome_completo} (${formatarMoeda(valorNum)}).`,
-    );
+      const novaNota = await criarRascunhoNotaFiscal({
+        paciente_id: paciente.id,
+        paciente_nome: paciente.nome_completo,
+        cpf_cnpj_tomador: cpfCnpjTomador.trim() || 'Não informado',
+        descricao_servico: descricaoNf.trim(),
+        valor: valorNum,
+      });
+
+      setNotasGeradas((atual) => [novaNota, ...atual]);
+      setAviso(
+        `Rascunho de NFS-e salvo no banco para ${novaNota.paciente_nome} (${formatarMoeda(novaNota.valor)}).`,
+      );
+    } catch (err) {
+      setErro(
+        err instanceof Error
+          ? err.message
+          : 'Erro ao salvar rascunho de NFS-e.',
+      );
+    } finally {
+      setSalvando(false);
+    }
   }
 
   return (
@@ -108,7 +129,7 @@ export function NotasFiscaisView() {
       <div className="card">
         <h3>Preparar Emissão de NFS-e</h3>
         {carregando ? (
-          <p>Carregando pacientes...</p>
+          <p>Carregando dados...</p>
         ) : (
           <form onSubmit={handleGerarRascunhoNf} className="form-grid">
             <div className="field">
@@ -160,8 +181,12 @@ export function NotasFiscaisView() {
             </div>
 
             <div className="field">
-              <button type="submit" className="btn btn-primary">
-                Preparar NFS-e
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={salvando}
+              >
+                {salvando ? 'Salvando...' : 'Preparar NFS-e'}
               </button>
             </div>
           </form>
@@ -183,12 +208,12 @@ export function NotasFiscaisView() {
               <tbody>
                 {notasGeradas.map((nf) => (
                   <tr key={nf.id}>
-                    <td>{nf.dataEmissao}</td>
+                    <td>{formatarData(nf.created_at)}</td>
                     <td>
-                      <strong>{nf.pacienteNome}</strong>
+                      <strong>{nf.paciente_nome}</strong>
                     </td>
-                    <td>{nf.cpfCnpjTomador}</td>
-                    <td>{nf.descricaoServico}</td>
+                    <td>{nf.cpf_cnpj_tomador}</td>
+                    <td>{nf.descricao_servico}</td>
                     <td>{formatarMoeda(nf.valor)}</td>
                     <td>
                       <span className="badge badge-pago">{nf.status}</span>

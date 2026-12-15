@@ -45,3 +45,24 @@ export interface ResumoFinanceiroPaciente {
   valor_a_receber: number;
   valor_recebido: number;
 }
+
+export type PerfilNewsletter = 'Paciente' | 'Fisioterapeuta' | 'Empresa';
+
+export interface NewsletterInscrito {
+  id: string;
+  nome: string;
+  contato: string;
+  perfil: PerfilNewsletter;
+  created_at: string;
+}
+
+export interface NotaFiscal {
+  id: string;
+  paciente_id: string | null;
+  paciente_nome: string;
+  cpf_cnpj_tomador: string;
+  descricao_servico: string;
+  valor: number;
+  status: string;
+  created_at: string;
+}

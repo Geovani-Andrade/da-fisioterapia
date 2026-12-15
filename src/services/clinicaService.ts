@@ -1,15 +1,27 @@
 import { supabase } from './supabase';
 import type {
   Atendimento,
+  NewsletterInscrito,
+  NotaFiscal,
   NovoAtendimento,
   NovoPaciente,
   Paciente,
+  PerfilNewsletter,
   ResumoFinanceiroPaciente,
   StatusAtendimento,
 } from '../types/clinica';
 
 export interface AtendimentoAgenda extends Atendimento {
   paciente_nome: string;
+}
+
+export interface NovaNotaFiscalInput {
+  paciente_id: string | null;
+  paciente_nome: string;
+  cpf_cnpj_tomador?: string;
+  descricao_servico: string;
+  valor: number;
+  status?: string;
 }
 
 export async function listarPacientes(): Promise<Paciente[]> {
@@ -224,4 +236,75 @@ export async function atualizarStatusAtendimento(
   if (error) {
     throw new Error(`Erro ao atualizar status do atendimento: ${error.message}`);
   }
+}
+
+export async function listarInscritosNewsletter(): Promise<NewsletterInscrito[]> {
+  const { data, error } = await supabase
+    .from('newsletter_inscritos')
+    .select('*')
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    throw new Error(`Erro ao carregar inscritos da newsletter: ${error.message}`);
+  }
+
+  return (data ?? []) as NewsletterInscrito[];
+}
+
+export async function inscreverNewsletter(
+  nome: string,
+  contato: string,
+  perfil: PerfilNewsletter,
+): Promise<NewsletterInscrito> {
+  const { data, error } = await supabase
+    .from('newsletter_inscritos')
+    .insert({
+      nome: nome.trim(),
+      contato: contato.trim(),
+      perfil,
+    })
+    .select()
+    .single();
+
+  if (error) {
+    throw new Error(`Erro ao salvar inscrição na newsletter: ${error.message}`);
+  }
+
+  return data as NewsletterInscrito;
+}
+
+export async function listarNotasFiscais(): Promise<NotaFiscal[]> {
+  const { data, error } = await supabase
+    .from('notas_fiscais')
+    .select('*')
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    throw new Error(`Erro ao carregar notas fiscais: ${error.message}`);
+  }
+
+  return (data ?? []) as NotaFiscal[];
+}
+
+export async function criarRascunhoNotaFiscal(
+  input: NovaNotaFiscalInput,
+): Promise<NotaFiscal> {
+  const { data, error } = await supabase
+    .from('notas_fiscais')
+    .insert({
+      paciente_id: input.paciente_id,
+      paciente_nome: input.paciente_nome.trim(),
+      cpf_cnpj_tomador: (input.cpf_cnpj_tomador ?? 'Não informado').trim() || 'Não informado',
+      descricao_servico: input.descricao_servico.trim(),
+      valor: input.valor,
+      status: input.status ?? 'Rascunho pronto para API NFS-e',
+    })
+    .select()
+    .single();
+
+  if (error) {
+    throw new Error(`Erro ao salvar rascunho de nota fiscal: ${error.message}`);
+  }
+
+  return data as NotaFiscal;
 }
