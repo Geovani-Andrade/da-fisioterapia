@@ -252,14 +252,14 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
               />
             </div>
 
-            <div className="field">
+            <div className="field field-full">
               <label htmlFor="observacoes-paciente">Observações</label>
-              <input
+              <textarea
                 id="observacoes-paciente"
-                type="text"
                 value={observacoes}
                 onChange={(e) => setObservacoes(e.target.value)}
-                placeholder="Opcional"
+                placeholder="Detalhes clínicos, histórico, restrições, queixas, evolução..."
+                rows={4}
               />
             </div>
           </div>

@@ -5,7 +5,7 @@ import { PacientesView } from './components/PacientesView';
 type AbaAtiva = 'cadastro' | 'financeiro' | 'agenda';
 
 export function App() {
-  const [abaAtiva, setAbaAtiva] = useState<AbaAtiva>('financeiro');
+  const [abaAtiva, setAbaAtiva] = useState<AbaAtiva>('cadastro');
 
   return (
     <main>
