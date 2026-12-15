@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">DA Fisioterapia</string>
+    <string name="title_activity_main">DA Fisioterapia</string>
+    <string name="package_name">com.dafisioterapia.app</string>
+    <string name="custom_url_scheme">com.dafisioterapia.app</string>
+</resources>
