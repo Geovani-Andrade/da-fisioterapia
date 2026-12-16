@@ -38,6 +38,7 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
   const [mensagemSucesso, setMensagemSucesso] = useState<string | null>(null);
+  const [buscaPaciente, setBuscaPaciente] = useState('');
 
   // Formulário de novo paciente
   const [nomeCompleto, setNomeCompleto] = useState('');
@@ -84,6 +85,27 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
   useEffect(() => {
     carregarDados();
   }, []);
+
+  const pacientesFiltrados = useMemo(() => {
+    const termo = buscaPaciente.trim().toLowerCase();
+    if (!termo) return pacientesCadastro;
+
+    return pacientesCadastro.filter((p) => {
+      const nome = p.nome_completo.toLowerCase();
+      const tel = (p.telefone ?? '').toLowerCase();
+      const tipo = formatarTipoAtendimento(p.tipo_atendimento).toLowerCase();
+      return nome.includes(termo) || tel.includes(termo) || tipo.includes(termo);
+    });
+  }, [pacientesCadastro, buscaPaciente]);
+
+  const resumoCadastro = useMemo(() => {
+    const total = pacientesCadastro.length;
+    const ativos = pacientesCadastro.filter((p) => p.ativo).length;
+    const domiciliares = pacientesCadastro.filter(
+      (p) => p.tipo_atendimento === 'domiciliar',
+    ).length;
+    return { total, ativos, domiciliares };
+  }, [pacientesCadastro]);
 
   const totaisGerais = useMemo(() => {
     return pacientesResumo.reduce(
@@ -262,13 +284,39 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
 
   return (
     <section>
-      <h2>
-        {modo === 'cadastro'
-          ? 'Cadastro de Pacientes'
-          : modo === 'financeiro'
-            ? 'Controle / Resumo Financeiro'
-            : 'Pacientes e Resumo Financeiro'}
-      </h2>
+      <div className="page-header">
+        <div>
+          <h2>
+            {modo === 'cadastro'
+              ? 'Cadastro de Pacientes'
+              : modo === 'financeiro'
+                ? 'Controle / Resumo Financeiro'
+                : 'Pacientes e Resumo Financeiro'}
+          </h2>
+          {mostrarCadastro && (
+            <p className="page-subtitle">
+              Cadastre pacientes, acompanhe atendimentos domiciliares ou na clínica e consulte observações.
+            </p>
+          )}
+        </div>
+      </div>
+
+      {mostrarCadastro && !carregando && (
+        <div className="summary-grid">
+          <div className="summary-box">
+            <span className="summary-label">Total Cadastrados</span>
+            <span className="summary-value">{resumoCadastro.total}</span>
+          </div>
+          <div className="summary-box">
+            <span className="summary-label">Pacientes Ativos</span>
+            <span className="summary-value">{resumoCadastro.ativos}</span>
+          </div>
+          <div className="summary-box">
+            <span className="summary-label">Atendimento Domiciliar</span>
+            <span className="summary-value">{resumoCadastro.domiciliares}</span>
+          </div>
+        </div>
+      )}
 
       {mostrarCadastro && (
         <>
@@ -344,12 +392,12 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
                   value={observacoes}
                   onChange={(e) => setObservacoes(e.target.value)}
                   placeholder="Detalhes clínicos, histórico, restrições, queixas, evolução..."
-                  rows={4}
+                  rows={3}
                 />
               </div>
             </div>
 
-            <div style={{ marginTop: '14px' }}>
+            <div className="form-submit-row">
               <button
                 type="submit"
                 className="btn btn-primary"
@@ -361,7 +409,7 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
           </form>
 
           {pacienteEditandoId && (
-            <form onSubmit={handleSalvarEdicao} className="card">
+            <form onSubmit={handleSalvarEdicao} className="card card-highlight">
               <h3>Editando: {editNome}</h3>
               <div className="form-grid">
                 <div className="field">
@@ -439,7 +487,7 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
                     id="edit-observacoes"
                     value={editObservacoes}
                     onChange={(e) => setEditObservacoes(e.target.value)}
-                    rows={5}
+                    rows={4}
                   />
                 </div>
               </div>
@@ -479,58 +527,125 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
 
       {mostrarCadastro && (
         <div className="card">
-          <h3>Pacientes Cadastrados</h3>
+          <div className="card-header-row">
+            <h3>Pacientes Cadastrados</h3>
+            {pacientesCadastro.length > 0 && (
+              <div className="search-box">
+                <input
+                  type="search"
+                  value={buscaPaciente}
+                  onChange={(e) => setBuscaPaciente(e.target.value)}
+                  placeholder="Buscar por nome, telefone ou tipo..."
+                  aria-label="Buscar paciente"
+                />
+              </div>
+            )}
+          </div>
+
           {carregando ? (
             <p>Carregando pacientes...</p>
           ) : pacientesCadastro.length === 0 ? (
             <p>Nenhum paciente cadastrado ainda.</p>
+          ) : pacientesFiltrados.length === 0 ? (
+            <p>Nenhum paciente encontrado para &ldquo;{buscaPaciente}&rdquo;.</p>
           ) : (
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Paciente</th>
-                    <th>Telefone</th>
-                    <th>Tipo</th>
-                    <th>Valor Sessão</th>
-                    <th>Status</th>
-                    <th>Observações</th>
-                    <th>Ação</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {pacientesCadastro.map((p) => (
-                    <tr key={p.id}>
-                      <td>
-                        <strong>{p.nome_completo}</strong>
-                      </td>
-                      <td>{p.telefone || '—'}</td>
-                      <td>{formatarTipoAtendimento(p.tipo_atendimento)}</td>
-                      <td>{formatarMoeda(p.valor_sessao)}</td>
-                      <td>
-                        <span
-                          className={`badge ${
-                            p.ativo ? 'badge-realizado' : 'badge-cancelado'
-                          }`}
-                        >
-                          {p.ativo ? 'Ativo' : 'Inativo'}
+            <>
+              {/* Visualização em cards no celular */}
+              <div className="patient-cards-mobile">
+                {pacientesFiltrados.map((p) => (
+                  <article key={p.id} className="patient-item-card">
+                    <div className="patient-item-top">
+                      <div>
+                        <strong className="patient-item-name">
+                          {p.nome_completo}
+                        </strong>
+                        <span className="patient-item-meta">
+                          {formatarTipoAtendimento(p.tipo_atendimento)} •{' '}
+                          {p.telefone || 'Sem telefone'}
                         </span>
-                      </td>
-                      <td>{p.observacoes || '—'}</td>
-                      <td>
-                        <button
-                          type="button"
-                          className="btn"
-                          onClick={() => iniciarEdicao(p)}
-                        >
-                          Editar / Ver Obs.
-                        </button>
-                      </td>
+                      </div>
+                      <span
+                        className={`badge ${
+                          p.ativo ? 'badge-realizado' : 'badge-cancelado'
+                        }`}
+                      >
+                        {p.ativo ? 'Ativo' : 'Inativo'}
+                      </span>
+                    </div>
+
+                    <div className="patient-item-details">
+                      <span>
+                        <strong>Sessão:</strong> {formatarMoeda(p.valor_sessao)}
+                      </span>
+                      {p.tipo_atendimento === 'domiciliar' && p.endereco && (
+                        <span>
+                          <strong>Endereço:</strong> {p.endereco}
+                        </span>
+                      )}
+                      {p.observacoes && (
+                        <p className="patient-item-obs">{p.observacoes}</p>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      className="btn patient-item-btn"
+                      onClick={() => iniciarEdicao(p)}
+                    >
+                      Editar / Ver Obs.
+                    </button>
+                  </article>
+                ))}
+              </div>
+
+              {/* Visualização em tabela no computador */}
+              <div className="table-wrap patient-table-desktop">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Paciente</th>
+                      <th>Telefone</th>
+                      <th>Tipo</th>
+                      <th>Valor Sessão</th>
+                      <th>Status</th>
+                      <th>Observações</th>
+                      <th>Ação</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {pacientesFiltrados.map((p) => (
+                      <tr key={p.id}>
+                        <td>
+                          <strong>{p.nome_completo}</strong>
+                        </td>
+                        <td>{p.telefone || '—'}</td>
+                        <td>{formatarTipoAtendimento(p.tipo_atendimento)}</td>
+                        <td>{formatarMoeda(p.valor_sessao)}</td>
+                        <td>
+                          <span
+                            className={`badge ${
+                              p.ativo ? 'badge-realizado' : 'badge-cancelado'
+                            }`}
+                          >
+                            {p.ativo ? 'Ativo' : 'Inativo'}
+                          </span>
+                        </td>
+                        <td>{p.observacoes || '—'}</td>
+                        <td>
+                          <button
+                            type="button"
+                            className="btn"
+                            onClick={() => iniciarEdicao(p)}
+                          >
+                            Editar / Ver Obs.
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </div>
       )}
