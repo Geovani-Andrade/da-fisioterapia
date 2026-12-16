@@ -24,6 +24,42 @@ export interface NovaNotaFiscalInput {
   status?: string;
 }
 
+export type CategoriaMural =
+  | 'Aviso'
+  | 'Equipamento'
+  | 'Comemoração'
+  | 'Dia a dia';
+
+export type PublicoAlvoMural = 'geral' | 'meus_pacientes';
+export type StatusMuralPost = 'pendente' | 'aprovado' | 'rejeitado';
+
+export interface MuralPost {
+  id: string;
+  titulo: string | null;
+  categoria: CategoriaMural;
+  mensagem: string;
+  imagem_url: string | null;
+  destaque_importante: boolean;
+  publico_alvo: PublicoAlvoMural;
+  autor_id: string | null;
+  autor_nome: string;
+  status: StatusMuralPost;
+  criado_em: string;
+  aprovado_em: string | null;
+}
+
+export interface NovoMuralPostInput {
+  titulo?: string;
+  categoria: CategoriaMural;
+  mensagem: string;
+  imagem_url?: string | null;
+  destaque_importante: boolean;
+  publico_alvo: PublicoAlvoMural;
+  autor_id: string;
+  autor_nome: string;
+  status: StatusMuralPost;
+}
+
 async function verificarConflitoHorario(
   dataHoraIso: string,
   ignorarAtendimentoId?: string,
@@ -359,4 +395,97 @@ export async function criarRascunhoNotaFiscal(
   }
 
   return data as NotaFiscal;
+}
+
+export async function uploadFotoMural(
+  arquivo: File,
+  usuarioId: string,
+): Promise<string> {
+  const extensaoOriginal = arquivo.name.split('.').pop()?.toLowerCase() || 'jpg';
+  const extensaoSegura = extensaoOriginal.replace(/[^a-z0-9]/g, '') || 'jpg';
+  const caminho = `${usuarioId}/${Date.now()}-${crypto.randomUUID()}.${extensaoSegura}`;
+
+  const { error: erroUpload } = await supabase.storage
+    .from('mural-fotos')
+    .upload(caminho, arquivo, {
+      cacheControl: '3600',
+      upsert: false,
+    });
+
+  if (erroUpload) {
+    throw new Error(`Erro ao enviar foto: ${erroUpload.message}`);
+  }
+
+  const { data } = supabase.storage.from('mural-fotos').getPublicUrl(caminho);
+  return data.publicUrl;
+}
+
+export async function listarPostsMural(): Promise<MuralPost[]> {
+  const { data, error } = await supabase
+    .from('mural_posts')
+    .select('*')
+    .order('destaque_importante', { ascending: false })
+    .order('criado_em', { ascending: false });
+
+  if (error) {
+    throw new Error(`Erro ao carregar mural: ${error.message}`);
+  }
+
+  return (data ?? []) as MuralPost[];
+}
+
+export async function criarPostMural(
+  input: NovoMuralPostInput,
+): Promise<MuralPost> {
+  const { data, error } = await supabase
+    .from('mural_posts')
+    .insert({
+      titulo: input.titulo?.trim() || null,
+      categoria: input.categoria,
+      mensagem: input.mensagem.trim(),
+      imagem_url: input.imagem_url || null,
+      destaque_importante: input.destaque_importante,
+      publico_alvo: input.publico_alvo,
+      autor_id: input.autor_id,
+      autor_nome: input.autor_nome.trim() || 'Equipe DA Fisioterapia',
+      status: input.status,
+      aprovado_em:
+        input.status === 'aprovado' ? new Date().toISOString() : null,
+    })
+    .select()
+    .single();
+
+  if (error) {
+    throw new Error(`Erro ao publicar no mural: ${error.message}`);
+  }
+
+  return data as MuralPost;
+}
+
+export async function moderarPostMural(
+  postId: string,
+  novoStatus: 'aprovado' | 'rejeitado',
+): Promise<void> {
+  const { error } = await supabase
+    .from('mural_posts')
+    .update({
+      status: novoStatus,
+      aprovado_em: novoStatus === 'aprovado' ? new Date().toISOString() : null,
+    })
+    .eq('id', postId);
+
+  if (error) {
+    throw new Error(`Erro ao moderar publicação: ${error.message}`);
+  }
+}
+
+export async function excluirPostMural(postId: string): Promise<void> {
+  const { error } = await supabase
+    .from('mural_posts')
+    .delete()
+    .eq('id', postId);
+
+  if (error) {
+    throw new Error(`Erro ao excluir publicação: ${error.message}`);
+  }
 }

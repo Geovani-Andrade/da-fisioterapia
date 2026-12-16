@@ -42,13 +42,12 @@ export function LoginView({ onAcessarPublico }: LoginViewProps) {
         .from('perfis')
         .select('id, nome_completo, crefito, telefone')
         .eq('tipo_perfil', 'fisioterapeuta')
-        .eq('ativo', true)
         .order('nome_completo', { ascending: true });
 
       if (!ativo) return;
       if (!error && data) {
         setFisioterapeutas(data);
-        if (data.length > 0 && !fisioterapeutaId) {
+        if (data.length === 1 && !fisioterapeutaId) {
           setFisioterapeutaId(data[0].id);
         }
       }
@@ -128,15 +127,28 @@ export function LoginView({ onAcessarPublico }: LoginViewProps) {
         return;
       }
 
-      if (data.user && tipoPerfil === 'paciente' && fisioSelecionada) {
-        await supabase
-          .from('pacientes')
-          .update({
-            fisioterapeuta_id: fisioSelecionada.id,
-            fisioterapeuta_nome: fisioSelecionada.nome_completo,
-            fisioterapeuta_whatsapp: fisioSelecionada.telefone,
-          })
-          .ilike('nome_completo', nomeCompleto.trim());
+      if (data.user) {
+        await supabase.from('perfis').upsert({
+          id: data.user.id,
+          email: email.trim().toLowerCase(),
+          nome_completo: nomeCompleto.trim(),
+          tipo_perfil: tipoPerfil,
+          crefito: tipoPerfil === 'fisioterapeuta' ? crefito.trim() || null : null,
+          telefone: telefone.trim() || null,
+          fisioterapeuta_id:
+            tipoPerfil === 'paciente' ? fisioterapeutaId || null : null,
+        });
+
+        if (tipoPerfil === 'paciente' && fisioSelecionada) {
+          await supabase
+            .from('pacientes')
+            .update({
+              fisioterapeuta_id: fisioSelecionada.id,
+              fisioterapeuta_nome: fisioSelecionada.nome_completo,
+              fisioterapeuta_whatsapp: fisioSelecionada.telefone,
+            })
+            .ilike('nome_completo', nomeCompleto.trim());
+        }
       }
 
       if (!data.session) {
@@ -250,8 +262,16 @@ export function LoginView({ onAcessarPublico }: LoginViewProps) {
                       Carregando fisioterapeutas...
                     </p>
                   ) : fisioterapeutas.length === 0 ? (
-                    <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--muted)' }}>
-                      Nenhuma fisioterapeuta cadastrada ainda. Você pode criar sua conta agora e vincular assim que o cadastro da profissional for realizado.
+                    <p
+                      style={{
+                        margin: 0,
+                        fontSize: '0.85rem',
+                        color: 'var(--muted)',
+                      }}
+                    >
+                      Nenhuma fisioterapeuta cadastrada ainda. Você pode criar
+                      sua conta agora e vincular assim que o cadastro da
+                      profissional for realizado.
                     </p>
                   ) : (
                     <select
@@ -259,6 +279,9 @@ export function LoginView({ onAcessarPublico }: LoginViewProps) {
                       value={fisioterapeutaId}
                       onChange={(e) => setFisioterapeutaId(e.target.value)}
                     >
+                      <option value="">
+                        Ainda não sei / Escolher depois
+                      </option>
                       {fisioterapeutas.map((fisio) => (
                         <option key={fisio.id} value={fisio.id}>
                           {fisio.nome_completo}
@@ -350,7 +373,7 @@ export function LoginView({ onAcessarPublico }: LoginViewProps) {
               className="btn"
               onClick={onAcessarPublico}
             >
-              Ver Newsletter, Eventos e Cursos (área pública)
+              Ver Mural da Clínica (área pública)
             </button>
           </div>
         )}
