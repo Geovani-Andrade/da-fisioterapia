@@ -50,17 +50,31 @@ function limparTelefoneWhatsApp(telefone: string): string {
   return digitos.startsWith('55') ? digitos : `55${digitos}`;
 }
 
-function obterPrimeiroNome(nomeCompletoOuEmail?: string | null): string {
-  if (!nomeCompletoOuEmail) return 'Usuário';
-  const limpo = nomeCompletoOuEmail.trim();
-  if (!limpo) return 'Usuário';
+function obterPrimeiroNome(
+  nomePerfil?: string | null,
+  nomeMeta?: string | null,
+  email?: string | null,
+): string {
+  const candidatoNome = (nomePerfil || nomeMeta || '').trim();
+  if (candidatoNome) {
+    const primeiraPalavra = candidatoNome.split(/\s+/)[0];
+    if (primeiraPalavra) {
+      return (
+        primeiraPalavra.charAt(0).toUpperCase() +
+        primeiraPalavra.slice(1).toLowerCase()
+      );
+    }
+  }
 
-  const base = limpo.includes('@')
-    ? limpo.split('@')[0].split(/[._-]/)[0]
-    : limpo.split(/\s+/)[0];
+  if (email) {
+    const localPart = email.split('@')[0] || '';
+    const token = localPart.split(/[._-]/)[0]?.replace(/\d+/g, '') || '';
+    if (token) {
+      return token.charAt(0).toUpperCase() + token.slice(1).toLowerCase();
+    }
+  }
 
-  if (!base) return 'Usuário';
-  return base.charAt(0).toUpperCase() + base.slice(1).toLowerCase();
+  return 'Usuário';
 }
 
 export function App() {
@@ -116,11 +130,7 @@ export function App() {
         ? 'fisioterapeuta'
         : 'paciente';
 
-    const nomeResolvido =
-      data?.nome_completo ||
-      metaNome ||
-      sessaoAtual.user.email?.split('@')[0] ||
-      '';
+    const nomeResolvido = data?.nome_completo || metaNome || '';
 
     setTipoPerfil(perfilResolvido);
     setNomePerfil(nomeResolvido);
@@ -134,7 +144,7 @@ export function App() {
       const { data: pacienteVinculo } = await supabase
         .from('pacientes')
         .select('fisioterapeuta_id, fisioterapeuta_nome, fisioterapeuta_whatsapp')
-        .ilike('nome_completo', nomeResolvido)
+        .ilike('nome_completo', nomeResolvido || sessaoAtual.user.email || '')
         .maybeSingle();
 
       const fisioIdResolvido =
@@ -187,6 +197,9 @@ export function App() {
       if (sessaoAtual) {
         const perfil = await carregarPerfilUsuario(sessaoAtual);
         if (!ativo) return;
+        if (verificarTelaMobile()) {
+          setExibindoMenuMobile(true);
+        }
         setAbaAtiva(perfil === 'fisioterapeuta' ? 'cadastro' : 'agenda');
       } else {
         setAbaAtiva('comunidade');
@@ -216,7 +229,7 @@ export function App() {
             return atual;
           });
           if (verificarTelaMobile()) {
-            setExibindoMenuMobile(false);
+            setExibindoMenuMobile(true);
           }
         });
       } else {
@@ -290,7 +303,11 @@ export function App() {
   const numeroFisioLimpo = contatoFisio?.whatsapp
     ? limparTelefoneWhatsApp(contatoFisio.whatsapp)
     : '';
-  const primeiroNome = obterPrimeiroNome(nomePerfil || session?.user.email);
+  const primeiroNome = obterPrimeiroNome(
+    nomePerfil,
+    session?.user.user_metadata?.nome_completo,
+    session?.user.email,
+  );
 
   return (
     <div className="app-shell">
@@ -508,7 +525,7 @@ export function App() {
                 className="btn btn-logout"
                 onClick={handleLogout}
               >
-                ↪ Sair ({session?.user.email})
+                ↪ Sair ({primeiroNome})
               </button>
             ) : (
               <button
