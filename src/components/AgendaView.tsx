@@ -23,6 +23,12 @@ interface AgendaViewProps {
 
 const HORAS_CHEIAS = Array.from({ length: 14 }, (_, i) => i + 7); // 07:00 às 20:00
 const DIAS_SEMANA = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+const BREAKPOINT_MOBILE = 820;
+
+function verificarTelaMobile(): boolean {
+  if (typeof window === 'undefined') return false;
+  return window.innerWidth <= BREAKPOINT_MOBILE;
+}
 
 function normalizarTexto(texto: string): string {
   return texto
@@ -48,6 +54,13 @@ function formatarNomeMaiusculo(nome: string): string {
     .join(' ');
 }
 
+function obterNomeCurtoMobile(nomeCompleto: string): string {
+  const formatado = formatarNomeMaiusculo(nomeCompleto);
+  const partes = formatado.split(/\s+/).filter(Boolean);
+  if (partes.length <= 1) return formatado;
+  return `${partes[0]} ${partes[partes.length - 1][0]}.`;
+}
+
 function formatarHoraCheia(hora: number): string {
   return `${String(hora).padStart(2, '0')}:00 horas`;
 }
@@ -60,6 +73,14 @@ function formatarHoraDataIso(dataIso: string): string {
       minute: '2-digit',
     }) + ' horas'
   );
+}
+
+function formatarHoraCurtaIso(dataIso: string): string {
+  const inicio = new Date(dataIso);
+  return inicio.toLocaleTimeString('pt-BR', {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 }
 
 function chaveDataLocal(date: Date): string {
@@ -124,6 +145,7 @@ export function AgendaView({
   const hoje = new Date();
   const chaveHoje = chaveDataLocal(hoje);
 
+  const [isMobile, setIsMobile] = useState<boolean>(() => verificarTelaMobile());
   const [modoAtivo, setModoAtivo] = useState<ModoPrincipal>(
     somenteLeituraPaciente ? 'calendario' : 'agendar',
   );
@@ -153,10 +175,21 @@ export function AgendaView({
   const [novaHoraReagendamento, setNovaHoraReagendamento] =
     useState<number>(13);
 
+  const [evolucaoAbertaId, setEvolucaoAbertaId] = useState<string | null>(null);
+  const [textoEvolucao, setTextoEvolucao] = useState<string>('');
+
   const [carregando, setCarregando] = useState<boolean>(true);
   const [salvando, setSalvando] = useState<boolean>(false);
   const [erro, setErro] = useState<string | null>(null);
   const [mensagemSucesso, setMensagemSucesso] = useState<string | null>(null);
+
+  useEffect(() => {
+    function handleResize() {
+      setIsMobile(verificarTelaMobile());
+    }
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
 
   useEffect(() => {
     if (somenteLeituraPaciente && modoAtivo === 'agendar') {
@@ -219,6 +252,7 @@ export function AgendaView({
     setDiaSelecionado(padrao);
     setDataAgendamento(padrao);
     setReagendandoItem(null);
+    setEvolucaoAbertaId(null);
     setMensagemSucesso(null);
   }
 
@@ -327,6 +361,7 @@ export function AgendaView({
     if (somenteLeituraPaciente) return;
     const dataAtual = new Date(item.data_hora);
     setReagendandoItem(item);
+    setEvolucaoAbertaId(null);
     setNovaDataReagendamento(chaveDataLocal(dataAtual));
     setNovaHoraReagendamento(dataAtual.getHours());
     setErro(null);
@@ -390,6 +425,43 @@ export function AgendaView({
     }
   }
 
+  function alternarEvolucao(item: AtendimentoAgenda) {
+    if (somenteLeituraPaciente) return;
+    if (evolucaoAbertaId === item.id) {
+      setEvolucaoAbertaId(null);
+      return;
+    }
+    setEvolucaoAbertaId(item.id);
+    setTextoEvolucao(item.observacoes ?? '');
+    setReagendandoItem(null);
+    setErro(null);
+    setMensagemSucesso(null);
+  }
+
+  async function handleSalvarEvolucao(item: AtendimentoAgenda) {
+    if (somenteLeituraPaciente) return;
+    try {
+      setSalvando(true);
+      setErro(null);
+      setMensagemSucesso(null);
+
+      const evolucaoLimpa = textoEvolucao.trim() || null;
+      await reagendarAtendimento(item.id, item.data_hora, evolucaoLimpa);
+
+      setEvolucaoAbertaId(null);
+      setMensagemSucesso(
+        `Evolução salva para ${formatarNomeMaiusculo(item.paciente_nome)}.`,
+      );
+      await carregarAgenda();
+    } catch (err) {
+      setErro(
+        err instanceof Error ? err.message : 'Erro ao salvar evolução.',
+      );
+    } finally {
+      setSalvando(false);
+    }
+  }
+
   async function handleCancelarAtendimento(item: AtendimentoAgenda) {
     if (somenteLeituraPaciente) return;
     try {
@@ -398,6 +470,9 @@ export function AgendaView({
       await atualizarStatusAtendimento(item.id, 'cancelado');
       if (reagendandoItem?.id === item.id) {
         setReagendandoItem(null);
+      }
+      if (evolucaoAbertaId === item.id) {
+        setEvolucaoAbertaId(null);
       }
       setMensagemSucesso(
         `Atendimento de ${formatarNomeMaiusculo(item.paciente_nome)} marcado como cancelado.`,
@@ -431,11 +506,19 @@ export function AgendaView({
       <h2>{tituloSecao}</h2>
 
       <div className="card" style={{ marginBottom: '16px' }}>
-        <div className="actions-group">
+        <div
+          className="actions-group"
+          style={
+            isMobile
+              ? { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }
+              : undefined
+          }
+        >
           {!somenteLeituraPaciente && (
             <button
               type="button"
               className={`btn ${modoAtivo === 'agendar' ? 'btn-primary' : ''}`}
+              style={isMobile ? { width: '100%', margin: 0 } : undefined}
               onClick={() => setModoAtivo('agendar')}
               disabled={modoAtivo === 'agendar'}
             >
@@ -445,6 +528,7 @@ export function AgendaView({
           <button
             type="button"
             className={`btn ${modoAtivo === 'checar' ? 'btn-primary' : ''}`}
+            style={isMobile ? { width: '100%', margin: 0 } : undefined}
             onClick={() => setModoAtivo('checar')}
             disabled={modoAtivo === 'checar'}
           >
@@ -453,6 +537,7 @@ export function AgendaView({
           <button
             type="button"
             className={`btn ${modoAtivo === 'calendario' ? 'btn-primary' : ''}`}
+            style={isMobile ? { width: '100%', margin: 0 } : undefined}
             onClick={() => setModoAtivo('calendario')}
             disabled={modoAtivo === 'calendario'}
           >
@@ -546,6 +631,7 @@ export function AgendaView({
             <button
               type="submit"
               className="btn btn-primary"
+              style={isMobile ? { width: '100%' } : undefined}
               disabled={salvando || pacientes.length === 0}
             >
               {salvando ? 'Salvando...' : 'Agendar Sessão'}
@@ -553,6 +639,7 @@ export function AgendaView({
             <button
               type="button"
               className="btn"
+              style={isMobile ? { width: '100%' } : undefined}
               onClick={() => setModoAtivo('checar')}
             >
               Ir para Checar
@@ -634,13 +721,15 @@ export function AgendaView({
                       setDiaSelecionado(e.target.value);
                       setDataAgendamento(e.target.value);
                       setReagendandoItem(null);
+                      setEvolucaoAbertaId(null);
                     }
                   }}
-                  style={{ width: 'auto' }}
+                  style={{ width: isMobile ? '100%' : 'auto' }}
                 />
                 <button
                   type="button"
                   className="btn"
+                  style={isMobile ? { width: '100%' } : undefined}
                   onClick={() => setModoAtivo('calendario')}
                 >
                   Ver Calendário
@@ -660,45 +749,138 @@ export function AgendaView({
                     item.data_hora,
                     agoraMs,
                   );
+                  const evolucaoAberta = evolucaoAbertaId === item.id;
 
                   return (
-                    <li key={item.id} className="day-list-item">
-                      <div className="day-list-info">
-                        <strong>{formatarHoraDataIso(item.data_hora)}</strong>
-                        <span>{formatarNomeMaiusculo(item.paciente_nome)}</span>
-                        <span className={classeBadgeStatus(statusExibicao)}>
-                          {formatarStatusExibicao(statusExibicao)}
-                        </span>
-                        {!somenteLeituraPaciente && (
-                          <span
-                            className={`badge ${
-                              item.pago ? 'badge-pago' : 'badge-pendente'
-                            }`}
-                          >
-                            {item.pago ? 'Pago' : 'A Receber'}
+                    <li
+                      key={item.id}
+                      className="day-list-item"
+                      style={{
+                        flexDirection: 'column',
+                        alignItems: 'stretch',
+                        gap: '10px',
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          flexWrap: 'wrap',
+                          gap: '8px',
+                        }}
+                      >
+                        <div className="day-list-info">
+                          <strong>{formatarHoraDataIso(item.data_hora)}</strong>
+                          <span>
+                            {formatarNomeMaiusculo(item.paciente_nome)}
                           </span>
-                        )}
+                          <span className={classeBadgeStatus(statusExibicao)}>
+                            {formatarStatusExibicao(statusExibicao)}
+                          </span>
+                          {!somenteLeituraPaciente && (
+                            <span
+                              className={`badge ${
+                                item.pago ? 'badge-pago' : 'badge-pendente'
+                              }`}
+                            >
+                              {item.pago ? 'Pago' : 'A Receber'}
+                            </span>
+                          )}
+                        </div>
+
+                        {!somenteLeituraPaciente &&
+                          statusExibicao !== 'cancelado' && (
+                            <div className="actions-group">
+                              <button
+                                type="button"
+                                className="btn"
+                                onClick={() => alternarEvolucao(item)}
+                              >
+                                {evolucaoAberta ? 'Fechar Evolução' : 'Evolução'}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn"
+                                onClick={() => iniciarReagendamento(item)}
+                              >
+                                Reagendar
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-danger"
+                                onClick={() => handleCancelarAtendimento(item)}
+                              >
+                                Cancelar
+                              </button>
+                            </div>
+                          )}
                       </div>
 
-                      {!somenteLeituraPaciente &&
-                        statusExibicao !== 'cancelado' && (
-                          <div className="actions-group">
+                      {item.observacoes && !evolucaoAberta && (
+                        <div
+                          style={{
+                            padding: '8px 10px',
+                            borderRadius: '8px',
+                            backgroundColor: 'var(--bg, #f8fafc)',
+                            fontSize: '0.88rem',
+                            lineHeight: 1.45,
+                            whiteSpace: 'pre-line',
+                          }}
+                        >
+                          <strong>Evolução:</strong> {item.observacoes}
+                        </div>
+                      )}
+
+                      {!somenteLeituraPaciente && evolucaoAberta && (
+                        <div
+                          style={{
+                            paddingTop: '8px',
+                            borderTop: '1px solid var(--border, #e2e8f0)',
+                          }}
+                        >
+                          <label
+                            htmlFor={`evolucao-${item.id}`}
+                            style={{
+                              display: 'block',
+                              fontSize: '0.86rem',
+                              fontWeight: 600,
+                              marginBottom: '6px',
+                            }}
+                          >
+                            Evolução do atendimento
+                          </label>
+                          <textarea
+                            id={`evolucao-${item.id}`}
+                            rows={3}
+                            value={textoEvolucao}
+                            onChange={(e) => setTextoEvolucao(e.target.value)}
+                            placeholder="Descreva o que foi feito na sessão de hoje..."
+                            style={{ width: '100%' }}
+                          />
+                          <div
+                            className="actions-group"
+                            style={{ marginTop: '8px' }}
+                          >
                             <button
                               type="button"
-                              className="btn"
-                              onClick={() => iniciarReagendamento(item)}
+                              className="btn btn-primary"
+                              disabled={salvando}
+                              onClick={() => void handleSalvarEvolucao(item)}
                             >
-                              Reagendar
+                              {salvando ? 'Salvando...' : 'Salvar Evolução'}
                             </button>
                             <button
                               type="button"
-                              className="btn btn-danger"
-                              onClick={() => handleCancelarAtendimento(item)}
+                              className="btn"
+                              disabled={salvando}
+                              onClick={() => setEvolucaoAbertaId(null)}
                             >
                               Cancelar
                             </button>
                           </div>
-                        )}
+                        </div>
+                      )}
                     </li>
                   );
                 })}
@@ -729,12 +911,20 @@ export function AgendaView({
               </button>
             </div>
 
-            <div className="actions-group">
+            <div
+              className="actions-group"
+              style={
+                isMobile
+                  ? { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', width: '100%' }
+                  : undefined
+              }
+            >
               <button
                 type="button"
                 className={`btn ${
                   subModoCalendario === 'grade' ? 'btn-primary' : ''
                 }`}
+                style={isMobile ? { width: '100%', margin: 0 } : undefined}
                 onClick={() => setSubModoCalendario('grade')}
                 disabled={subModoCalendario === 'grade'}
               >
@@ -745,6 +935,7 @@ export function AgendaView({
                 className={`btn ${
                   subModoCalendario === 'lista' ? 'btn-primary' : ''
                 }`}
+                style={isMobile ? { width: '100%', margin: 0 } : undefined}
                 onClick={() => setSubModoCalendario('lista')}
                 disabled={subModoCalendario === 'lista'}
               >
@@ -756,16 +947,34 @@ export function AgendaView({
           {carregando ? (
             <p>Carregando calendário...</p>
           ) : subModoCalendario === 'grade' ? (
-            <div className="calendar-grid">
+            <div
+              className="calendar-grid"
+              style={
+                isMobile
+                  ? {
+                      gridTemplateColumns: 'repeat(7, minmax(0, 1fr))',
+                      gap: '4px',
+                    }
+                  : undefined
+              }
+            >
               {DIAS_SEMANA.map((diaSemana) => (
-                <div key={diaSemana} className="calendar-weekday">
-                  {diaSemana}
+                <div
+                  key={diaSemana}
+                  className="calendar-weekday"
+                  style={
+                    isMobile
+                      ? { fontSize: '0.72rem', padding: '4px 0', minWidth: 0 }
+                      : undefined
+                  }
+                >
+                  {isMobile ? diaSemana.slice(0, 3) : diaSemana}
                 </div>
               ))}
 
               {celulasGrade.map((celula, idx) => {
                 if (!celula.chave || !celula.dia) {
-                  return <div key={`vazio-${idx}`} />;
+                  return <div key={`vazio-${idx}`} style={{ minWidth: 0 }} />;
                 }
 
                 const itensDia = atendimentosPorDia.get(celula.chave) ?? [];
@@ -779,14 +988,30 @@ export function AgendaView({
                       setDiaSelecionado(celula.chave!);
                       setDataAgendamento(celula.chave!);
                       setReagendandoItem(null);
+                      setEvolucaoAbertaId(null);
                       setModoAtivo('checar');
                     }}
                     className={`calendar-cell ${
                       selecionada ? 'selected' : ''
                     } ${ehHoje ? 'today' : ''}`}
+                    style={
+                      isMobile
+                        ? {
+                            minWidth: 0,
+                            overflow: 'hidden',
+                            padding: '4px 3px',
+                            minHeight: '64px',
+                          }
+                        : undefined
+                    }
                   >
                     <div>
-                      <span className="calendar-day-num">{celula.dia}</span>
+                      <span
+                        className="calendar-day-num"
+                        style={isMobile ? { fontSize: '0.78rem' } : undefined}
+                      >
+                        {celula.dia}
+                      </span>
                     </div>
                     {itensDia.map((item) => {
                       const statusExibicao = obterStatusExibicao(
@@ -798,16 +1023,32 @@ export function AgendaView({
                       const nomeFormatado = formatarNomeMaiusculo(
                         item.paciente_nome,
                       );
+                      const rotuloMobile = `${jaRealizado ? '✓' : ''}${formatarHoraCurtaIso(item.data_hora)} ${obterNomeCurtoMobile(item.paciente_nome)}`;
+
                       return (
                         <div
                           key={item.id}
                           className={`calendar-item ${
                             jaRealizado ? 'atendido' : ''
                           }`}
+                          style={
+                            isMobile
+                              ? {
+                                  fontSize: '0.62rem',
+                                  lineHeight: 1.2,
+                                  padding: '2px 3px',
+                                  whiteSpace: 'nowrap',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  maxWidth: '100%',
+                                }
+                              : undefined
+                          }
                           title={`${formatarHoraDataIso(item.data_hora)} — ${nomeFormatado} (${formatarStatusExibicao(statusExibicao)})`}
                         >
-                          {jaRealizado ? '✓ ' : ''}
-                          {formatarHoraDataIso(item.data_hora)} — {nomeFormatado}
+                          {isMobile
+                            ? rotuloMobile
+                            : `${jaRealizado ? '✓ ' : ''}${formatarHoraDataIso(item.data_hora)} — ${nomeFormatado}`}
                         </div>
                       );
                     })}
@@ -838,6 +1079,7 @@ export function AgendaView({
                         setDiaSelecionado(chave);
                         setDataAgendamento(chave);
                         setReagendandoItem(null);
+                        setEvolucaoAbertaId(null);
                         setModoAtivo('checar');
                       }}
                     >
