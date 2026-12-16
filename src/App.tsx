@@ -50,6 +50,19 @@ function limparTelefoneWhatsApp(telefone: string): string {
   return digitos.startsWith('55') ? digitos : `55${digitos}`;
 }
 
+function obterPrimeiroNome(nomeCompletoOuEmail?: string | null): string {
+  if (!nomeCompletoOuEmail) return 'Usuário';
+  const limpo = nomeCompletoOuEmail.trim();
+  if (!limpo) return 'Usuário';
+
+  const base = limpo.includes('@')
+    ? limpo.split('@')[0].split(/[._-]/)[0]
+    : limpo.split(/\s+/)[0];
+
+  if (!base) return 'Usuário';
+  return base.charAt(0).toUpperCase() + base.slice(1).toLowerCase();
+}
+
 export function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [tipoPerfil, setTipoPerfil] = useState<TipoPerfilUsuario>('paciente');
@@ -277,6 +290,7 @@ export function App() {
   const numeroFisioLimpo = contatoFisio?.whatsapp
     ? limparTelefoneWhatsApp(contatoFisio.whatsapp)
     : '';
+  const primeiroNome = obterPrimeiroNome(nomePerfil || session?.user.email);
 
   return (
     <div className="app-shell">
@@ -311,7 +325,7 @@ export function App() {
             </div>
             {estaLogado && (
               <div className="welcome-badge">
-                <span>Olá, {nomePerfil || session?.user.email}! 👋</span>
+                <span>Olá, {primeiroNome}! 👋</span>
               </div>
             )}
           </div>
