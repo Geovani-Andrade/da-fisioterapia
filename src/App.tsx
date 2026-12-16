@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { AgendaView } from './components/AgendaView';
-import { ComunidadeCursosView } from './components/ComunidadeCursosView';
 import { LoginView } from './components/LoginView';
+import { MuralView } from './components/MuralView';
 import { NotasFiscaisView } from './components/NotasFiscaisView';
 import { PacientesView } from './components/PacientesView';
 import { SimuladorTributarioView } from './components/SimuladorTributarioView';
@@ -14,17 +14,20 @@ type AbaAtiva =
   | 'financeiro'
   | 'agenda'
   | 'tributario'
-  | 'comunidade'
+  | 'mural'
   | 'whatsapp'
   | 'notas_fiscais'
   | 'login';
 
-type TipoPerfilUsuario = 'paciente' | 'fisioterapeuta';
+type TipoPerfilUsuario = 'paciente' | 'fisioterapeuta' | 'dev';
+type VisaoAtiva = 'paciente' | 'fisioterapeuta' | 'dev';
 
 interface ContatoFisioterapeuta {
   nome: string;
   whatsapp: string | null;
 }
+
+const EMAIL_DEV = 'geovani.95.ga@gmail.com';
 
 const ABAS_FISIOTERAPEUTA: AbaAtiva[] = [
   'cadastro',
@@ -35,7 +38,7 @@ const ABAS_FISIOTERAPEUTA: AbaAtiva[] = [
   'notas_fiscais',
 ];
 
-const ABAS_PACIENTE: AbaAtiva[] = ['agenda', 'comunidade'];
+const ABAS_PACIENTE: AbaAtiva[] = ['agenda', 'mural'];
 
 const BREAKPOINT_MOBILE = 820;
 
@@ -80,6 +83,7 @@ function obterPrimeiroNome(
 export function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [tipoPerfil, setTipoPerfil] = useState<TipoPerfilUsuario>('paciente');
+  const [visaoSimulada, setVisaoSimulada] = useState<VisaoAtiva>('dev');
   const [nomePerfil, setNomePerfil] = useState<string>('');
   const [contatoFisio, setContatoFisio] =
     useState<ContatoFisioterapeuta | null>(null);
@@ -88,7 +92,7 @@ export function App() {
   const [exibindoMenuMobile, setExibindoMenuMobile] = useState<boolean>(() =>
     verificarTelaMobile(),
   );
-  const [abaAtiva, setAbaAtiva] = useState<AbaAtiva>('comunidade');
+  const [abaAtiva, setAbaAtiva] = useState<AbaAtiva>('mural');
 
   useEffect(() => {
     function handleResize() {
@@ -111,11 +115,13 @@ export function App() {
   async function carregarPerfilUsuario(sessaoAtual: Session | null) {
     if (!sessaoAtual) {
       setTipoPerfil('paciente');
+      setVisaoSimulada('dev');
       setNomePerfil('');
       setContatoFisio(null);
       return 'paciente' as TipoPerfilUsuario;
     }
 
+    const emailAtual = (sessaoAtual.user.email || '').trim().toLowerCase();
     const metaTipo = sessaoAtual.user.user_metadata?.tipo_perfil;
     const metaNome = sessaoAtual.user.user_metadata?.nome_completo;
 
@@ -125,14 +131,18 @@ export function App() {
       .eq('id', sessaoAtual.user.id)
       .maybeSingle();
 
+    const tipoBancoOuMeta = data?.tipo_perfil || metaTipo;
     const perfilResolvido: TipoPerfilUsuario =
-      data?.tipo_perfil === 'fisioterapeuta' || metaTipo === 'fisioterapeuta'
-        ? 'fisioterapeuta'
-        : 'paciente';
+      emailAtual === EMAIL_DEV || tipoBancoOuMeta === 'dev'
+        ? 'dev'
+        : tipoBancoOuMeta === 'fisioterapeuta'
+          ? 'fisioterapeuta'
+          : 'paciente';
 
     const nomeResolvido = data?.nome_completo || metaNome || '';
 
     setTipoPerfil(perfilResolvido);
+    setVisaoSimulada(perfilResolvido === 'dev' ? 'dev' : perfilResolvido);
     setNomePerfil(nomeResolvido);
 
     if (perfilResolvido === 'paciente') {
@@ -200,9 +210,11 @@ export function App() {
         if (verificarTelaMobile()) {
           setExibindoMenuMobile(true);
         }
-        setAbaAtiva(perfil === 'fisioterapeuta' ? 'cadastro' : 'agenda');
+        setAbaAtiva(
+          perfil === 'fisioterapeuta' || perfil === 'dev' ? 'cadastro' : 'agenda',
+        );
       } else {
-        setAbaAtiva('comunidade');
+        setAbaAtiva('mural');
       }
 
       setCarregandoSessao(false);
@@ -221,7 +233,9 @@ export function App() {
           if (!ativo) return;
           setAbaAtiva((atual) => {
             if (atual === 'login') {
-              return perfil === 'fisioterapeuta' ? 'cadastro' : 'agenda';
+              return perfil === 'fisioterapeuta' || perfil === 'dev'
+                ? 'cadastro'
+                : 'agenda';
             }
             if (perfil === 'paciente' && !ABAS_PACIENTE.includes(atual)) {
               return 'agenda';
@@ -234,6 +248,7 @@ export function App() {
         });
       } else {
         setTipoPerfil('paciente');
+        setVisaoSimulada('dev');
         setNomePerfil('');
         setContatoFisio(null);
         setAbaAtiva((atual) =>
@@ -249,11 +264,25 @@ export function App() {
   }, []);
 
   const estaLogado = Boolean(session);
-  const ehFisioterapeuta = estaLogado && tipoPerfil === 'fisioterapeuta';
-  const ehPaciente = estaLogado && tipoPerfil === 'paciente';
+  const contaRealEhDev = estaLogado && tipoPerfil === 'dev';
+  const perfilEfetivo: VisaoAtiva = contaRealEhDev ? visaoSimulada : tipoPerfil;
+
+  const ehFisioterapeuta =
+    estaLogado &&
+    (perfilEfetivo === 'fisioterapeuta' || perfilEfetivo === 'dev');
+  const ehPaciente = estaLogado && perfilEfetivo === 'paciente';
+
+  function alterarVisaoDev(novaVisao: VisaoAtiva) {
+    setVisaoSimulada(novaVisao);
+    if (novaVisao === 'paciente') {
+      setAbaAtiva((atual) => (ABAS_PACIENTE.includes(atual) ? atual : 'agenda'));
+    } else {
+      setAbaAtiva((atual) => (atual === 'login' ? 'cadastro' : atual));
+    }
+  }
 
   function podeAcessarAba(destino: AbaAtiva): boolean {
-    if (destino === 'comunidade') return true;
+    if (destino === 'mural') return true;
     if (destino === 'login') return !estaLogado;
     if (!estaLogado) return false;
     if (ehFisioterapeuta) return true;
@@ -270,7 +299,7 @@ export function App() {
     }
 
     if (!podeAcessarAba(destino)) {
-      setAbaAtiva(ehPaciente ? 'agenda' : 'comunidade');
+      setAbaAtiva(ehPaciente ? 'agenda' : 'mural');
       if (isMobile) {
         setExibindoMenuMobile(false);
       }
@@ -292,7 +321,7 @@ export function App() {
 
   async function handleLogout() {
     await supabase.auth.signOut();
-    setAbaAtiva('comunidade');
+    setAbaAtiva('mural');
     if (isMobile) {
       setExibindoMenuMobile(true);
     }
@@ -332,11 +361,15 @@ export function App() {
               <div>
                 <h1>DA Fisioterapia</h1>
                 <p className="sidebar-subtitle">
-                  {ehFisioterapeuta
-                    ? 'Área do Fisioterapeuta'
-                    : ehPaciente
-                      ? 'Área do Paciente'
-                      : 'Gestão Clínica & Ecossistema'}
+                  {contaRealEhDev && visaoSimulada !== 'dev'
+                    ? `Visão ${visaoSimulada === 'fisioterapeuta' ? 'Fisioterapeuta' : 'Paciente'} (Dev)`
+                    : perfilEfetivo === 'dev'
+                      ? 'Área do Desenvolvedor'
+                      : perfilEfetivo === 'fisioterapeuta'
+                        ? 'Área do Fisioterapeuta'
+                        : ehPaciente
+                          ? 'Área do Paciente'
+                          : 'Gestão Clínica & Mural'}
                 </p>
               </div>
             </div>
@@ -346,6 +379,40 @@ export function App() {
               </div>
             )}
           </div>
+
+          {contaRealEhDev && (
+            <div className="card" style={{ marginBottom: 0 }}>
+              <strong style={{ display: 'block', fontSize: '0.84rem' }}>
+                Ver como:
+              </strong>
+              <div className="actions-group" style={{ marginTop: '8px' }}>
+                <button
+                  type="button"
+                  className={`btn ${visaoSimulada === 'dev' ? 'btn-primary' : ''}`}
+                  onClick={() => alterarVisaoDev('dev')}
+                  disabled={visaoSimulada === 'dev'}
+                >
+                  Dev
+                </button>
+                <button
+                  type="button"
+                  className={`btn ${visaoSimulada === 'fisioterapeuta' ? 'btn-primary' : ''}`}
+                  onClick={() => alterarVisaoDev('fisioterapeuta')}
+                  disabled={visaoSimulada === 'fisioterapeuta'}
+                >
+                  Fisio
+                </button>
+                <button
+                  type="button"
+                  className={`btn ${visaoSimulada === 'paciente' ? 'btn-primary' : ''}`}
+                  onClick={() => alterarVisaoDev('paciente')}
+                  disabled={visaoSimulada === 'paciente'}
+                >
+                  Paciente
+                </button>
+              </div>
+            </div>
+          )}
 
           {ehFisioterapeuta && (
             <div className="daily-summary-card">
@@ -476,14 +543,14 @@ export function App() {
 
             <button
               type="button"
-              className={`tab-btn menu-card ${abaAtiva === 'comunidade' ? 'active' : ''}`}
-              onClick={() => selecionarAba('comunidade')}
-              disabled={!isMobile && abaAtiva === 'comunidade'}
+              className={`tab-btn menu-card ${abaAtiva === 'mural' ? 'active' : ''}`}
+              onClick={() => selecionarAba('mural')}
+              disabled={!isMobile && abaAtiva === 'mural'}
             >
-              <span className="menu-card-icon">📢</span>
-              <span className="menu-card-title">Newsletter &amp; Eventos</span>
+              <span className="menu-card-icon">📌</span>
+              <span className="menu-card-title">Mural</span>
               <span className="menu-card-desc">
-                Cursos, Parcerias &amp; Avisos
+                Notícias, Avisos &amp; Fotos
               </span>
             </button>
 
@@ -578,7 +645,7 @@ export function App() {
               {abaAtiva === 'login' && !estaLogado && (
                 <LoginView
                   onAcessarPublico={() => {
-                    setAbaAtiva('comunidade');
+                    setAbaAtiva('mural');
                     if (isMobile) {
                       setExibindoMenuMobile(false);
                     }
@@ -601,7 +668,7 @@ export function App() {
               {abaAtiva === 'tributario' && ehFisioterapeuta && (
                 <SimuladorTributarioView />
               )}
-              {abaAtiva === 'comunidade' && <ComunidadeCursosView />}
+              {abaAtiva === 'mural' && <MuralView />}
               {abaAtiva === 'whatsapp' && ehFisioterapeuta && <WhatsAppView />}
               {abaAtiva === 'notas_fiscais' && ehFisioterapeuta && (
                 <NotasFiscaisView />
