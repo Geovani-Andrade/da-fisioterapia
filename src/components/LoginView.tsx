@@ -172,52 +172,115 @@ export function LoginView({ onAcessarPublico }: LoginViewProps) {
   }
 
   return (
-    <section>
-      <h2>Acesso</h2>
+    <section
+      style={{
+        maxWidth: '420px',
+        margin: '0 auto',
+        paddingTop: '8px',
+      }}
+    >
+      <h2 style={{ textAlign: 'center', marginBottom: '18px' }}>Acesso</h2>
 
       {avisoSucesso && (
-        <div className="alert-success" role="status">
+        <div
+          className="alert-success"
+          role="status"
+          style={{ textAlign: 'center' }}
+        >
           {avisoSucesso}
         </div>
       )}
 
       {erro && (
-        <div className="alert-error" role="alert">
+        <div
+          className="alert-error"
+          role="alert"
+          style={{ textAlign: 'center' }}
+        >
           {erro}
         </div>
       )}
 
-      <div className="card" style={{ maxWidth: '460px' }}>
-        <div className="actions-group" style={{ marginBottom: '16px' }}>
+      <div
+        className="card"
+        style={{
+          padding: '24px 20px',
+          borderRadius: '16px',
+        }}
+      >
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: '8px',
+            marginBottom: '20px',
+            padding: '4px',
+            backgroundColor: 'var(--bg, #f1f5f9)',
+            borderRadius: '10px',
+          }}
+        >
           <button
             type="button"
-            className={`btn ${modo === 'login' ? 'btn-primary' : ''}`}
+            className="btn"
+            style={{
+              width: '100%',
+              margin: 0,
+              fontWeight: modo === 'login' ? 600 : 400,
+              backgroundColor:
+                modo === 'login' ? '#ffffff' : 'transparent',
+              color:
+                modo === 'login'
+                  ? 'var(--primary, #0f62fe)'
+                  : 'var(--muted, #64748b)',
+              border: 'none',
+              boxShadow:
+                modo === 'login' ? '0 1px 3px rgba(0, 0, 0, 0.1)' : 'none',
+            }}
             onClick={() => {
               setModo('login');
               setErro(null);
             }}
-            disabled={modo === 'login'}
           >
-            Entrar
+            Login
           </button>
           <button
             type="button"
-            className={`btn ${modo === 'cadastro' ? 'btn-primary' : ''}`}
+            className="btn"
+            style={{
+              width: '100%',
+              margin: 0,
+              fontWeight: modo === 'cadastro' ? 600 : 400,
+              backgroundColor:
+                modo === 'cadastro' ? '#ffffff' : 'transparent',
+              color:
+                modo === 'cadastro'
+                  ? 'var(--primary, #0f62fe)'
+                  : 'var(--muted, #64748b)',
+              border: 'none',
+              boxShadow:
+                modo === 'cadastro'
+                  ? '0 1px 3px rgba(0, 0, 0, 0.1)'
+                  : 'none',
+            }}
             onClick={() => {
               setModo('cadastro');
               setErro(null);
               setAvisoSucesso(null);
             }}
-            disabled={modo === 'cadastro'}
           >
             Cadastro
           </button>
         </div>
 
-        <h3>{modo === 'login' ? 'Entrar' : 'Cadastro'}</h3>
-        <p style={{ marginBottom: '14px' }}>
-          {modo === 'login' ? 'Entrar' : 'Cadastro'}
-        </p>
+        <h3
+          style={{
+            textAlign: 'center',
+            marginBottom: '18px',
+            fontSize: '1.15rem',
+          }}
+        >
+          {modo === 'login' ? 'Bem-vindo' : 'Nova Conta'}
+        </h3>
 
         <form onSubmit={handleSubmit} className="form-grid">
           {modo === 'cadastro' && (
@@ -333,10 +396,11 @@ export function LoginView({ onAcessarPublico }: LoginViewProps) {
             />
           </div>
 
-          <div className="field field-full">
+          <div className="field field-full" style={{ marginTop: '6px' }}>
             <button
               type="submit"
               className="btn btn-primary"
+              style={{ width: '100%' }}
               disabled={carregando}
             >
               {carregando
@@ -349,10 +413,18 @@ export function LoginView({ onAcessarPublico }: LoginViewProps) {
         </form>
 
         {onAcessarPublico && (
-          <div style={{ marginTop: '14px' }}>
+          <div
+            style={{
+              marginTop: '16px',
+              paddingTop: '14px',
+              borderTop: '1px solid var(--border, #e2e8f0)',
+              textAlign: 'center',
+            }}
+          >
             <button
               type="button"
               className="btn"
+              style={{ width: '100%' }}
               onClick={onAcessarPublico}
             >
               Mural
