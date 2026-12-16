@@ -600,7 +600,7 @@ export function App() {
                 className="btn btn-primary"
                 onClick={abrirTelaLoginMobile}
               >
-                Entrar na Clínica
+                Entrar
               </button>
             )}
 

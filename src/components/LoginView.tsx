@@ -103,6 +103,7 @@ export function LoginView({ onAcessarPublico }: LoginViewProps) {
         email: email.trim(),
         password: senha,
         options: {
+          emailRedirectTo: window.location.origin,
           data: {
             nome_completo: nomeCompleto.trim(),
             tipo_perfil: tipoPerfil,
@@ -133,7 +134,8 @@ export function LoginView({ onAcessarPublico }: LoginViewProps) {
           email: email.trim().toLowerCase(),
           nome_completo: nomeCompleto.trim(),
           tipo_perfil: tipoPerfil,
-          crefito: tipoPerfil === 'fisioterapeuta' ? crefito.trim() || null : null,
+          crefito:
+            tipoPerfil === 'fisioterapeuta' ? crefito.trim() || null : null,
           telefone: telefone.trim() || null,
           fisioterapeuta_id:
             tipoPerfil === 'paciente' ? fisioterapeutaId || null : null,
