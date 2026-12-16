@@ -173,7 +173,7 @@ export function LoginView({ onAcessarPublico }: LoginViewProps) {
 
   return (
     <section>
-      <h2>Acesso à Área Clínica</h2>
+      <h2>Acesso</h2>
 
       {avisoSucesso && (
         <div className="alert-success" role="status">
@@ -210,38 +210,32 @@ export function LoginView({ onAcessarPublico }: LoginViewProps) {
             }}
             disabled={modo === 'cadastro'}
           >
-            Criar Conta
+            Cadastro
           </button>
         </div>
 
-        <h3>
-          {modo === 'login'
-            ? 'Entrar no DA Fisioterapia'
-            : 'Criar Conta no DA Fisioterapia'}
-        </h3>
+        <h3>{modo === 'login' ? 'Entrar' : 'Cadastro'}</h3>
         <p style={{ marginBottom: '14px' }}>
-          {modo === 'login'
-            ? 'Use seu e-mail e senha cadastrados para acessar o sistema.'
-            : 'Crie uma conta como Paciente ou Fisioterapeuta.'}
+          {modo === 'login' ? 'Entrar' : 'Cadastro'}
         </p>
 
         <form onSubmit={handleSubmit} className="form-grid">
           {modo === 'cadastro' && (
             <>
               <div className="field field-full">
-                <label htmlFor="cadastro-nome">Nome completo</label>
+                <label htmlFor="cadastro-nome">Nome</label>
                 <input
                   id="cadastro-nome"
                   type="text"
                   value={nomeCompleto}
                   onChange={(e) => setNomeCompleto(e.target.value)}
-                  placeholder="Ex.: Maria Clara Silva"
+                  placeholder="Nome"
                   required
                 />
               </div>
 
               <div className="field field-full">
-                <label htmlFor="cadastro-perfil">Tipo de conta</label>
+                <label htmlFor="cadastro-perfil">Perfil</label>
                 <select
                   id="cadastro-perfil"
                   value={tipoPerfil}
@@ -256,12 +250,10 @@ export function LoginView({ onAcessarPublico }: LoginViewProps) {
 
               {tipoPerfil === 'paciente' && (
                 <div className="field field-full">
-                  <label htmlFor="cadastro-fisio">
-                    Sua fisioterapeuta
-                  </label>
+                  <label htmlFor="cadastro-fisio">Fisioterapeuta</label>
                   {carregandoFisios ? (
                     <p style={{ margin: 0, fontSize: '0.88rem' }}>
-                      Carregando fisioterapeutas...
+                      Carregando...
                     </p>
                   ) : fisioterapeutas.length === 0 ? (
                     <p
@@ -271,9 +263,7 @@ export function LoginView({ onAcessarPublico }: LoginViewProps) {
                         color: 'var(--muted)',
                       }}
                     >
-                      Nenhuma fisioterapeuta cadastrada ainda. Você pode criar
-                      sua conta agora e vincular assim que o cadastro da
-                      profissional for realizado.
+                      Indisponível
                     </p>
                   ) : (
                     <select
@@ -281,9 +271,7 @@ export function LoginView({ onAcessarPublico }: LoginViewProps) {
                       value={fisioterapeutaId}
                       onChange={(e) => setFisioterapeutaId(e.target.value)}
                     >
-                      <option value="">
-                        Ainda não sei / Escolher depois
-                      </option>
+                      <option value="">Pendente</option>
                       {fisioterapeutas.map((fisio) => (
                         <option key={fisio.id} value={fisio.id}>
                           {fisio.nome_completo}
@@ -297,29 +285,25 @@ export function LoginView({ onAcessarPublico }: LoginViewProps) {
 
               {tipoPerfil === 'fisioterapeuta' && (
                 <div className="field field-full">
-                  <label htmlFor="cadastro-crefito">CREFITO (opcional)</label>
+                  <label htmlFor="cadastro-crefito">CREFITO</label>
                   <input
                     id="cadastro-crefito"
                     type="text"
                     value={crefito}
                     onChange={(e) => setCrefito(e.target.value)}
-                    placeholder="Ex.: CREFITO-4 00000-F"
+                    placeholder="CREFITO"
                   />
                 </div>
               )}
 
               <div className="field field-full">
-                <label htmlFor="cadastro-telefone">
-                  {tipoPerfil === 'fisioterapeuta'
-                    ? 'WhatsApp de atendimento (opcional)'
-                    : 'Telefone (opcional)'}
-                </label>
+                <label htmlFor="cadastro-telefone">Telefone</label>
                 <input
                   id="cadastro-telefone"
                   type="tel"
                   value={telefone}
                   onChange={(e) => setTelefone(e.target.value)}
-                  placeholder="Ex.: (35) 99999-9999"
+                  placeholder="Telefone"
                 />
               </div>
             </>
@@ -332,7 +316,7 @@ export function LoginView({ onAcessarPublico }: LoginViewProps) {
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="seu-email@exemplo.com"
+              placeholder="E-mail"
               required
             />
           </div>
@@ -344,9 +328,7 @@ export function LoginView({ onAcessarPublico }: LoginViewProps) {
               type="password"
               value={senha}
               onChange={(e) => setSenha(e.target.value)}
-              placeholder={
-                modo === 'cadastro' ? 'Mínimo de 6 caracteres' : '••••••••'
-              }
+              placeholder="Senha"
               required
             />
           </div>
@@ -358,12 +340,10 @@ export function LoginView({ onAcessarPublico }: LoginViewProps) {
               disabled={carregando}
             >
               {carregando
-                ? modo === 'login'
-                  ? 'Entrando...'
-                  : 'Criando conta...'
+                ? 'Aguarde...'
                 : modo === 'login'
                   ? 'Entrar'
-                  : 'Criar Conta'}
+                  : 'Cadastrar'}
             </button>
           </div>
         </form>
@@ -375,7 +355,7 @@ export function LoginView({ onAcessarPublico }: LoginViewProps) {
               className="btn"
               onClick={onAcessarPublico}
             >
-              Ver Mural da Clínica (área pública)
+              Mural
             </button>
           </div>
         )}
