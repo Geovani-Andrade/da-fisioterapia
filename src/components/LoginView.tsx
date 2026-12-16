@@ -1,8 +1,15 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { supabase } from '../services/supabase';
 
 type ModoAcesso = 'login' | 'cadastro';
 type TipoPerfilConta = 'paciente' | 'fisioterapeuta';
+
+interface FisioterapeutaOpcao {
+  id: string;
+  nome_completo: string;
+  crefito: string | null;
+  telefone: string | null;
+}
 
 interface LoginViewProps {
   onAcessarPublico?: () => void;
@@ -12,6 +19,11 @@ export function LoginView({ onAcessarPublico }: LoginViewProps) {
   const [modo, setModo] = useState<ModoAcesso>('login');
   const [nomeCompleto, setNomeCompleto] = useState('');
   const [tipoPerfil, setTipoPerfil] = useState<TipoPerfilConta>('paciente');
+  const [fisioterapeutas, setFisioterapeutas] = useState<
+    FisioterapeutaOpcao[]
+  >([]);
+  const [carregandoFisios, setCarregandoFisios] = useState(false);
+  const [fisioterapeutaId, setFisioterapeutaId] = useState('');
   const [crefito, setCrefito] = useState('');
   const [telefone, setTelefone] = useState('');
   const [email, setEmail] = useState('');
@@ -19,6 +31,35 @@ export function LoginView({ onAcessarPublico }: LoginViewProps) {
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [avisoSucesso, setAvisoSucesso] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (modo !== 'cadastro' || tipoPerfil !== 'paciente') return;
+
+    let ativo = true;
+    async function buscarFisioterapeutas() {
+      setCarregandoFisios(true);
+      const { data, error } = await supabase
+        .from('perfis')
+        .select('id, nome_completo, crefito, telefone')
+        .eq('tipo_perfil', 'fisioterapeuta')
+        .eq('ativo', true)
+        .order('nome_completo', { ascending: true });
+
+      if (!ativo) return;
+      if (!error && data) {
+        setFisioterapeutas(data);
+        if (data.length > 0 && !fisioterapeutaId) {
+          setFisioterapeutaId(data[0].id);
+        }
+      }
+      setCarregandoFisios(false);
+    }
+
+    void buscarFisioterapeutas();
+    return () => {
+      ativo = false;
+    };
+  }, [modo, tipoPerfil]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -55,6 +96,10 @@ export function LoginView({ onAcessarPublico }: LoginViewProps) {
         return;
       }
 
+      const fisioSelecionada = fisioterapeutas.find(
+        (f) => f.id === fisioterapeutaId,
+      );
+
       const { data, error } = await supabase.auth.signUp({
         email: email.trim(),
         password: senha,
@@ -64,6 +109,16 @@ export function LoginView({ onAcessarPublico }: LoginViewProps) {
             tipo_perfil: tipoPerfil,
             crefito: tipoPerfil === 'fisioterapeuta' ? crefito.trim() : '',
             telefone: telefone.trim(),
+            fisioterapeuta_id:
+              tipoPerfil === 'paciente' ? fisioterapeutaId || null : null,
+            fisioterapeuta_nome:
+              tipoPerfil === 'paciente'
+                ? fisioSelecionada?.nome_completo || null
+                : null,
+            fisioterapeuta_whatsapp:
+              tipoPerfil === 'paciente'
+                ? fisioSelecionada?.telefone || null
+                : null,
           },
         },
       });
@@ -71,6 +126,17 @@ export function LoginView({ onAcessarPublico }: LoginViewProps) {
       if (error) {
         setErro(`Erro ao criar conta: ${error.message}`);
         return;
+      }
+
+      if (data.user && tipoPerfil === 'paciente' && fisioSelecionada) {
+        await supabase
+          .from('pacientes')
+          .update({
+            fisioterapeuta_id: fisioSelecionada.id,
+            fisioterapeuta_nome: fisioSelecionada.nome_completo,
+            fisioterapeuta_whatsapp: fisioSelecionada.telefone,
+          })
+          .ilike('nome_completo', nomeCompleto.trim());
       }
 
       if (!data.session) {
@@ -142,7 +208,7 @@ export function LoginView({ onAcessarPublico }: LoginViewProps) {
         <p style={{ marginBottom: '14px' }}>
           {modo === 'login'
             ? 'Use seu e-mail e senha cadastrados para acessar o sistema.'
-            : 'Cadastre uma nova conta como Paciente ou Fisioterapeuta (ex.: Débora e novos profissionais).'}
+            : 'Crie uma conta como Paciente ou Fisioterapeuta.'}
         </p>
 
         <form onSubmit={handleSubmit} className="form-grid">
@@ -155,7 +221,7 @@ export function LoginView({ onAcessarPublico }: LoginViewProps) {
                   type="text"
                   value={nomeCompleto}
                   onChange={(e) => setNomeCompleto(e.target.value)}
-                  placeholder="Ex.: Débora Andrade"
+                  placeholder="Ex.: Maria Clara Silva"
                   required
                 />
               </div>
@@ -174,6 +240,36 @@ export function LoginView({ onAcessarPublico }: LoginViewProps) {
                 </select>
               </div>
 
+              {tipoPerfil === 'paciente' && (
+                <div className="field field-full">
+                  <label htmlFor="cadastro-fisio">
+                    Sua fisioterapeuta
+                  </label>
+                  {carregandoFisios ? (
+                    <p style={{ margin: 0, fontSize: '0.88rem' }}>
+                      Carregando fisioterapeutas...
+                    </p>
+                  ) : fisioterapeutas.length === 0 ? (
+                    <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--muted)' }}>
+                      Nenhuma fisioterapeuta cadastrada ainda. Você pode criar sua conta agora e vincular assim que o cadastro da profissional for realizado.
+                    </p>
+                  ) : (
+                    <select
+                      id="cadastro-fisio"
+                      value={fisioterapeutaId}
+                      onChange={(e) => setFisioterapeutaId(e.target.value)}
+                    >
+                      {fisioterapeutas.map((fisio) => (
+                        <option key={fisio.id} value={fisio.id}>
+                          {fisio.nome_completo}
+                          {fisio.crefito ? ` (${fisio.crefito})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              )}
+
               {tipoPerfil === 'fisioterapeuta' && (
                 <div className="field field-full">
                   <label htmlFor="cadastro-crefito">CREFITO (opcional)</label>
@@ -188,7 +284,11 @@ export function LoginView({ onAcessarPublico }: LoginViewProps) {
               )}
 
               <div className="field field-full">
-                <label htmlFor="cadastro-telefone">Telefone (opcional)</label>
+                <label htmlFor="cadastro-telefone">
+                  {tipoPerfil === 'fisioterapeuta'
+                    ? 'WhatsApp de atendimento (opcional)'
+                    : 'Telefone (opcional)'}
+                </label>
                 <input
                   id="cadastro-telefone"
                   type="tel"

@@ -21,6 +21,11 @@ type AbaAtiva =
 
 type TipoPerfilUsuario = 'paciente' | 'fisioterapeuta';
 
+interface ContatoFisioterapeuta {
+  nome: string;
+  whatsapp: string | null;
+}
+
 const ABAS_FISIOTERAPEUTA: AbaAtiva[] = [
   'cadastro',
   'financeiro',
@@ -30,7 +35,7 @@ const ABAS_FISIOTERAPEUTA: AbaAtiva[] = [
   'notas_fiscais',
 ];
 
-const ABAS_PACIENTE: AbaAtiva[] = ['comunidade', 'whatsapp'];
+const ABAS_PACIENTE: AbaAtiva[] = ['comunidade'];
 
 const BREAKPOINT_MOBILE = 820;
 
@@ -39,10 +44,18 @@ function verificarTelaMobile(): boolean {
   return window.innerWidth <= BREAKPOINT_MOBILE;
 }
 
+function limparTelefoneWhatsApp(telefone: string): string {
+  const digitos = telefone.replace(/\D/g, '');
+  if (!digitos) return '';
+  return digitos.startsWith('55') ? digitos : `55${digitos}`;
+}
+
 export function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [tipoPerfil, setTipoPerfil] = useState<TipoPerfilUsuario>('paciente');
   const [nomePerfil, setNomePerfil] = useState<string>('');
+  const [contatoFisio, setContatoFisio] =
+    useState<ContatoFisioterapeuta | null>(null);
   const [carregandoSessao, setCarregandoSessao] = useState(true);
   const [isMobile, setIsMobile] = useState<boolean>(() => verificarTelaMobile());
   const [exibindoMenuMobile, setExibindoMenuMobile] = useState<boolean>(() =>
@@ -72,6 +85,7 @@ export function App() {
     if (!sessaoAtual) {
       setTipoPerfil('paciente');
       setNomePerfil('');
+      setContatoFisio(null);
       return 'paciente' as TipoPerfilUsuario;
     }
 
@@ -97,6 +111,53 @@ export function App() {
 
     setTipoPerfil(perfilResolvido);
     setNomePerfil(nomeResolvido);
+
+    if (perfilResolvido === 'paciente') {
+      const metaFisioId = sessaoAtual.user.user_metadata?.fisioterapeuta_id;
+      const metaFisioNome = sessaoAtual.user.user_metadata?.fisioterapeuta_nome;
+      const metaFisioWhats =
+        sessaoAtual.user.user_metadata?.fisioterapeuta_whatsapp;
+
+      const { data: pacienteVinculo } = await supabase
+        .from('pacientes')
+        .select('fisioterapeuta_id, fisioterapeuta_nome, fisioterapeuta_whatsapp')
+        .ilike('nome_completo', nomeResolvido)
+        .maybeSingle();
+
+      const fisioIdResolvido =
+        pacienteVinculo?.fisioterapeuta_id || metaFisioId || null;
+      let nomeFisio =
+        pacienteVinculo?.fisioterapeuta_nome || metaFisioNome || null;
+      let whatsFisio =
+        pacienteVinculo?.fisioterapeuta_whatsapp || metaFisioWhats || null;
+
+      if (fisioIdResolvido) {
+        const { data: perfilFisio } = await supabase
+          .from('perfis')
+          .select('nome_completo, telefone')
+          .eq('id', fisioIdResolvido)
+          .maybeSingle();
+
+        if (perfilFisio?.nome_completo) {
+          nomeFisio = perfilFisio.nome_completo;
+        }
+        if (perfilFisio?.telefone) {
+          whatsFisio = perfilFisio.telefone;
+        }
+      }
+
+      if (nomeFisio || whatsFisio) {
+        setContatoFisio({
+          nome: nomeFisio || 'Fisioterapeuta responsável',
+          whatsapp: whatsFisio || null,
+        });
+      } else {
+        setContatoFisio(null);
+      }
+    } else {
+      setContatoFisio(null);
+    }
+
     return perfilResolvido;
   }
 
@@ -148,6 +209,7 @@ export function App() {
       } else {
         setTipoPerfil('paciente');
         setNomePerfil('');
+        setContatoFisio(null);
         setAbaAtiva((atual) =>
           ABAS_FISIOTERAPEUTA.includes(atual) ? 'login' : atual,
         );
@@ -212,6 +274,9 @@ export function App() {
 
   const mostrarMenu = !isMobile || exibindoMenuMobile;
   const mostrarConteudo = !isMobile || !exibindoMenuMobile;
+  const numeroFisioLimpo = contatoFisio?.whatsapp
+    ? limparTelefoneWhatsApp(contatoFisio.whatsapp)
+    : '';
 
   return (
     <div className="app-shell">
@@ -246,9 +311,7 @@ export function App() {
             </div>
             {estaLogado && (
               <div className="welcome-badge">
-                <span>
-                  Olá, {nomePerfil || session?.user.email}! 👋
-                </span>
+                <span>Olá, {nomePerfil || session?.user.email}! 👋</span>
               </div>
             )}
           </div>
@@ -262,6 +325,49 @@ export function App() {
                 <strong>Resumo do Dia:</strong>
                 <p>Gestão de consultas &amp; fluxo ativo</p>
               </div>
+            </div>
+          )}
+
+          {ehPaciente && (
+            <div className="card" style={{ marginBottom: 0 }}>
+              <strong style={{ display: 'block', fontSize: '0.92rem' }}>
+                Sua Fisioterapeuta
+              </strong>
+              {contatoFisio ? (
+                <div style={{ marginTop: '6px', fontSize: '0.86rem' }}>
+                  <div>{contatoFisio.nome}</div>
+                  {contatoFisio.whatsapp ? (
+                    <div style={{ marginTop: '8px' }}>
+                      <a
+                        href={`https://wa.me/${numeroFisioLimpo}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="btn btn-success"
+                        style={{
+                          display: 'inline-block',
+                          textDecoration: 'none',
+                        }}
+                      >
+                        WhatsApp ({contatoFisio.whatsapp})
+                      </a>
+                    </div>
+                  ) : (
+                    <div style={{ color: 'var(--muted)', marginTop: '4px' }}>
+                      WhatsApp não informado no perfil.
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <p
+                  style={{
+                    margin: '6px 0 0',
+                    fontSize: '0.84rem',
+                    color: 'var(--muted)',
+                  }}
+                >
+                  Nenhuma fisioterapeuta vinculada ao seu cadastro ainda.
+                </p>
+              )}
             </div>
           )}
 
@@ -336,31 +442,34 @@ export function App() {
             </button>
 
             {(!estaLogado || ehFisioterapeuta) && (
-              <button
-                type="button"
-                className={`tab-btn menu-card ${abaAtiva === 'notas_fiscais' ? 'active' : ''}`}
-                onClick={() => selecionarAba('notas_fiscais')}
-                disabled={!isMobile && abaAtiva === 'notas_fiscais'}
-              >
-                <span className="menu-card-icon">🧾</span>
-                <span className="menu-card-title">Notas Fiscais</span>
-                <span className="menu-card-desc">
-                  Emissão &amp; Gestão de NF-e
-                </span>
-              </button>
-            )}
+              <>
+                <button
+                  type="button"
+                  className={`tab-btn menu-card ${abaAtiva === 'notas_fiscais' ? 'active' : ''}`}
+                  onClick={() => selecionarAba('notas_fiscais')}
+                  disabled={!isMobile && abaAtiva === 'notas_fiscais'}
+                >
+                  <span className="menu-card-icon">🧾</span>
+                  <span className="menu-card-title">Notas Fiscais</span>
+                  <span className="menu-card-desc">
+                    Emissão &amp; Gestão de NF-e
+                  </span>
+                </button>
 
-            <button
-              type="button"
-              className={`tab-btn menu-card menu-card-wide ${abaAtiva === 'whatsapp' ? 'active' : ''}`}
-              onClick={() => selecionarAba('whatsapp')}
-              disabled={!isMobile && abaAtiva === 'whatsapp'}
-            >
-              <span className="menu-card-icon whatsapp-badge">💬</span>
-              <span className="menu-card-title">
-                WhatsApp - Suporte &amp; Contato
-              </span>
-            </button>
+                <button
+                  type="button"
+                  className={`tab-btn menu-card ${abaAtiva === 'whatsapp' ? 'active' : ''}`}
+                  onClick={() => selecionarAba('whatsapp')}
+                  disabled={!isMobile && abaAtiva === 'whatsapp'}
+                >
+                  <span className="menu-card-icon">💬</span>
+                  <span className="menu-card-title">WhatsApp</span>
+                  <span className="menu-card-desc">
+                    Mensagens &amp; Comunicação
+                  </span>
+                </button>
+              </>
+            )}
           </nav>
 
           <div className="sidebar-auth-actions">
@@ -381,6 +490,23 @@ export function App() {
                 Entrar na Clínica
               </button>
             )}
+
+            <p
+              style={{
+                margin: '12px 0 0',
+                fontSize: '0.75rem',
+                color: 'var(--muted)',
+                textAlign: 'center',
+              }}
+            >
+              Suporte técnico / Dev:{' '}
+              <a
+                href="mailto:geovani.95.ga@gmail.com"
+                style={{ color: 'inherit' }}
+              >
+                geovani.95.ga@gmail.com
+              </a>
+            </p>
           </div>
         </aside>
       )}
@@ -424,7 +550,7 @@ export function App() {
                 <SimuladorTributarioView />
               )}
               {abaAtiva === 'comunidade' && <ComunidadeCursosView />}
-              {abaAtiva === 'whatsapp' && estaLogado && <WhatsAppView />}
+              {abaAtiva === 'whatsapp' && ehFisioterapeuta && <WhatsAppView />}
               {abaAtiva === 'notas_fiscais' && ehFisioterapeuta && (
                 <NotasFiscaisView />
               )}
