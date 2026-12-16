@@ -19,22 +19,32 @@ type StatusExibicaoAgenda = 'agendado' | 'realizado' | 'cancelado' | 'faltou';
 const HORAS_CHEIAS = Array.from({ length: 14 }, (_, i) => i + 7); // 07:00 às 20:00
 const DIAS_SEMANA = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 
-function formatarHoraCheia(hora: number): string {
-  return `${String(hora).padStart(2, '0')}:00`;
+function formatarNomeMaiusculo(nome: string): string {
+  const minusculas = new Set(['da', 'de', 'do', 'das', 'dos', 'e']);
+  return nome
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .map((palavra, indice) => {
+      if (!palavra) return '';
+      if (indice > 0 && minusculas.has(palavra)) {
+        return palavra;
+      }
+      return palavra.charAt(0).toUpperCase() + palavra.slice(1);
+    })
+    .join(' ');
 }
 
-function formatarIntervalo50Min(dataIso: string): string {
+function formatarHoraCheia(hora: number): string {
+  return `${String(hora).padStart(2, '0')}:00 horas`;
+}
+
+function formatarHoraDataIso(dataIso: string): string {
   const inicio = new Date(dataIso);
-  const fim = new Date(inicio.getTime() + 50 * 60 * 1000);
-  const horaInicio = inicio.toLocaleTimeString('pt-BR', {
+  return inicio.toLocaleTimeString('pt-BR', {
     hour: '2-digit',
     minute: '2-digit',
-  });
-  const horaFim = fim.toLocaleTimeString('pt-BR', {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-  return `${horaInicio}–${horaFim}`;
+  }) + ' horas';
 }
 
 function chaveDataLocal(date: Date): string {
@@ -256,10 +266,11 @@ export function AgendaView() {
         dataHoraLocal.toISOString(),
         Date.now(),
       );
+      const nomeFormatado = formatarNomeMaiusculo(paciente.nome_completo);
 
       setDiaSelecionado(dataAgendamento);
       setMensagemSucesso(
-        `Sessão agendada para ${paciente.nome_completo} às ${formatarHoraCheia(horaCheia)} (${formatarStatusExibicao(statusInicialExibicao).toLowerCase()}${
+        `Sessão agendada para ${nomeFormatado} às ${formatarHoraCheia(horaCheia)} (${formatarStatusExibicao(statusInicialExibicao).toLowerCase()}${
           jaPago ? ', paga' : ''
         }).`,
       );
@@ -315,11 +326,13 @@ export function AgendaView() {
         reagendandoItem.observacoes,
       );
 
+      const nomeFormatado = formatarNomeMaiusculo(reagendandoItem.paciente_nome);
+
       setDiaSelecionado(novaDataReagendamento);
       setDataAgendamento(novaDataReagendamento);
       setReagendandoItem(null);
       setMensagemSucesso(
-        `Atendimento de ${reagendandoItem.paciente_nome} reagendado para ${formatarDataBr(novaDataReagendamento)} às ${formatarHoraCheia(novaHoraReagendamento)}.`,
+        `Atendimento de ${nomeFormatado} reagendado para ${formatarDataBr(novaDataReagendamento)} às ${formatarHoraCheia(novaHoraReagendamento)}.`,
       );
 
       if (ano !== anoParte || mes !== mesParte - 1) {
@@ -346,7 +359,7 @@ export function AgendaView() {
         setReagendandoItem(null);
       }
       setMensagemSucesso(
-        `Atendimento de ${item.paciente_nome} marcado como cancelado.`,
+        `Atendimento de ${formatarNomeMaiusculo(item.paciente_nome)} marcado como cancelado.`,
       );
       await carregarAgenda();
     } catch (err) {
@@ -417,9 +430,7 @@ export function AgendaView() {
 
       {modoAtivo === 'agendar' && (
         <form onSubmit={handleAgendar} className="card">
-          <h3>
-            Novo Agendamento (Blocos de 1h • 50 min • Realizado após o horário)
-          </h3>
+          <h3>Novo Agendamento</h3>
           <div className="form-grid">
             <div className="field">
               <label htmlFor="agenda-paciente">Paciente</label>
@@ -430,7 +441,7 @@ export function AgendaView() {
               >
                 {pacientes.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.nome_completo} (
+                    {formatarNomeMaiusculo(p.nome_completo)} (
                     {p.tipo_atendimento === 'domiciliar'
                       ? 'Domiciliar'
                       : 'Clínica'}
@@ -457,7 +468,7 @@ export function AgendaView() {
             </div>
 
             <div className="field">
-              <label htmlFor="agenda-hora">Horário de início (hora cheia)</label>
+              <label htmlFor="agenda-hora">Horário</label>
               <select
                 id="agenda-hora"
                 value={horaCheia}
@@ -465,7 +476,7 @@ export function AgendaView() {
               >
                 {HORAS_CHEIAS.map((h) => (
                   <option key={h} value={h}>
-                    {formatarHoraCheia(h)} (até {String(h).padStart(2, '0')}:50)
+                    {formatarHoraCheia(h)}
                   </option>
                 ))}
               </select>
@@ -510,7 +521,9 @@ export function AgendaView() {
         <>
           {reagendandoItem && (
             <form onSubmit={handleConfirmarReagendamento} className="card">
-              <h3>Reagendar — {reagendandoItem.paciente_nome}</h3>
+              <h3>
+                Reagendar — {formatarNomeMaiusculo(reagendandoItem.paciente_nome)}
+              </h3>
               <div className="form-grid">
                 <div className="field">
                   <label htmlFor="reagenda-data">Nova data</label>
@@ -524,7 +537,7 @@ export function AgendaView() {
                 </div>
 
                 <div className="field">
-                  <label htmlFor="reagenda-hora">Novo horário (hora cheia)</label>
+                  <label htmlFor="reagenda-hora">Horário</label>
                   <select
                     id="reagenda-hora"
                     value={novaHoraReagendamento}
@@ -534,8 +547,7 @@ export function AgendaView() {
                   >
                     {HORAS_CHEIAS.map((h) => (
                       <option key={h} value={h}>
-                        {formatarHoraCheia(h)} (até{' '}
-                        {String(h).padStart(2, '0')}:50)
+                        {formatarHoraCheia(h)}
                       </option>
                     ))}
                   </select>
@@ -608,8 +620,8 @@ export function AgendaView() {
                   return (
                     <li key={item.id} className="day-list-item">
                       <div className="day-list-info">
-                        <strong>{formatarIntervalo50Min(item.data_hora)}</strong>
-                        <span>{item.paciente_nome}</span>
+                        <strong>{formatarHoraDataIso(item.data_hora)}</strong>
+                        <span>{formatarNomeMaiusculo(item.paciente_nome)}</span>
                         <span className={classeBadgeStatus(statusExibicao)}>
                           {formatarStatusExibicao(statusExibicao)}
                         </span>
@@ -736,19 +748,19 @@ export function AgendaView() {
                         agoraMs,
                       );
                       const jaRealizado = statusExibicao === 'realizado';
+                      const nomeFormatado = formatarNomeMaiusculo(
+                        item.paciente_nome,
+                      );
                       return (
                         <div
                           key={item.id}
                           className={`calendar-item ${
                             jaRealizado ? 'atendido' : ''
                           }`}
-                          title={`${formatarIntervalo50Min(item.data_hora)} — ${
-                            item.paciente_nome
-                          } (${formatarStatusExibicao(statusExibicao)})`}
+                          title={`${formatarHoraDataIso(item.data_hora)} — ${nomeFormatado} (${formatarStatusExibicao(statusExibicao)})`}
                         >
                           {jaRealizado ? '✓ ' : ''}
-                          {formatarIntervalo50Min(item.data_hora)} —{' '}
-                          {item.paciente_nome}
+                          {formatarHoraDataIso(item.data_hora)} — {nomeFormatado}
                         </div>
                       );
                     })}
@@ -795,10 +807,10 @@ export function AgendaView() {
                       return (
                         <li key={item.id} className="day-list-item">
                           <div className="day-list-info">
-                            <strong>
-                              {formatarIntervalo50Min(item.data_hora)}
-                            </strong>
-                            <span>{item.paciente_nome}</span>
+                            <strong>{formatarHoraDataIso(item.data_hora)}</strong>
+                            <span>
+                              {formatarNomeMaiusculo(item.paciente_nome)}
+                            </span>
                             <span
                               className={classeBadgeStatus(statusExibicao)}
                             >
