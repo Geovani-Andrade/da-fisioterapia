@@ -141,73 +141,116 @@ export function App() {
       {mostrarMenu && (
         <aside className="sidebar">
           <div className="sidebar-header">
-            <h1>DA Fisioterapia</h1>
-            <p className="sidebar-subtitle">Gestão Clínica &amp; Ecossistema</p>
+            <div className="brand-row">
+              <div className="brand-logo" aria-hidden="true">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M11 2a2 2 0 0 0-2 2v5H4a2 2 0 0 0-2 2v2c0 1.1.9 2 2 2h5v5c0 1.1.9 2 2 2h2a2 2 0 0 0 2-2v-5h5a2 2 0 0 0 2-2v-2a2 2 0 0 0-2-2h-5V4a2 2 0 0 0-2-2h-2z" />
+                </svg>
+              </div>
+              <div>
+                <h1>DA Fisioterapia</h1>
+                <p className="sidebar-subtitle">Gestão Clínica &amp; Ecossistema</p>
+              </div>
+            </div>
+            {estaLogado && (
+              <div className="welcome-badge">
+                <span>Olá, Geovani! 👋</span>
+              </div>
+            )}
           </div>
+
+          {estaLogado && (
+            <div className="daily-summary-card">
+              <span className="summary-icon" aria-hidden="true">📅</span>
+              <div>
+                <strong>Resumo do Dia:</strong>
+                <p>Gestão de consultas &amp; fluxo ativo</p>
+              </div>
+            </div>
+          )}
 
           <nav className="tabs-nav" aria-label="Navegação principal">
             <button
               type="button"
-              className={`tab-btn ${abaAtiva === 'cadastro' ? 'active' : ''}`}
+              className={`tab-btn menu-card ${abaAtiva === 'cadastro' ? 'active' : ''}`}
               onClick={() => selecionarAba('cadastro')}
               disabled={!isMobile && abaAtiva === 'cadastro'}
             >
-              Cadastro
+              <span className="menu-card-icon">👥</span>
+              <span className="menu-card-title">Cadastro</span>
+              <span className="menu-card-desc">Pacientes, Prontuários &amp; Equipe</span>
             </button>
+
             <button
               type="button"
-              className={`tab-btn ${abaAtiva === 'financeiro' ? 'active' : ''}`}
-              onClick={() => selecionarAba('financeiro')}
-              disabled={!isMobile && abaAtiva === 'financeiro'}
-            >
-              Controle / Resumo Financeiro
-            </button>
-            <button
-              type="button"
-              className={`tab-btn ${abaAtiva === 'agenda' ? 'active' : ''}`}
+              className={`tab-btn menu-card ${abaAtiva === 'agenda' ? 'active' : ''}`}
               onClick={() => selecionarAba('agenda')}
               disabled={!isMobile && abaAtiva === 'agenda'}
             >
-              Agenda / Calendário
+              <span className="menu-card-icon">🗓️</span>
+              <span className="menu-card-title">Agenda / Calendário</span>
+              <span className="menu-card-desc">Consultas, Horários &amp; Plantões</span>
             </button>
+
             <button
               type="button"
-              className={`tab-btn ${abaAtiva === 'tributario' ? 'active' : ''}`}
+              className={`tab-btn menu-card ${abaAtiva === 'financeiro' ? 'active' : ''}`}
+              onClick={() => selecionarAba('financeiro')}
+              disabled={!isMobile && abaAtiva === 'financeiro'}
+            >
+              <span className="menu-card-icon">💲</span>
+              <span className="menu-card-title">Controle Financeiro</span>
+              <span className="menu-card-desc">Fluxo de Caixa &amp; Resumos</span>
+            </button>
+
+            <button
+              type="button"
+              className={`tab-btn menu-card ${abaAtiva === 'tributario' ? 'active' : ''}`}
               onClick={() => selecionarAba('tributario')}
               disabled={!isMobile && abaAtiva === 'tributario'}
             >
-              Simulador PF x PJ
+              <span className="menu-card-icon">🧮</span>
+              <span className="menu-card-title">Simulador PF x PJ</span>
+              <span className="menu-card-desc">Comparativo Tributário</span>
             </button>
+
             <button
               type="button"
-              className={`tab-btn ${abaAtiva === 'comunidade' ? 'active' : ''}`}
+              className={`tab-btn menu-card ${abaAtiva === 'comunidade' ? 'active' : ''}`}
               onClick={() => selecionarAba('comunidade')}
               disabled={!isMobile && abaAtiva === 'comunidade'}
             >
-              Newsletter, Eventos e Cursos
+              <span className="menu-card-icon">📢</span>
+              <span className="menu-card-title">Newsletter &amp; Eventos</span>
+              <span className="menu-card-desc">Cursos, Parcerias &amp; Avisos</span>
             </button>
+
             <button
               type="button"
-              className={`tab-btn ${abaAtiva === 'whatsapp' ? 'active' : ''}`}
-              onClick={() => selecionarAba('whatsapp')}
-              disabled={!isMobile && abaAtiva === 'whatsapp'}
-            >
-              WhatsApp
-            </button>
-            <button
-              type="button"
-              className={`tab-btn ${abaAtiva === 'notas_fiscais' ? 'active' : ''}`}
+              className={`tab-btn menu-card ${abaAtiva === 'notas_fiscais' ? 'active' : ''}`}
               onClick={() => selecionarAba('notas_fiscais')}
               disabled={!isMobile && abaAtiva === 'notas_fiscais'}
             >
-              Notas Fiscais
+              <span className="menu-card-icon">🧾</span>
+              <span className="menu-card-title">Notas Fiscais</span>
+              <span className="menu-card-desc">Emissão &amp; Gestão de NF-e</span>
+            </button>
+
+            <button
+              type="button"
+              className={`tab-btn menu-card menu-card-wide ${abaAtiva === 'whatsapp' ? 'active' : ''}`}
+              onClick={() => selecionarAba('whatsapp')}
+              disabled={!isMobile && abaAtiva === 'whatsapp'}
+            >
+              <span className="menu-card-icon whatsapp-badge">💬</span>
+              <span className="menu-card-title">WhatsApp - Suporte &amp; Contato</span>
             </button>
           </nav>
 
           <div className="sidebar-auth-actions">
             {estaLogado ? (
-              <button type="button" className="btn" onClick={handleLogout}>
-                Sair ({session?.user.email})
+              <button type="button" className="btn btn-logout" onClick={handleLogout}>
+                ↪ Sair ({session?.user.email})
               </button>
             ) : (
               <button

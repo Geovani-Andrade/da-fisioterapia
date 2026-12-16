@@ -33,63 +33,155 @@ body {
 }
 
 .sidebar {
-  width: 260px;
+  width: 280px;
   flex-shrink: 0;
   background-color: var(--surface);
   border-right: 1px solid var(--border);
   padding: 20px 14px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 16px;
   position: sticky;
   top: 0;
   height: 100vh;
   overflow-y: auto;
 }
 
+/* Cabeçalho com Logo e Saudação */
+.brand-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.brand-logo {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background-color: #eef5fc;
+  color: var(--primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
 .sidebar-header h1 {
   margin: 0;
-  font-size: 1.35rem;
-  color: var(--primary);
+  font-size: 1.25rem;
+  color: var(--text);
+  line-height: 1.2;
 }
 
 .sidebar-subtitle {
-  margin: 4px 0 0;
-  font-size: 0.85rem;
+  margin: 2px 0 0;
+  font-size: 0.82rem;
   color: var(--muted);
 }
 
+.welcome-badge {
+  margin-top: 12px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text);
+  background-color: #f8fafc;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  display: inline-block;
+}
+
+/* Banner Resumo do Dia */
+.daily-summary-card {
+  background-color: #f0f6fc;
+  border: 1px solid #cce0f5;
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.summary-icon {
+  font-size: 1.35rem;
+}
+
+.daily-summary-card strong {
+  display: block;
+  font-size: 0.88rem;
+  color: var(--primary);
+}
+
+.daily-summary-card p {
+  margin: 2px 0 0;
+  font-size: 0.8rem;
+  color: var(--text);
+}
+
+/* Navegação (PC: lista elegante | Mobile: grade de cards) */
 .tabs-nav {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
-.tab-btn {
+.menu-card {
   width: 100%;
   text-align: left;
   padding: 10px 12px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: 10px;
   background: transparent;
   color: var(--text);
-  font-size: 0.94rem;
-  font-weight: 500;
   cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease;
+  transition: all 0.15s ease;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
-.tab-btn:hover:not(:disabled) {
+.menu-card-icon {
+  font-size: 1.15rem;
+  margin-bottom: 2px;
+}
+
+.menu-card-title {
+  font-size: 0.94rem;
+  font-weight: 600;
+}
+
+.menu-card-desc {
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.menu-card:hover:not(:disabled) {
   background-color: #eef4f9;
-  color: var(--primary);
+  border-color: #d0e1f2;
 }
 
-.tab-btn.active,
-.tab-btn:disabled {
+.menu-card.active,
+.menu-card:disabled {
   background-color: var(--primary);
   color: #ffffff;
-  font-weight: 600;
   cursor: default;
+}
+
+.menu-card.active .menu-card-desc,
+.menu-card:disabled .menu-card-desc {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.sidebar-auth-actions {
+  margin-top: auto;
+}
+
+.btn-logout {
+  width: 100%;
+  text-align: center;
+  background-color: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
 }
 
 .main-content {
@@ -103,6 +195,10 @@ body {
   margin-top: 0;
   margin-bottom: 16px;
   font-size: 1.4rem;
+}
+
+.mobile-back-bar {
+  margin-bottom: 14px;
 }
 
 /* Cards e formulários */
@@ -188,7 +284,7 @@ textarea:focus {
 /* Botões */
 .btn {
   padding: 10px 14px;
-  border-radius: 7px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background-color: #ffffff;
   color: var(--text);
@@ -211,6 +307,7 @@ textarea:focus {
   background-color: var(--primary);
   border-color: var(--primary);
   color: #ffffff;
+  width: 100%;
 }
 
 .btn-primary:hover:not(:disabled) {
@@ -407,7 +504,9 @@ tr:last-child td {
   cursor: default;
 }
 
-/* Responsivo para telas menores / celular */
+/* =========================================================
+   RESPONSIVO PARA CELULAR (Grade de Cards estilo App)
+   ========================================================= */
 @media (max-width: 820px) {
   .app-shell {
     flex-direction: column;
@@ -416,23 +515,98 @@ tr:last-child td {
   .sidebar {
     width: 100%;
     height: auto;
+    min-height: 100vh;
     position: static;
+    background-color: var(--bg);
     border-right: none;
-    border-bottom: 1px solid var(--border);
-    padding: 14px;
-    gap: 12px;
+    border-bottom: none;
+    padding: 18px 16px 28px;
+    gap: 16px;
+  }
+
+  .sidebar-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .welcome-badge {
+    margin-top: 0;
+    background-color: var(--surface);
   }
 
   .tabs-nav {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .menu-card {
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 16px 14px;
+    box-shadow: 0 2px 6px rgba(28, 42, 54, 0.04);
     gap: 6px;
   }
 
-  .tab-btn {
-    width: 100%;
-    font-size: 0.85rem;
-    padding: 9px 10px;
+  .menu-card-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background-color: #eef5fc;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.15rem;
+    margin-bottom: 4px;
+  }
+
+  .menu-card-title {
+    font-size: 0.96rem;
+    color: var(--text);
+  }
+
+  .menu-card-desc {
+    font-size: 0.78rem;
+    line-height: 1.3;
+  }
+
+  /* Card largo do WhatsApp no final da grade */
+  .menu-card-wide {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+    border-color: #8cc2f2;
+    padding: 14px 16px;
+  }
+
+  .menu-card-wide .menu-card-icon {
+    margin-bottom: 0;
+    background-color: #e6f7ed;
+  }
+
+  /* No mobile, o botão ativo não fica todo azul para manter o visual limpo de cards */
+  .menu-card.active,
+  .menu-card:disabled {
+    background-color: var(--surface);
+    color: var(--text);
+    border-color: var(--primary);
+    box-shadow: 0 0 0 1px var(--primary);
+  }
+
+  .menu-card.active .menu-card-desc,
+  .menu-card:disabled .menu-card-desc {
+    color: var(--muted);
+  }
+
+  .btn-logout {
+    padding: 13px;
+    border-radius: 12px;
+    font-size: 0.95rem;
   }
 
   .main-content {
@@ -471,7 +645,7 @@ tr:last-child td {
   }
 }
 
-@media (max-width: 420px) {
+@media (max-width: 360px) {
   .tabs-nav {
     grid-template-columns: 1fr;
   }
