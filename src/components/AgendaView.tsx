@@ -16,8 +16,21 @@ type ModoPrincipal = 'agendar' | 'checar' | 'calendario';
 type SubModoCalendario = 'grade' | 'lista';
 type StatusExibicaoAgenda = 'agendado' | 'realizado' | 'cancelado' | 'faltou';
 
+interface AgendaViewProps {
+  somenteLeituraPaciente?: boolean;
+  nomePacienteLogado?: string;
+}
+
 const HORAS_CHEIAS = Array.from({ length: 14 }, (_, i) => i + 7); // 07:00 às 20:00
 const DIAS_SEMANA = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+
+function normalizarTexto(texto: string): string {
+  return texto
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+}
 
 function formatarNomeMaiusculo(nome: string): string {
   const minusculas = new Set(['da', 'de', 'do', 'das', 'dos', 'e']);
@@ -41,10 +54,12 @@ function formatarHoraCheia(hora: number): string {
 
 function formatarHoraDataIso(dataIso: string): string {
   const inicio = new Date(dataIso);
-  return inicio.toLocaleTimeString('pt-BR', {
-    hour: '2-digit',
-    minute: '2-digit',
-  }) + ' horas';
+  return (
+    inicio.toLocaleTimeString('pt-BR', {
+      hour: '2-digit',
+      minute: '2-digit',
+    }) + ' horas'
+  );
 }
 
 function chaveDataLocal(date: Date): string {
@@ -102,11 +117,16 @@ function dataInputPadrao(ano: number, mesIndexZero: number): string {
   return `${ano}-${String(mesIndexZero + 1).padStart(2, '0')}-01`;
 }
 
-export function AgendaView() {
+export function AgendaView({
+  somenteLeituraPaciente = false,
+  nomePacienteLogado = '',
+}: AgendaViewProps) {
   const hoje = new Date();
   const chaveHoje = chaveDataLocal(hoje);
 
-  const [modoAtivo, setModoAtivo] = useState<ModoPrincipal>('agendar');
+  const [modoAtivo, setModoAtivo] = useState<ModoPrincipal>(
+    somenteLeituraPaciente ? 'calendario' : 'agendar',
+  );
   const [ano, setAno] = useState<number>(hoje.getFullYear());
   const [mes, setMes] = useState<number>(hoje.getMonth());
   const [subModoCalendario, setSubModoCalendario] =
@@ -139,6 +159,12 @@ export function AgendaView() {
   const [mensagemSucesso, setMensagemSucesso] = useState<string | null>(null);
 
   useEffect(() => {
+    if (somenteLeituraPaciente && modoAtivo === 'agendar') {
+      setModoAtivo('calendario');
+    }
+  }, [somenteLeituraPaciente, modoAtivo]);
+
+  useEffect(() => {
     const intervalo = window.setInterval(() => {
       setAgoraMs(Date.now());
     }, 30000);
@@ -150,14 +176,25 @@ export function AgendaView() {
       setCarregando(true);
       setErro(null);
       setAgoraMs(Date.now());
-      const [listaPacientes, listaAtendimentos] = await Promise.all([
-        listarResumoFinanceiroPacientes(),
-        listarAtendimentosMes(ano, mes),
-      ]);
-      setPacientes(listaPacientes);
-      setAtendimentos(listaAtendimentos);
-      if (!pacienteId && listaPacientes.length > 0) {
-        setPacienteId(listaPacientes[0].id);
+
+      const listaAtendimentos = await listarAtendimentosMes(ano, mes);
+
+      if (somenteLeituraPaciente) {
+        const alvoNormalizado = normalizarTexto(nomePacienteLogado);
+        const filtrados = alvoNormalizado
+          ? listaAtendimentos.filter((item) =>
+              normalizarTexto(item.paciente_nome).includes(alvoNormalizado),
+            )
+          : [];
+        setPacientes([]);
+        setAtendimentos(filtrados);
+      } else {
+        const listaPacientes = await listarResumoFinanceiroPacientes();
+        setPacientes(listaPacientes);
+        setAtendimentos(listaAtendimentos);
+        if (!pacienteId && listaPacientes.length > 0) {
+          setPacienteId(listaPacientes[0].id);
+        }
       }
     } catch (err) {
       setErro(
@@ -170,7 +207,7 @@ export function AgendaView() {
 
   useEffect(() => {
     void carregarAgenda();
-  }, [ano, mes]);
+  }, [ano, mes, somenteLeituraPaciente, nomePacienteLogado]);
 
   function mudarMes(delta: number) {
     const novaData = new Date(ano, mes + delta, 1);
@@ -221,6 +258,8 @@ export function AgendaView() {
 
   async function handleAgendar(e: FormEvent) {
     e.preventDefault();
+    if (somenteLeituraPaciente) return;
+
     const paciente = pacientes.find((p) => p.id === pacienteId);
     if (!paciente) {
       setErro('Selecione um paciente para agendar.');
@@ -285,6 +324,7 @@ export function AgendaView() {
   }
 
   function iniciarReagendamento(item: AtendimentoAgenda) {
+    if (somenteLeituraPaciente) return;
     const dataAtual = new Date(item.data_hora);
     setReagendandoItem(item);
     setNovaDataReagendamento(chaveDataLocal(dataAtual));
@@ -295,7 +335,7 @@ export function AgendaView() {
 
   async function handleConfirmarReagendamento(e: FormEvent) {
     e.preventDefault();
-    if (!reagendandoItem) return;
+    if (somenteLeituraPaciente || !reagendandoItem) return;
 
     const [anoParte, mesParte, diaParte] = novaDataReagendamento
       .split('-')
@@ -351,6 +391,7 @@ export function AgendaView() {
   }
 
   async function handleCancelarAtendimento(item: AtendimentoAgenda) {
+    if (somenteLeituraPaciente) return;
     try {
       setErro(null);
       setMensagemSucesso(null);
@@ -377,8 +418,9 @@ export function AgendaView() {
   const atendimentosDoDiaSelecionado =
     atendimentosPorDia.get(diaSelecionado) ?? [];
 
-  const tituloSecao =
-    modoAtivo === 'agendar'
+  const tituloSecao = somenteLeituraPaciente
+    ? 'Minha Agenda'
+    : modoAtivo === 'agendar'
       ? 'Agendar Sessão'
       : modoAtivo === 'checar'
         ? 'Checar Agenda'
@@ -390,14 +432,16 @@ export function AgendaView() {
 
       <div className="card" style={{ marginBottom: '16px' }}>
         <div className="actions-group">
-          <button
-            type="button"
-            className={`btn ${modoAtivo === 'agendar' ? 'btn-primary' : ''}`}
-            onClick={() => setModoAtivo('agendar')}
-            disabled={modoAtivo === 'agendar'}
-          >
-            Agendar
-          </button>
+          {!somenteLeituraPaciente && (
+            <button
+              type="button"
+              className={`btn ${modoAtivo === 'agendar' ? 'btn-primary' : ''}`}
+              onClick={() => setModoAtivo('agendar')}
+              disabled={modoAtivo === 'agendar'}
+            >
+              Agendar
+            </button>
+          )}
           <button
             type="button"
             className={`btn ${modoAtivo === 'checar' ? 'btn-primary' : ''}`}
@@ -428,7 +472,7 @@ export function AgendaView() {
         </div>
       )}
 
-      {modoAtivo === 'agendar' && (
+      {!somenteLeituraPaciente && modoAtivo === 'agendar' && (
         <form onSubmit={handleAgendar} className="card">
           <h3>Novo Agendamento</h3>
           <div className="form-grid">
@@ -519,7 +563,7 @@ export function AgendaView() {
 
       {modoAtivo === 'checar' && (
         <>
-          {reagendandoItem && (
+          {!somenteLeituraPaciente && reagendandoItem && (
             <form onSubmit={handleConfirmarReagendamento} className="card">
               <h3>
                 Reagendar — {formatarNomeMaiusculo(reagendandoItem.paciente_nome)}
@@ -625,33 +669,36 @@ export function AgendaView() {
                         <span className={classeBadgeStatus(statusExibicao)}>
                           {formatarStatusExibicao(statusExibicao)}
                         </span>
-                        <span
-                          className={`badge ${
-                            item.pago ? 'badge-pago' : 'badge-pendente'
-                          }`}
-                        >
-                          {item.pago ? 'Pago' : 'A Receber'}
-                        </span>
+                        {!somenteLeituraPaciente && (
+                          <span
+                            className={`badge ${
+                              item.pago ? 'badge-pago' : 'badge-pendente'
+                            }`}
+                          >
+                            {item.pago ? 'Pago' : 'A Receber'}
+                          </span>
+                        )}
                       </div>
 
-                      {statusExibicao !== 'cancelado' && (
-                        <div className="actions-group">
-                          <button
-                            type="button"
-                            className="btn"
-                            onClick={() => iniciarReagendamento(item)}
-                          >
-                            Reagendar
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-danger"
-                            onClick={() => handleCancelarAtendimento(item)}
-                          >
-                            Cancelar
-                          </button>
-                        </div>
-                      )}
+                      {!somenteLeituraPaciente &&
+                        statusExibicao !== 'cancelado' && (
+                          <div className="actions-group">
+                            <button
+                              type="button"
+                              className="btn"
+                              onClick={() => iniciarReagendamento(item)}
+                            >
+                              Reagendar
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-danger"
+                              onClick={() => handleCancelarAtendimento(item)}
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+                        )}
                     </li>
                   );
                 })}
@@ -816,13 +863,15 @@ export function AgendaView() {
                             >
                               {formatarStatusExibicao(statusExibicao)}
                             </span>
-                            <span
-                              className={`badge ${
-                                item.pago ? 'badge-pago' : 'badge-pendente'
-                              }`}
-                            >
-                              {item.pago ? 'Pago' : 'A Receber'}
-                            </span>
+                            {!somenteLeituraPaciente && (
+                              <span
+                                className={`badge ${
+                                  item.pago ? 'badge-pago' : 'badge-pendente'
+                                }`}
+                              >
+                                {item.pago ? 'Pago' : 'A Receber'}
+                              </span>
+                            )}
                           </div>
                         </li>
                       );

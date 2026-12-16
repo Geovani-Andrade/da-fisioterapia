@@ -35,7 +35,7 @@ const ABAS_FISIOTERAPEUTA: AbaAtiva[] = [
   'notas_fiscais',
 ];
 
-const ABAS_PACIENTE: AbaAtiva[] = ['comunidade'];
+const ABAS_PACIENTE: AbaAtiva[] = ['agenda', 'comunidade'];
 
 const BREAKPOINT_MOBILE = 820;
 
@@ -174,7 +174,7 @@ export function App() {
       if (sessaoAtual) {
         const perfil = await carregarPerfilUsuario(sessaoAtual);
         if (!ativo) return;
-        setAbaAtiva(perfil === 'fisioterapeuta' ? 'cadastro' : 'comunidade');
+        setAbaAtiva(perfil === 'fisioterapeuta' ? 'cadastro' : 'agenda');
       } else {
         setAbaAtiva('comunidade');
       }
@@ -195,10 +195,10 @@ export function App() {
           if (!ativo) return;
           setAbaAtiva((atual) => {
             if (atual === 'login') {
-              return perfil === 'fisioterapeuta' ? 'cadastro' : 'comunidade';
+              return perfil === 'fisioterapeuta' ? 'cadastro' : 'agenda';
             }
             if (perfil === 'paciente' && !ABAS_PACIENTE.includes(atual)) {
-              return 'comunidade';
+              return 'agenda';
             }
             return atual;
           });
@@ -244,7 +244,7 @@ export function App() {
     }
 
     if (!podeAcessarAba(destino)) {
-      setAbaAtiva('comunidade');
+      setAbaAtiva(ehPaciente ? 'agenda' : 'comunidade');
       if (isMobile) {
         setExibindoMenuMobile(false);
       }
@@ -428,6 +428,21 @@ export function App() {
               </>
             )}
 
+            {ehPaciente && (
+              <button
+                type="button"
+                className={`tab-btn menu-card ${abaAtiva === 'agenda' ? 'active' : ''}`}
+                onClick={() => selecionarAba('agenda')}
+                disabled={!isMobile && abaAtiva === 'agenda'}
+              >
+                <span className="menu-card-icon">🗓️</span>
+                <span className="menu-card-title">Minha Agenda</span>
+                <span className="menu-card-desc">
+                  Meus horários &amp; consultas
+                </span>
+              </button>
+            )}
+
             <button
               type="button"
               className={`tab-btn menu-card ${abaAtiva === 'comunidade' ? 'active' : ''}`}
@@ -546,6 +561,12 @@ export function App() {
                 <PacientesView modo="financeiro" />
               )}
               {abaAtiva === 'agenda' && ehFisioterapeuta && <AgendaView />}
+              {abaAtiva === 'agenda' && ehPaciente && (
+                <AgendaView
+                  somenteLeituraPaciente
+                  nomePacienteLogado={nomePerfil || session?.user.email || ''}
+                />
+              )}
               {abaAtiva === 'tributario' && ehFisioterapeuta && (
                 <SimuladorTributarioView />
               )}
