@@ -21,6 +21,7 @@ interface AgendaViewProps {
   nomePacienteLogado?: string;
 }
 
+const PHI = 1.618;
 const HORAS_CHEIAS = Array.from({ length: 14 }, (_, i) => i + 7); // 07:00 às 20:00
 const DIAS_SEMANA = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const BREAKPOINT_MOBILE = 820;
@@ -146,9 +147,7 @@ export function AgendaView({
   const chaveHoje = chaveDataLocal(hoje);
 
   const [isMobile, setIsMobile] = useState<boolean>(() => verificarTelaMobile());
-  const [modoAtivo, setModoAtivo] = useState<ModoPrincipal>(
-    somenteLeituraPaciente ? 'calendario' : 'agendar',
-  );
+  const [modoAtivo, setModoAtivo] = useState<ModoPrincipal>('checar');
   const [ano, setAno] = useState<number>(hoje.getFullYear());
   const [mes, setMes] = useState<number>(hoje.getMonth());
   const [subModoCalendario, setSubModoCalendario] =
@@ -193,7 +192,7 @@ export function AgendaView({
 
   useEffect(() => {
     if (somenteLeituraPaciente && modoAtivo === 'agendar') {
-      setModoAtivo('calendario');
+      setModoAtivo('checar');
     }
   }, [somenteLeituraPaciente, modoAtivo]);
 
@@ -289,6 +288,21 @@ export function AgendaView({
       a.localeCompare(b),
     );
   }, [atendimentosPorDia]);
+
+  const proximoAtendimentoDia = useMemo(() => {
+    const listaDia = atendimentosPorDia.get(diaSelecionado) ?? [];
+    const ordenados = [...listaDia].sort(
+      (a, b) => new Date(a.data_hora).getTime() - new Date(b.data_hora).getTime(),
+    );
+    return (
+      ordenados.find((item) => {
+        const st = obterStatusExibicao(item.status, item.data_hora, agoraMs);
+        return st === 'agendado' || new Date(item.data_hora).getTime() >= agoraMs;
+      }) ??
+      ordenados[0] ??
+      null
+    );
+  }, [atendimentosPorDia, diaSelecionado, agoraMs]);
 
   async function handleAgendar(e: FormEvent) {
     e.preventDefault();
@@ -493,38 +507,36 @@ export function AgendaView({
   const atendimentosDoDiaSelecionado =
     atendimentosPorDia.get(diaSelecionado) ?? [];
 
+  const espacoAureoBase = Math.round(10 * PHI); // ~16px
+  const larguraCentralAureaPct = `${(100 / PHI).toFixed(1)}%`; // ~61.8%
+
   const tituloSecao = somenteLeituraPaciente
     ? 'Minha Agenda'
-    : modoAtivo === 'agendar'
-      ? 'Agendar Sessão'
-      : modoAtivo === 'checar'
-        ? 'Checar Agenda'
-        : 'Calendário';
+    : modoAtivo === 'checar'
+      ? 'Checar Agenda'
+      : modoAtivo === 'calendario'
+        ? 'Calendário'
+        : 'Agendar Sessão';
 
   return (
     <section>
       <h2>{tituloSecao}</h2>
 
-      <div className="card" style={{ marginBottom: '16px' }}>
+      <div className="card" style={{ marginBottom: `${espacoAureoBase}px` }}>
         <div
           className="actions-group"
           style={
             isMobile
-              ? { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }
+              ? {
+                  display: 'grid',
+                  gridTemplateColumns: somenteLeituraPaciente
+                    ? 'repeat(2, 1fr)'
+                    : 'repeat(3, 1fr)',
+                  gap: '8px',
+                }
               : undefined
           }
         >
-          {!somenteLeituraPaciente && (
-            <button
-              type="button"
-              className={`btn ${modoAtivo === 'agendar' ? 'btn-primary' : ''}`}
-              style={isMobile ? { width: '100%', margin: 0 } : undefined}
-              onClick={() => setModoAtivo('agendar')}
-              disabled={modoAtivo === 'agendar'}
-            >
-              Agendar
-            </button>
-          )}
           <button
             type="button"
             className={`btn ${modoAtivo === 'checar' ? 'btn-primary' : ''}`}
@@ -543,6 +555,17 @@ export function AgendaView({
           >
             Calendário
           </button>
+          {!somenteLeituraPaciente && (
+            <button
+              type="button"
+              className={`btn ${modoAtivo === 'agendar' ? 'btn-primary' : ''}`}
+              style={isMobile ? { width: '100%', margin: 0 } : undefined}
+              onClick={() => setModoAtivo('agendar')}
+              disabled={modoAtivo === 'agendar'}
+            >
+              Agendar
+            </button>
+          )}
         </div>
       </div>
 
@@ -555,97 +578,6 @@ export function AgendaView({
         <div className="alert-error" role="alert">
           {erro}
         </div>
-      )}
-
-      {!somenteLeituraPaciente && modoAtivo === 'agendar' && (
-        <form onSubmit={handleAgendar} className="card">
-          <h3>Novo Agendamento</h3>
-          <div className="form-grid">
-            <div className="field">
-              <label htmlFor="agenda-paciente">Paciente</label>
-              <select
-                id="agenda-paciente"
-                value={pacienteId}
-                onChange={(e) => setPacienteId(e.target.value)}
-              >
-                {pacientes.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {formatarNomeMaiusculo(p.nome_completo)} (
-                    {p.tipo_atendimento === 'domiciliar'
-                      ? 'Domiciliar'
-                      : 'Clínica'}
-                    )
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="field">
-              <label htmlFor="agenda-data">Data</label>
-              <input
-                id="agenda-data"
-                type="date"
-                value={dataAgendamento}
-                onChange={(e) => {
-                  setDataAgendamento(e.target.value);
-                  if (e.target.value) {
-                    setDiaSelecionado(e.target.value);
-                  }
-                }}
-                required
-              />
-            </div>
-
-            <div className="field">
-              <label htmlFor="agenda-hora">Horário</label>
-              <select
-                id="agenda-hora"
-                value={horaCheia}
-                onChange={(e) => setHoraCheia(Number(e.target.value))}
-              >
-                {HORAS_CHEIAS.map((h) => (
-                  <option key={h} value={h}>
-                    {formatarHoraCheia(h)}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="field">
-              <label htmlFor="agenda-pagamento">Pagamento da sessão</label>
-              <select
-                id="agenda-pagamento"
-                value={jaPago ? 'pago' : 'pendente'}
-                onChange={(e) => setJaPago(e.target.value === 'pago')}
-              >
-                <option value="pendente">A receber (pendente)</option>
-                <option value="pago">Sessão já paga</option>
-              </select>
-            </div>
-          </div>
-
-          <div
-            className="actions-group"
-            style={{ marginTop: '16px', justifyContent: 'space-between' }}
-          >
-            <button
-              type="submit"
-              className="btn btn-primary"
-              style={isMobile ? { width: '100%' } : undefined}
-              disabled={salvando || pacientes.length === 0}
-            >
-              {salvando ? 'Salvando...' : 'Agendar Sessão'}
-            </button>
-            <button
-              type="button"
-              className="btn"
-              style={isMobile ? { width: '100%' } : undefined}
-              onClick={() => setModoAtivo('checar')}
-            >
-              Ir para Checar
-            </button>
-          </div>
-        </form>
       )}
 
       {modoAtivo === 'checar' && (
@@ -736,6 +668,35 @@ export function AgendaView({
                 </button>
               </div>
             </div>
+
+            {!carregando && proximoAtendimentoDia && (
+              <div
+                style={{
+                  padding: '12px 14px',
+                  borderRadius: '10px',
+                  backgroundColor: 'var(--bg, #f8fafc)',
+                  border: '1px solid var(--border, #e2e8f0)',
+                  marginBottom: '12px',
+                  textAlign: isMobile ? 'center' : 'left',
+                }}
+              >
+                <span
+                  style={{
+                    display: 'block',
+                    fontSize: '0.78rem',
+                    color: 'var(--muted, #64748b)',
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.04em',
+                  }}
+                >
+                  Próximo atendimento do dia
+                </span>
+                <strong style={{ fontSize: '0.98rem' }}>
+                  {formatarHoraDataIso(proximoAtendimentoDia.data_hora)} —{' '}
+                  {formatarNomeMaiusculo(proximoAtendimentoDia.paciente_nome)}
+                </strong>
+              </div>
+            )}
 
             {carregando ? (
               <p>Carregando atendimentos...</p>
@@ -915,7 +876,12 @@ export function AgendaView({
               className="actions-group"
               style={
                 isMobile
-                  ? { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', width: '100%' }
+                  ? {
+                      display: 'grid',
+                      gridTemplateColumns: '1fr 1fr',
+                      gap: '8px',
+                      width: '100%',
+                    }
                   : undefined
               }
             >
@@ -1124,6 +1090,106 @@ export function AgendaView({
             </div>
           )}
         </div>
+      )}
+
+      {!somenteLeituraPaciente && modoAtivo === 'agendar' && (
+        <form onSubmit={handleAgendar} className="card">
+          <h3 style={{ textAlign: isMobile ? 'center' : 'left' }}>
+            Novo Agendamento
+          </h3>
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor="agenda-paciente">Paciente</label>
+              <select
+                id="agenda-paciente"
+                value={pacienteId}
+                onChange={(e) => setPacienteId(e.target.value)}
+              >
+                {pacientes.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {formatarNomeMaiusculo(p.nome_completo)} (
+                    {p.tipo_atendimento === 'domiciliar'
+                      ? 'Domiciliar'
+                      : 'Clínica'}
+                    )
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="field">
+              <label htmlFor="agenda-data">Data</label>
+              <input
+                id="agenda-data"
+                type="date"
+                value={dataAgendamento}
+                onChange={(e) => {
+                  setDataAgendamento(e.target.value);
+                  if (e.target.value) {
+                    setDiaSelecionado(e.target.value);
+                  }
+                }}
+                required
+              />
+            </div>
+
+            <div className="field">
+              <label htmlFor="agenda-hora">Horário</label>
+              <select
+                id="agenda-hora"
+                value={horaCheia}
+                onChange={(e) => setHoraCheia(Number(e.target.value))}
+              >
+                {HORAS_CHEIAS.map((h) => (
+                  <option key={h} value={h}>
+                    {formatarHoraCheia(h)}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="field">
+              <label htmlFor="agenda-pagamento">Pagamento da sessão</label>
+              <select
+                id="agenda-pagamento"
+                value={jaPago ? 'pago' : 'pendente'}
+                onChange={(e) => setJaPago(e.target.value === 'pago')}
+              >
+                <option value="pendente">A receber (pendente)</option>
+                <option value="pago">Sessão já paga</option>
+              </select>
+            </div>
+          </div>
+
+          <div
+            className="actions-group"
+            style={{
+              marginTop: `${espacoAureoBase}px`,
+              justifyContent: isMobile ? 'center' : 'space-between',
+            }}
+          >
+            <button
+              type="submit"
+              className="btn btn-primary"
+              style={
+                isMobile ? { width: larguraCentralAureaPct } : undefined
+              }
+              disabled={salvando || pacientes.length === 0}
+            >
+              {salvando ? 'Salvando...' : 'Agendar Sessão'}
+            </button>
+            <button
+              type="button"
+              className="btn"
+              style={
+                isMobile ? { width: larguraCentralAureaPct } : undefined
+              }
+              onClick={() => setModoAtivo('checar')}
+            >
+              Ir para Checar
+            </button>
+          </div>
+        </form>
       )}
     </section>
   );
