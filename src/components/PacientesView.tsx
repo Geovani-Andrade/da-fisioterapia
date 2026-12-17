@@ -19,6 +19,13 @@ interface PacientesViewProps {
   modo?: ModoPacientesView;
 }
 
+const BREAKPOINT_MOBILE = 820;
+
+function verificarTelaMobile(): boolean {
+  if (typeof window === 'undefined') return false;
+  return window.innerWidth <= BREAKPOINT_MOBILE;
+}
+
 function formatarMoeda(valor: number): string {
   return valor.toLocaleString('pt-BR', {
     style: 'currency',
@@ -30,7 +37,24 @@ function formatarTipoAtendimento(tipo: TipoAtendimento): string {
   return tipo === 'domiciliar' ? 'Domiciliar' : 'Clínica';
 }
 
+function formatarNomeExibicao(nome: string): string {
+  const minusculas = new Set(['da', 'de', 'do', 'das', 'dos', 'e']);
+  return nome
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .map((palavra, indice) => {
+      if (!palavra) return '';
+      if (indice > 0 && minusculas.has(palavra)) {
+        return palavra;
+      }
+      return palavra.charAt(0).toUpperCase() + palavra.slice(1);
+    })
+    .join(' ');
+}
+
 export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
+  const [isMobile, setIsMobile] = useState<boolean>(() => verificarTelaMobile());
   const [pacientesResumo, setPacientesResumo] = useState<
     ResumoFinanceiroPaciente[]
   >([]);
@@ -39,6 +63,8 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
   const [erro, setErro] = useState<string | null>(null);
   const [mensagemSucesso, setMensagemSucesso] = useState<string | null>(null);
   const [buscaPaciente, setBuscaPaciente] = useState('');
+  const [buscaFinanceiro, setBuscaFinanceiro] = useState('');
+  const [acaoFinanceiraId, setAcaoFinanceiraId] = useState<string | null>(null);
 
   // Formulário de novo paciente
   const [nomeCompleto, setNomeCompleto] = useState('');
@@ -63,6 +89,14 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
   const [editAtivo, setEditAtivo] = useState(true);
   const [salvandoEdicao, setSalvandoEdicao] = useState(false);
 
+  useEffect(() => {
+    function handleResize() {
+      setIsMobile(verificarTelaMobile());
+    }
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
   async function carregarDados() {
     try {
       setCarregando(true);
@@ -83,7 +117,7 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
   }
 
   useEffect(() => {
-    carregarDados();
+    void carregarDados();
   }, []);
 
   const pacientesFiltrados = useMemo(() => {
@@ -97,6 +131,17 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
       return nome.includes(termo) || tel.includes(termo) || tipo.includes(termo);
     });
   }, [pacientesCadastro, buscaPaciente]);
+
+  const resumoFiltrados = useMemo(() => {
+    const termo = buscaFinanceiro.trim().toLowerCase();
+    if (!termo) return pacientesResumo;
+
+    return pacientesResumo.filter((p) => {
+      const nome = p.nome_completo.toLowerCase();
+      const tipo = formatarTipoAtendimento(p.tipo_atendimento).toLowerCase();
+      return nome.includes(termo) || tipo.includes(termo);
+    });
+  }, [pacientesResumo, buscaFinanceiro]);
 
   const resumoCadastro = useMemo(() => {
     const total = pacientesCadastro.length;
@@ -234,6 +279,7 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
 
   async function handleSessaoAReceber(paciente: ResumoFinanceiroPaciente) {
     try {
+      setAcaoFinanceiraId(paciente.id);
       setErro(null);
       setMensagemSucesso(null);
       const agoraIso = new Date().toISOString();
@@ -251,31 +297,36 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
       });
 
       setMensagemSucesso(
-        `Sessão a receber lançada para ${paciente.nome_completo}.`,
+        `Sessão a receber adicionada para ${formatarNomeExibicao(paciente.nome_completo)}.`,
       );
       await carregarDados();
     } catch (err) {
       setErro(
         err instanceof Error ? err.message : 'Erro ao lançar sessão a receber.',
       );
+    } finally {
+      setAcaoFinanceiraId(null);
     }
   }
 
   async function handleSessaoPaga(paciente: ResumoFinanceiroPaciente) {
     try {
+      setAcaoFinanceiraId(paciente.id);
       setErro(null);
       setMensagemSucesso(null);
       const resultado = await quitarProximaSessaoPendente(paciente);
       setMensagemSucesso(
         resultado === 'quitada'
-          ? `Uma sessão pendente de ${paciente.nome_completo} foi quitada.`
-          : `Sessão paga adiantada registrada para ${paciente.nome_completo}.`,
+          ? `Uma sessão pendente de ${formatarNomeExibicao(paciente.nome_completo)} foi marcada como paga.`
+          : `Sessão paga adicionada para ${formatarNomeExibicao(paciente.nome_completo)}.`,
       );
       await carregarDados();
     } catch (err) {
       setErro(
         err instanceof Error ? err.message : 'Erro ao registrar sessão paga.',
       );
+    } finally {
+      setAcaoFinanceiraId(null);
     }
   }
 
@@ -290,7 +341,7 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
             {modo === 'cadastro'
               ? 'Cadastro de Pacientes'
               : modo === 'financeiro'
-                ? 'Controle / Resumo Financeiro'
+                ? 'Controle Financeiro'
                 : 'Pacientes e Resumo Financeiro'}
           </h2>
           {mostrarCadastro && (
@@ -557,7 +608,7 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
                     <div className="patient-item-top">
                       <div>
                         <strong className="patient-item-name">
-                          {p.nome_completo}
+                          {formatarNomeExibicao(p.nome_completo)}
                         </strong>
                         <span className="patient-item-meta">
                           {formatarTipoAtendimento(p.tipo_atendimento)} •{' '}
@@ -616,7 +667,7 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
                     {pacientesFiltrados.map((p) => (
                       <tr key={p.id}>
                         <td>
-                          <strong>{p.nome_completo}</strong>
+                          <strong>{formatarNomeExibicao(p.nome_completo)}</strong>
                         </td>
                         <td>{p.telefone || '—'}</td>
                         <td>{formatarTipoAtendimento(p.tipo_atendimento)}</td>
@@ -653,89 +704,291 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
       {mostrarFinanceiro && (
         <>
           {!carregando && pacientesResumo.length > 0 && (
-            <div className="summary-grid">
+            <div
+              className="summary-grid"
+              style={
+                isMobile
+                  ? { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '10px' }
+                  : undefined
+              }
+            >
               <div className="summary-box">
-                <span className="summary-label">Total Realizadas</span>
+                <span className="summary-label">Realizadas</span>
                 <span className="summary-value">{totaisGerais.realizadas}</span>
               </div>
               <div className="summary-box">
-                <span className="summary-label">Sessões Pagas</span>
+                <span className="summary-label">Pagas</span>
                 <span className="summary-value">{totaisGerais.pagas}</span>
               </div>
               <div className="summary-box">
-                <span className="summary-label">A Receber (Qtd)</span>
+                <span className="summary-label">A Receber</span>
                 <span className="summary-value">{totaisGerais.aReceberQtd}</span>
               </div>
               <div className="summary-box">
+                <span className="summary-label">Recebido</span>
+                <span className="summary-value">
+                  {formatarMoeda(totaisGerais.valorRecebido)}
+                </span>
+              </div>
+              <div
+                className="summary-box"
+                style={isMobile ? { gridColumn: '1 / -1' } : undefined}
+              >
                 <span className="summary-label">Valor a Receber</span>
                 <span className="summary-value">
                   {formatarMoeda(totaisGerais.valorAReceber)}
-                </span>
-              </div>
-              <div className="summary-box">
-                <span className="summary-label">Valor Recebido</span>
-                <span className="summary-value">
-                  {formatarMoeda(totaisGerais.valorRecebido)}
                 </span>
               </div>
             </div>
           )}
 
           {carregando ? (
-            <div className="card">Carregando pacientes...</div>
+            <div className="card">Carregando financeiro...</div>
           ) : pacientesResumo.length === 0 ? (
             <div className="card">Nenhum paciente cadastrado ainda.</div>
           ) : (
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Paciente</th>
-                    <th>Tipo</th>
-                    <th>Valor Sessão</th>
-                    <th>Realizadas</th>
-                    <th>Sessões Pagas</th>
-                    <th>A Receber (Qtd)</th>
-                    <th>Valor a Receber</th>
-                    <th>Valor Recebido</th>
-                    <th>Ações</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {pacientesResumo.map((p) => (
-                    <tr key={p.id}>
-                      <td>
-                        <strong>{p.nome_completo}</strong>
-                      </td>
-                      <td>{formatarTipoAtendimento(p.tipo_atendimento)}</td>
-                      <td>{formatarMoeda(p.valor_sessao)}</td>
-                      <td>{p.total_sessoes_realizadas}</td>
-                      <td>{p.sessoes_pagas}</td>
-                      <td>{p.sessoes_a_receber}</td>
-                      <td>{formatarMoeda(p.valor_a_receber)}</td>
-                      <td>{formatarMoeda(p.valor_recebido)}</td>
-                      <td>
-                        <div className="actions-group">
+            <div className="card">
+              <div className="card-header-row" style={{ marginBottom: '14px' }}>
+                <h3 style={{ margin: 0 }}>Sessões por Paciente</h3>
+                {pacientesResumo.length > 1 && (
+                  <div className="search-box">
+                    <input
+                      type="search"
+                      value={buscaFinanceiro}
+                      onChange={(e) => setBuscaFinanceiro(e.target.value)}
+                      placeholder="Buscar paciente..."
+                      aria-label="Buscar paciente no financeiro"
+                    />
+                  </div>
+                )}
+              </div>
+
+              {resumoFiltrados.length === 0 ? (
+                <p>
+                  Nenhum paciente encontrado para &ldquo;{buscaFinanceiro}&rdquo;.
+                </p>
+              ) : isMobile ? (
+                <div style={{ display: 'grid', gap: '12px' }}>
+                  {resumoFiltrados.map((p) => {
+                    const ocupada = acaoFinanceiraId === p.id;
+                    return (
+                      <article
+                        key={p.id}
+                        style={{
+                          padding: '14px',
+                          borderRadius: '12px',
+                          border: '1px solid var(--border, #e2e8f0)',
+                          backgroundColor: 'var(--bg, #f8fafc)',
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'flex-start',
+                            gap: '8px',
+                            marginBottom: '10px',
+                          }}
+                        >
+                          <div>
+                            <strong
+                              style={{ display: 'block', fontSize: '1rem' }}
+                            >
+                              {formatarNomeExibicao(p.nome_completo)}
+                            </strong>
+                            <span
+                              style={{
+                                fontSize: '0.82rem',
+                                color: 'var(--muted, #64748b)',
+                              }}
+                            >
+                              {formatarTipoAtendimento(p.tipo_atendimento)} •{' '}
+                              {formatarMoeda(p.valor_sessao)} / sessão
+                            </span>
+                          </div>
+                        </div>
+
+                        <div
+                          style={{
+                            display: 'grid',
+                            gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                            gap: '8px',
+                            marginBottom: '10px',
+                            textAlign: 'center',
+                          }}
+                        >
+                          <div
+                            style={{
+                              padding: '8px 6px',
+                              borderRadius: '8px',
+                              backgroundColor: '#ffffff',
+                              border: '1px solid var(--border, #e2e8f0)',
+                            }}
+                          >
+                            <div
+                              style={{
+                                fontSize: '0.72rem',
+                                color: 'var(--muted, #64748b)',
+                              }}
+                            >
+                              Realizadas
+                            </div>
+                            <strong style={{ fontSize: '0.98rem' }}>
+                              {p.total_sessoes_realizadas}
+                            </strong>
+                          </div>
+                          <div
+                            style={{
+                              padding: '8px 6px',
+                              borderRadius: '8px',
+                              backgroundColor: '#ffffff',
+                              border: '1px solid var(--border, #e2e8f0)',
+                            }}
+                          >
+                            <div
+                              style={{
+                                fontSize: '0.72rem',
+                                color: 'var(--muted, #64748b)',
+                              }}
+                            >
+                              Pagas
+                            </div>
+                            <strong style={{ fontSize: '0.98rem' }}>
+                              {p.sessoes_pagas}
+                            </strong>
+                          </div>
+                          <div
+                            style={{
+                              padding: '8px 6px',
+                              borderRadius: '8px',
+                              backgroundColor: '#ffffff',
+                              border: '1px solid var(--border, #e2e8f0)',
+                            }}
+                          >
+                            <div
+                              style={{
+                                fontSize: '0.72rem',
+                                color: 'var(--muted, #64748b)',
+                              }}
+                            >
+                              A Receber
+                            </div>
+                            <strong style={{ fontSize: '0.98rem' }}>
+                              {p.sessoes_a_receber}
+                            </strong>
+                          </div>
+                        </div>
+
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            gap: '8px',
+                            fontSize: '0.86rem',
+                            marginBottom: '12px',
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <span>
+                            <strong>Recebido:</strong>{' '}
+                            {formatarMoeda(p.valor_recebido)}
+                          </span>
+                          <span>
+                            <strong>Em aberto:</strong>{' '}
+                            {formatarMoeda(p.valor_a_receber)}
+                          </span>
+                        </div>
+
+                        <div
+                          style={{
+                            display: 'grid',
+                            gridTemplateColumns: '1fr 1fr',
+                            gap: '8px',
+                          }}
+                        >
                           <button
                             type="button"
                             className="btn"
-                            onClick={() => handleSessaoAReceber(p)}
+                            style={{ width: '100%', margin: 0 }}
+                            disabled={ocupada}
+                            onClick={() => void handleSessaoAReceber(p)}
                           >
-                            + Sessão (A Receber)
+                            {ocupada ? 'Salvando...' : '+ A Receber'}
                           </button>
                           <button
                             type="button"
                             className="btn btn-success"
-                            onClick={() => handleSessaoPaga(p)}
+                            style={{ width: '100%', margin: 0 }}
+                            disabled={ocupada}
+                            onClick={() => void handleSessaoPaga(p)}
                           >
-                            + Sessão (Paga)
+                            {ocupada ? 'Salvando...' : '+ Paga'}
                           </button>
                         </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                      </article>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Paciente</th>
+                        <th>Tipo</th>
+                        <th>Valor Sessão</th>
+                        <th>Realizadas</th>
+                        <th>Pagas</th>
+                        <th>A Receber</th>
+                        <th>Recebido</th>
+                        <th>Valor a Receber</th>
+                        <th>Adicionar Sessão</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {resumoFiltrados.map((p) => {
+                        const ocupada = acaoFinanceiraId === p.id;
+                        return (
+                          <tr key={p.id}>
+                            <td>
+                              <strong>
+                                {formatarNomeExibicao(p.nome_completo)}
+                              </strong>
+                            </td>
+                            <td>{formatarTipoAtendimento(p.tipo_atendimento)}</td>
+                            <td>{formatarMoeda(p.valor_sessao)}</td>
+                            <td>{p.total_sessoes_realizadas}</td>
+                            <td>{p.sessoes_pagas}</td>
+                            <td>{p.sessoes_a_receber}</td>
+                            <td>{formatarMoeda(p.valor_recebido)}</td>
+                            <td>{formatarMoeda(p.valor_a_receber)}</td>
+                            <td>
+                              <div className="actions-group">
+                                <button
+                                  type="button"
+                                  className="btn"
+                                  disabled={ocupada}
+                                  onClick={() => void handleSessaoAReceber(p)}
+                                >
+                                  {ocupada ? 'Salvando...' : '+ A Receber'}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-success"
+                                  disabled={ocupada}
+                                  onClick={() => void handleSessaoPaga(p)}
+                                >
+                                  {ocupada ? 'Salvando...' : '+ Paga'}
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           )}
         </>
