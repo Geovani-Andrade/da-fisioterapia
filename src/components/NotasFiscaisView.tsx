@@ -8,10 +8,27 @@ import type { NotaFiscal, Paciente } from '../types/clinica';
 
 const PHI = 1.618;
 const BREAKPOINT_MOBILE = 820;
+const CONECTORES_NOME = new Set(['da', 'de', 'do', 'das', 'dos', 'e']);
 
 function verificarTelaMobile(): boolean {
   if (typeof window === 'undefined') return false;
   return window.innerWidth <= BREAKPOINT_MOBILE;
+}
+
+function formatarNomeProprio(nome: string): string {
+  const limpo = nome.trim().replace(/\s+/g, ' ');
+  if (!limpo) return '';
+
+  return limpo
+    .toLowerCase()
+    .split(' ')
+    .map((palavra, indice) => {
+      if (indice > 0 && CONECTORES_NOME.has(palavra)) {
+        return palavra;
+      }
+      return palavra.charAt(0).toUpperCase() + palavra.slice(1);
+    })
+    .join(' ');
 }
 
 function formatarMoeda(valor: number): string {
@@ -43,7 +60,7 @@ function abrirDocumentoPreviaNfse(nf: NotaFiscal): boolean {
   const numeroPrevia = nf.id ? nf.id.slice(0, 8).toUpperCase() : '00000001';
   const dataEmissao = formatarData(nf.created_at);
   const valorFormatado = formatarMoeda(nf.valor);
-  const nomeTomador = escaparHtml(nf.paciente_nome);
+  const nomeTomador = escaparHtml(formatarNomeProprio(nf.paciente_nome));
   const docTomador = escaparHtml(nf.cpf_cnpj_tomador || 'Não informado');
   const descricao = escaparHtml(nf.descricao_servico);
 
@@ -340,9 +357,10 @@ export function NotasFiscaisView() {
       setErro(null);
       setAviso(null);
 
+      const nomeFormatado = formatarNomeProprio(paciente.nome_completo);
       const novaNota = await criarRascunhoNotaFiscal({
         paciente_id: paciente.id,
-        paciente_nome: paciente.nome_completo,
+        paciente_nome: nomeFormatado,
         cpf_cnpj_tomador: cpfCnpjTomador.trim() || 'Não informado',
         descricao_servico: descricaoNf.trim(),
         valor: valorNum,
@@ -352,8 +370,8 @@ export function NotasFiscaisView() {
       const abriu = abrirDocumentoPreviaNfse(novaNota);
       setAviso(
         abriu
-          ? `Prévia gerada e aberta para ${novaNota.paciente_nome}.`
-          : `Prévia salva para ${novaNota.paciente_nome}. Toque em "Abrir" na lista abaixo.`,
+          ? `Prévia gerada e aberta para ${formatarNomeProprio(novaNota.paciente_nome)}.`
+          : `Prévia salva para ${formatarNomeProprio(novaNota.paciente_nome)}. Toque em "Abrir" na lista abaixo.`,
       );
     } catch (err) {
       setErro(
@@ -375,7 +393,9 @@ export function NotasFiscaisView() {
       );
       return;
     }
-    setAviso(`Documento de prévia aberto para ${nf.paciente_nome}.`);
+    setAviso(
+      `Documento de prévia aberto para ${formatarNomeProprio(nf.paciente_nome)}.`,
+    );
   }
 
   const espacoAureoBase = Math.round(10 * PHI); // ~16px
@@ -428,7 +448,7 @@ export function NotasFiscaisView() {
               >
                 {pacientes.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.nome_completo}
+                    {formatarNomeProprio(p.nome_completo)}
                   </option>
                 ))}
               </select>
@@ -512,7 +532,7 @@ export function NotasFiscaisView() {
                   }}
                 >
                   <strong style={{ display: 'block', fontSize: '1rem' }}>
-                    {nf.paciente_nome}
+                    {formatarNomeProprio(nf.paciente_nome)}
                   </strong>
                   <span
                     style={{
@@ -570,7 +590,7 @@ export function NotasFiscaisView() {
                     <tr key={nf.id}>
                       <td>{formatarData(nf.created_at)}</td>
                       <td>
-                        <strong>{nf.paciente_nome}</strong>
+                        <strong>{formatarNomeProprio(nf.paciente_nome)}</strong>
                       </td>
                       <td>{nf.cpf_cnpj_tomador}</td>
                       <td>{nf.descricao_servico}</td>
