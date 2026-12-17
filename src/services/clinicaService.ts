@@ -60,6 +60,24 @@ export interface NovoMuralPostInput {
   status: StatusMuralPost;
 }
 
+export interface HorarioBloqueado {
+  id: string;
+  data_hora: string;
+  criado_em: string;
+}
+
+export type StatusSolicitacao = 'pendente' | 'aprovado' | 'recusado';
+
+export interface SolicitacaoAgendamento {
+  id: string;
+  paciente_id: string | null;
+  paciente_nome: string;
+  paciente_telefone: string | null;
+  data_hora: string;
+  status: StatusSolicitacao;
+  criado_em: string;
+}
+
 async function verificarConflitoHorario(
   dataHoraIso: string,
   ignorarAtendimentoId?: string,
@@ -487,5 +505,161 @@ export async function excluirPostMural(postId: string): Promise<void> {
 
   if (error) {
     throw new Error(`Erro ao excluir publicação: ${error.message}`);
+  }
+}
+
+export async function listarHorariosBloqueadosMes(
+  ano: number,
+  mesIndexZero: number,
+): Promise<HorarioBloqueado[]> {
+  const inicioMes = new Date(ano, mesIndexZero, 1, 0, 0, 0, 0).toISOString();
+  const fimMes = new Date(ano, mesIndexZero + 1, 1, 0, 0, 0, 0).toISOString();
+
+  const { data, error } = await supabase
+    .from('horarios_bloqueados')
+    .select('*')
+    .gte('data_hora', inicioMes)
+    .lt('data_hora', fimMes)
+    .order('data_hora', { ascending: true });
+
+  if (error) {
+    throw new Error(`Erro ao carregar horários bloqueados: ${error.message}`);
+  }
+
+  return (data ?? []) as HorarioBloqueado[];
+}
+
+export async function bloquearHorario(
+  dataHoraIso: string,
+): Promise<HorarioBloqueado> {
+  const inicioBloco = new Date(dataHoraIso);
+  inicioBloco.setMinutes(0, 0, 0);
+
+  const { data, error } = await supabase
+    .from('horarios_bloqueados')
+    .insert({ data_hora: inicioBloco.toISOString() })
+    .select()
+    .single();
+
+  if (error) {
+    throw new Error(`Erro ao bloquear horário: ${error.message}`);
+  }
+
+  return data as HorarioBloqueado;
+}
+
+export async function desbloquearHorario(bloqueioId: string): Promise<void> {
+  const { error } = await supabase
+    .from('horarios_bloqueados')
+    .delete()
+    .eq('id', bloqueioId);
+
+  if (error) {
+    throw new Error(`Erro ao liberar horário: ${error.message}`);
+  }
+}
+
+export async function listarSolicitacoesPendentes(): Promise<
+  SolicitacaoAgendamento[]
+> {
+  const { data, error } = await supabase
+    .from('solicitacoes_agendamento')
+    .select('*')
+    .eq('status', 'pendente')
+    .order('data_hora', { ascending: true })
+    .order('criado_em', { ascending: true });
+
+  if (error) {
+    throw new Error(`Erro ao carregar solicitações: ${error.message}`);
+  }
+
+  return (data ?? []) as SolicitacaoAgendamento[];
+}
+
+export async function criarSolicitacaoAgendamento(input: {
+  paciente_id: string | null;
+  paciente_nome: string;
+  paciente_telefone?: string | null;
+  data_hora: string;
+}): Promise<SolicitacaoAgendamento> {
+  const inicioBloco = new Date(input.data_hora);
+  inicioBloco.setMinutes(0, 0, 0);
+
+  const { data, error } = await supabase
+    .from('solicitacoes_agendamento')
+    .insert({
+      paciente_id: input.paciente_id,
+      paciente_nome: input.paciente_nome.trim(),
+      paciente_telefone: input.paciente_telefone?.trim() || null,
+      data_hora: inicioBloco.toISOString(),
+      status: 'pendente',
+    })
+    .select()
+    .single();
+
+  if (error) {
+    throw new Error(`Erro ao criar solicitação: ${error.message}`);
+  }
+
+  return data as SolicitacaoAgendamento;
+}
+
+export async function aprovarSolicitacaoAgendamento(
+  solicitacao: SolicitacaoAgendamento,
+  valorSessao = 120,
+  tipoAtendimento: 'clinica' | 'domiciliar' = 'clinica',
+): Promise<void> {
+  const inicioBloco = new Date(solicitacao.data_hora);
+  inicioBloco.setMinutes(0, 0, 0);
+  const fimBloco = new Date(inicioBloco.getTime() + 60 * 60 * 1000);
+
+  if (solicitacao.paciente_id) {
+    await registrarAtendimento({
+      paciente_id: solicitacao.paciente_id,
+      data_hora: inicioBloco.toISOString(),
+      duracao_minutos: 50,
+      tipo_atendimento: tipoAtendimento,
+      status: 'realizado',
+      valor: valorSessao,
+      pago: false,
+      data_pagamento: null,
+      observacoes: 'Agendado via solicitação WhatsApp',
+    });
+  }
+
+  const { error: erroAprovar } = await supabase
+    .from('solicitacoes_agendamento')
+    .update({ status: 'aprovado' })
+    .eq('id', solicitacao.id);
+
+  if (erroAprovar) {
+    throw new Error(`Erro ao aprovar solicitação: ${erroAprovar.message}`);
+  }
+
+  const { error: erroRecusarOutros } = await supabase
+    .from('solicitacoes_agendamento')
+    .update({ status: 'recusado' })
+    .eq('status', 'pendente')
+    .neq('id', solicitacao.id)
+    .gte('data_hora', inicioBloco.toISOString())
+    .lt('data_hora', fimBloco.toISOString());
+
+  if (erroRecusarOutros) {
+    throw new Error(
+      `Erro ao recusar solicitações concorrentes: ${erroRecusarOutros.message}`,
+    );
+  }
+}
+
+export async function recusarSolicitacaoAgendamento(
+  solicitacaoId: string,
+): Promise<void> {
+  const { error } = await supabase
+    .from('solicitacoes_agendamento')
+    .update({ status: 'recusado' })
+    .eq('id', solicitacaoId);
+
+  if (error) {
+    throw new Error(`Erro ao recusar solicitação: ${error.message}`);
   }
 }

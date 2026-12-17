@@ -1,6 +1,14 @@
 import { useEffect, useState } from 'react';
-import { listarPacientes } from '../services/clinicaService';
+import {
+  aprovarSolicitacaoAgendamento,
+  listarPacientes,
+  listarSolicitacoesPendentes,
+  recusarSolicitacaoAgendamento,
+  type SolicitacaoAgendamento,
+} from '../services/clinicaService';
 import type { Paciente } from '../types/clinica';
+
+const WHATSAPP_CLINICA_PADRAO = '35998549075';
 
 function limparTelefoneParaWhatsApp(telefone: string | null): string | null {
   if (!telefone) return null;
@@ -11,40 +19,103 @@ function limparTelefoneParaWhatsApp(telefone: string | null): string | null {
     : `55${apenasDigitos}`;
 }
 
+function formatarDataHoraBr(iso: string): string {
+  return new Date(iso).toLocaleString('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
 export function WhatsAppView() {
   const [pacientes, setPacientes] = useState<Paciente[]>([]);
+  const [solicitacoes, setSolicitacoes] = useState<SolicitacaoAgendamento[]>([]);
   const [carregando, setCarregando] = useState(true);
+  const [processandoId, setProcessandoId] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
 
   const [lembretePacienteAtivo, setLembretePacienteAtivo] = useState(true);
   const [avisoAgendaFisioAtivo, setAvisoAgendaFisioAtivo] = useState(true);
-  const [whatsappFisio, setWhatsappFisio] = useState('');
+  const [whatsappFisio, setWhatsappFisio] = useState(WHATSAPP_CLINICA_PADRAO);
   const [pacienteWhatsId, setPacienteWhatsId] = useState('');
   const [dataHoraSessaoTexto, setDataHoraSessaoTexto] = useState(
     'amanhã às 14:00',
   );
 
-  useEffect(() => {
-    async function carregar() {
-      try {
-        setCarregando(true);
-        const lista = await listarPacientes();
-        const ativos = lista.filter((p) => p.ativo);
-        setPacientes(ativos);
-        if (ativos.length > 0) {
-          setPacienteWhatsId(ativos[0].id);
-        }
-      } catch (err) {
-        setErro(
-          err instanceof Error ? err.message : 'Erro ao carregar pacientes.',
-        );
-      } finally {
-        setCarregando(false);
+  async function carregarDados() {
+    try {
+      setCarregando(true);
+      const [listaPacientes, listaSolicitacoes] = await Promise.all([
+        listarPacientes(),
+        listarSolicitacoesPendentes(),
+      ]);
+      const ativos = listaPacientes.filter((p) => p.ativo);
+      setPacientes(ativos);
+      setSolicitacoes(listaSolicitacoes);
+      if (!pacienteWhatsId && ativos.length > 0) {
+        setPacienteWhatsId(ativos[0].id);
       }
+    } catch (err) {
+      setErro(
+        err instanceof Error
+          ? err.message
+          : 'Erro ao carregar dados de WhatsApp.',
+      );
+    } finally {
+      setCarregando(false);
     }
-    carregar();
+  }
+
+  useEffect(() => {
+    void carregarDados();
   }, []);
+
+  async function handleAprovar(s: SolicitacaoAgendamento) {
+    try {
+      setProcessandoId(s.id);
+      setErro(null);
+      setAviso(null);
+
+      const paciente = pacientes.find((p) => p.id === s.paciente_id);
+      await aprovarSolicitacaoAgendamento(
+        s,
+        paciente?.valor_sessao ?? 120,
+        paciente?.tipo_atendimento ?? 'clinica',
+      );
+
+      setAviso(
+        `Horário de ${s.paciente_nome} aprovado para ${formatarDataHoraBr(s.data_hora)}. Outras solicitações do mesmo horário foram recusadas automaticamente.`,
+      );
+      await carregarDados();
+    } catch (err) {
+      setErro(
+        err instanceof Error ? err.message : 'Erro ao aprovar solicitação.',
+      );
+    } finally {
+      setProcessandoId(null);
+    }
+  }
+
+  async function handleRecusar(s: SolicitacaoAgendamento) {
+    try {
+      setProcessandoId(s.id);
+      setErro(null);
+      setAviso(null);
+
+      await recusarSolicitacaoAgendamento(s.id);
+      setAviso(`Solicitação de ${s.paciente_nome} recusada.`);
+      await carregarDados();
+    } catch (err) {
+      setErro(
+        err instanceof Error ? err.message : 'Erro ao recusar solicitação.',
+      );
+    } finally {
+      setProcessandoId(null);
+    }
+  }
 
   function abrirWhatsAppPaciente() {
     const paciente = pacientes.find((p) => p.id === pacienteWhatsId);
@@ -82,6 +153,53 @@ export function WhatsAppView() {
         </div>
       )}
 
+      <div className="card" style={{ marginBottom: '16px' }}>
+        <h3>Solicitações de Horário Pendentes ({solicitacoes.length})</h3>
+        {carregando ? (
+          <p>Carregando solicitações...</p>
+        ) : solicitacoes.length === 0 ? (
+          <p>Nenhuma solicitação pendente no momento.</p>
+        ) : (
+          <ul className="day-list">
+            {solicitacoes.map((s) => (
+              <li
+                key={s.id}
+                className="day-list-item"
+                style={{
+                  flexWrap: 'wrap',
+                  gap: '8px',
+                  justifyContent: 'space-between',
+                }}
+              >
+                <div className="day-list-info">
+                  <strong>{formatarDataHoraBr(s.data_hora)}</strong>
+                  <span>{s.paciente_nome}</span>
+                  {s.paciente_telefone && <span>({s.paciente_telefone})</span>}
+                </div>
+                <div className="actions-group">
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={processandoId === s.id}
+                    onClick={() => void handleAprovar(s)}
+                  >
+                    {processandoId === s.id ? 'Salvando...' : 'Aprovar'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-danger"
+                    disabled={processandoId === s.id}
+                    onClick={() => void handleRecusar(s)}
+                  >
+                    Recusar
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
       <div className="card">
         <h3>Automação e Avisos</h3>
 
@@ -109,13 +227,13 @@ export function WhatsAppView() {
           </div>
 
           <div className="field">
-            <label htmlFor="whats-fisio">WhatsApp da Fisioterapeuta</label>
+            <label htmlFor="whats-fisio">WhatsApp da Clínica / Fisio</label>
             <input
               id="whats-fisio"
               type="text"
               value={whatsappFisio}
               onChange={(e) => setWhatsappFisio(e.target.value)}
-              placeholder="Ex.: (35) 99999-9999"
+              placeholder="35998549075"
             />
           </div>
 
@@ -125,7 +243,7 @@ export function WhatsAppView() {
               className="btn"
               onClick={() =>
                 setAviso(
-                  'Regras de WhatsApp salvas (prontas para integração via Supabase Edge Function).',
+                  `Regras de WhatsApp salvas para o número ${whatsappFisio || WHATSAPP_CLINICA_PADRAO}.`,
                 )
               }
             >
