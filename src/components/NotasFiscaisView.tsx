@@ -27,17 +27,19 @@ function formatarData(iso: string): string {
   return data.toLocaleDateString('pt-BR');
 }
 
-function montarResumoCopia(nf: NotaFiscal): string {
+function montarTextoPrevia(nf: NotaFiscal): string {
   return [
+    'PRÉVIA DE NFS-e (SEM VALOR FISCAL)',
     `Tomador: ${nf.paciente_nome}`,
     `CPF/CNPJ: ${nf.cpf_cnpj_tomador}`,
+    `Data: ${formatarData(nf.created_at)}`,
     `Valor: ${formatarMoeda(nf.valor)}`,
     `Serviço: ${nf.descricao_servico}`,
   ].join('\n');
 }
 
 export function NotasFiscaisView() {
-  const destaqueRef = useRef<HTMLDivElement | null>(null);
+  const previaRef = useRef<HTMLDivElement | null>(null);
   const [isMobile, setIsMobile] = useState<boolean>(() => verificarTelaMobile());
   const [pacientes, setPacientes] = useState<Paciente[]>([]);
   const [carregando, setCarregando] = useState(true);
@@ -133,7 +135,7 @@ export function NotasFiscaisView() {
       setNotasGeradas((atual) => [novaNota, ...atual]);
       setRascunhoSelecionadoId(novaNota.id);
       setAviso(
-        `Rascunho salvo para ${novaNota.paciente_nome} (${formatarMoeda(novaNota.valor)}).`,
+        `Prévia gerada para ${novaNota.paciente_nome} (${formatarMoeda(novaNota.valor)}).`,
       );
     } catch (err) {
       setErro(
@@ -150,19 +152,19 @@ export function NotasFiscaisView() {
     setRascunhoSelecionadoId(nf.id);
     setErro(null);
     setAviso(null);
-    destaqueRef.current?.scrollIntoView({
+    previaRef.current?.scrollIntoView({
       behavior: 'smooth',
       block: 'start',
     });
   }
 
-  async function handleCopiarRascunho(nf: NotaFiscal) {
+  async function handleCopiarPrevia(nf: NotaFiscal) {
     try {
-      await navigator.clipboard.writeText(montarResumoCopia(nf));
+      await navigator.clipboard.writeText(montarTextoPrevia(nf));
       setErro(null);
-      setAviso(`Dados do rascunho de ${nf.paciente_nome} copiados.`);
+      setAviso(`Prévia de ${nf.paciente_nome} copiada.`);
     } catch {
-      setAviso(`Rascunho de ${nf.paciente_nome} pronto para consulta.`);
+      setAviso(`Prévia de ${nf.paciente_nome} aberta para visualização.`);
     }
   }
 
@@ -206,7 +208,7 @@ export function NotasFiscaisView() {
         }}
       >
         <h3 style={{ marginTop: 0, textAlign: 'center' }}>
-          Preparar Rascunho de NFS-e
+          Preparar Prévia de NFS-e
         </h3>
         {carregando ? (
           <p style={{ textAlign: 'center' }}>Carregando dados...</p>
@@ -272,7 +274,7 @@ export function NotasFiscaisView() {
                 }}
                 disabled={salvando}
               >
-                {salvando ? 'Salvando rascunho...' : 'Salvar Rascunho de NFS-e'}
+                {salvando ? 'Gerando prévia...' : 'Gerar Prévia de NFS-e'}
               </button>
             </div>
           </form>
@@ -281,56 +283,84 @@ export function NotasFiscaisView() {
 
       {!carregando && rascunhoAtivo && (
         <div
-          ref={destaqueRef}
+          ref={previaRef}
           className="card"
           style={{
             padding: `${espacoAureoBase}px`,
             marginBottom: `${espacoAureoBase}px`,
           }}
         >
-          <h3 style={{ marginTop: 0, textAlign: 'center' }}>
-            Rascunho em Destaque
-          </h3>
+          <div style={{ textAlign: 'center', marginBottom: '12px' }}>
+            <h3 style={{ margin: '0 0 6px' }}>Prévia de NFS-e</h3>
+            <span className="badge badge-pago">
+              Prévia • Sem valor fiscal
+            </span>
+          </div>
+
           <div
             style={{
-              textAlign: 'center',
+              padding: `${espacoAureoBase}px`,
+              borderRadius: '12px',
+              backgroundColor: 'var(--bg, #f8fafc)',
+              border: '1px solid var(--border, #e2e8f0)',
               display: 'grid',
               gap: '8px',
               marginBottom: `${espacoAureoBase}px`,
             }}
           >
-            <strong style={{ fontSize: '1.05rem' }}>
-              {rascunhoAtivo.paciente_nome}
-            </strong>
-            <span style={{ fontSize: '1rem', fontWeight: 600 }}>
-              {formatarMoeda(rascunhoAtivo.valor)} •{' '}
-              <span className="badge badge-pago">{rascunhoAtivo.status}</span>
-            </span>
-            <span style={{ fontSize: '0.85rem', color: 'var(--muted)' }}>
-              CPF/CNPJ: {rascunhoAtivo.cpf_cnpj_tomador} • Data:{' '}
-              {formatarData(rascunhoAtivo.created_at)}
-            </span>
-            <p
+            <div
               style={{
-                margin: '4px 0 0',
-                padding: '10px',
-                borderRadius: '8px',
-                backgroundColor: 'var(--bg, #f8fafc)',
-                border: '1px solid var(--border, #e2e8f0)',
-                fontSize: '0.9rem',
+                display: 'flex',
+                justifyContent: 'space-between',
+                gap: '8px',
+                flexWrap: 'wrap',
               }}
             >
-              {rascunhoAtivo.descricao_servico}
-            </p>
+              <span>
+                <strong>Tomador:</strong> {rascunhoAtivo.paciente_nome}
+              </span>
+              <span>
+                <strong>Data:</strong> {formatarData(rascunhoAtivo.created_at)}
+              </span>
+            </div>
+
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                gap: '8px',
+                flexWrap: 'wrap',
+              }}
+            >
+              <span>
+                <strong>CPF/CNPJ:</strong> {rascunhoAtivo.cpf_cnpj_tomador}
+              </span>
+              <span>
+                <strong>Valor:</strong> {formatarMoeda(rascunhoAtivo.valor)}
+              </span>
+            </div>
+
+            <div
+              style={{
+                paddingTop: '8px',
+                borderTop: '1px solid var(--border, #e2e8f0)',
+              }}
+            >
+              <strong>Discriminação do Serviço:</strong>
+              <p style={{ margin: '4px 0 0', fontSize: '0.92rem' }}>
+                {rascunhoAtivo.descricao_servico}
+              </p>
+            </div>
           </div>
+
           <div style={{ display: 'flex', justifyContent: 'center' }}>
             <button
               type="button"
               className="btn"
               style={{ minWidth: isMobile ? larguraCentralAureaPct : '220px' }}
-              onClick={() => void handleCopiarRascunho(rascunhoAtivo)}
+              onClick={() => void handleCopiarPrevia(rascunhoAtivo)}
             >
-              Copiar Dados do Rascunho
+              Copiar Prévia
             </button>
           </div>
         </div>
@@ -345,20 +375,20 @@ export function NotasFiscaisView() {
           }}
         >
           <h3 style={{ marginTop: 0, textAlign: 'center' }}>
-            Rascunhos Salvos ({notasGeradas.length})
+            Prévias Salvas ({notasGeradas.length})
           </h3>
 
           {isMobile ? (
             <div style={{ display: 'grid', gap: `${espacoAureoBase}px` }}>
               {notasGeradas.map((nf) => {
-                const selecionado = rascunhoAtivo?.id === nf.id;
+                const aberta = rascunhoAtivo?.id === nf.id;
                 return (
                   <article
                     key={nf.id}
                     style={{
                       padding: `${espacoAureoBase}px`,
                       borderRadius: '12px',
-                      border: selecionado
+                      border: aberta
                         ? '1px solid var(--primary, #16a34a)'
                         : '1px solid var(--border, #e2e8f0)',
                       backgroundColor: 'var(--bg, #f8fafc)',
@@ -378,12 +408,7 @@ export function NotasFiscaisView() {
                     >
                       {formatarData(nf.created_at)} • {nf.cpf_cnpj_tomador}
                     </span>
-                    <p
-                      style={{
-                        margin: '10px 0',
-                        fontSize: '0.88rem',
-                      }}
-                    >
+                    <p style={{ margin: '10px 0', fontSize: '0.88rem' }}>
                       {nf.descricao_servico}
                     </p>
                     <div
@@ -397,7 +422,7 @@ export function NotasFiscaisView() {
                       }}
                     >
                       <strong>{formatarMoeda(nf.valor)}</strong>
-                      <span className="badge badge-pago">{nf.status}</span>
+                      <span className="badge badge-pago">Prévia</span>
                     </div>
                     <button
                       type="button"
@@ -421,7 +446,7 @@ export function NotasFiscaisView() {
                     <th>CPF/CNPJ</th>
                     <th>Serviço</th>
                     <th>Valor</th>
-                    <th>Status</th>
+                    <th>Tipo</th>
                     <th>Ação</th>
                   </tr>
                 </thead>
@@ -436,7 +461,7 @@ export function NotasFiscaisView() {
                       <td>{nf.descricao_servico}</td>
                       <td>{formatarMoeda(nf.valor)}</td>
                       <td>
-                        <span className="badge badge-pago">{nf.status}</span>
+                        <span className="badge badge-pago">Prévia</span>
                       </td>
                       <td>
                         <button
