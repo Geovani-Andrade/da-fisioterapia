@@ -1,11 +1,16 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   atualizarStatusAtendimento,
+  bloquearHorario,
+  criarSolicitacaoAgendamento,
+  desbloquearHorario,
   listarAtendimentosMes,
+  listarHorariosBloqueadosMes,
   listarResumoFinanceiroPacientes,
   reagendarAtendimento,
   registrarAtendimento,
   type AtendimentoAgenda,
+  type HorarioBloqueado,
 } from '../services/clinicaService';
 import type {
   ResumoFinanceiroPaciente,
@@ -22,6 +27,7 @@ interface AgendaViewProps {
 }
 
 const PHI = 1.618;
+const WHATSAPP_CLINICA_DDI = '5535998549075';
 const HORAS_CHEIAS = Array.from({ length: 14 }, (_, i) => i + 7); // 07:00 às 20:00
 const DIAS_SEMANA = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const BREAKPOINT_MOBILE = 820;
@@ -91,6 +97,12 @@ function chaveDataLocal(date: Date): string {
   return `${ano}-${mes}-${dia}`;
 }
 
+function montarDataHoraIsoDiaHora(chaveIso: string, hora: number): string | null {
+  const [anoParte, mesParte, diaParte] = chaveIso.split('-').map(Number);
+  if (!anoParte || !mesParte || !diaParte) return null;
+  return new Date(anoParte, mesParte - 1, diaParte, hora, 0, 0, 0).toISOString();
+}
+
 function formatarDataBr(chaveIso: string): string {
   const [anoParte, mesParte, diaParte] = chaveIso.split('-').map(Number);
   if (!anoParte || !mesParte || !diaParte) {
@@ -156,9 +168,11 @@ export function AgendaView({
 
   const [pacientes, setPacientes] = useState<ResumoFinanceiroPaciente[]>([]);
   const [atendimentos, setAtendimentos] = useState<AtendimentoAgenda[]>([]);
+  const [bloqueios, setBloqueios] = useState<HorarioBloqueado[]>([]);
   const [diaSelecionado, setDiaSelecionado] = useState<string>(() =>
     dataInputPadrao(hoje.getFullYear(), hoje.getMonth()),
   );
+  const [horaBloqueioRapido, setHoraBloqueioRapido] = useState<number>(12);
 
   const [pacienteId, setPacienteId] = useState<string>('');
   const [dataAgendamento, setDataAgendamento] = useState<string>(() =>
@@ -209,7 +223,12 @@ export function AgendaView({
       setErro(null);
       setAgoraMs(Date.now());
 
-      const listaAtendimentos = await listarAtendimentosMes(ano, mes);
+      const [listaAtendimentos, listaBloqueios] = await Promise.all([
+        listarAtendimentosMes(ano, mes),
+        listarHorariosBloqueadosMes(ano, mes),
+      ]);
+
+      setBloqueios(listaBloqueios);
 
       if (somenteLeituraPaciente) {
         const alvoNormalizado = normalizarTexto(nomePacienteLogado);
@@ -265,6 +284,120 @@ export function AgendaView({
     }
     return mapa;
   }, [atendimentos]);
+
+  const bloqueiosPorDia = useMemo(() => {
+    const mapa = new Map<string, HorarioBloqueado[]>();
+    for (const item of bloqueios) {
+      const chave = chaveDataLocal(new Date(item.data_hora));
+      const atual = mapa.get(chave) ?? [];
+      atual.push(item);
+      mapa.set(chave, atual);
+    }
+    return mapa;
+  }, [bloqueios]);
+
+  const horariosVagosDia = useMemo(() => {
+    const itensDia = atendimentosPorDia.get(diaSelecionado) ?? [];
+    const bloqueiosDia = bloqueiosPorDia.get(diaSelecionado) ?? [];
+
+    const horasOcupadas = new Set<number>();
+    for (const item of itensDia) {
+      if (item.status !== 'cancelado') {
+        horasOcupadas.add(new Date(item.data_hora).getHours());
+      }
+    }
+    for (const blq of bloqueiosDia) {
+      horasOcupadas.add(new Date(blq.data_hora).getHours());
+    }
+
+    return HORAS_CHEIAS.filter((hora) => !horasOcupadas.has(hora));
+  }, [atendimentosPorDia, bloqueiosPorDia, diaSelecionado]);
+
+  async function handleBloquearHorarioDia(horaAlvo = horaBloqueioRapido) {
+    if (somenteLeituraPaciente) return;
+    const iso = montarDataHoraIsoDiaHora(diaSelecionado, horaAlvo);
+    if (!iso) {
+      setErro('Escolha uma data válida para bloquear o horário.');
+      return;
+    }
+
+    try {
+      setSalvando(true);
+      setErro(null);
+      setMensagemSucesso(null);
+      await bloquearHorario(iso);
+      setMensagemSucesso(
+        `Horário de ${formatarHoraCheia(horaAlvo)} bloqueado em ${formatarDataBr(diaSelecionado)}.`,
+      );
+      await carregarAgenda();
+    } catch (err) {
+      setErro(
+        err instanceof Error ? err.message : 'Erro ao bloquear horário.',
+      );
+    } finally {
+      setSalvando(false);
+    }
+  }
+
+  async function handleDesbloquearHorario(blq: HorarioBloqueado) {
+    if (somenteLeituraPaciente) return;
+    try {
+      setSalvando(true);
+      setErro(null);
+      setMensagemSucesso(null);
+      await desbloquearHorario(blq.id);
+      setMensagemSucesso(
+        `Horário de ${formatarHoraDataIso(blq.data_hora)} liberado.`,
+      );
+      await carregarAgenda();
+    } catch (err) {
+      setErro(
+        err instanceof Error ? err.message : 'Erro ao liberar horário.',
+      );
+    } finally {
+      setSalvando(false);
+    }
+  }
+
+  async function handleSolicitarHorarioWhatsApp(horaVaga: number) {
+    const iso = montarDataHoraIsoDiaHora(diaSelecionado, horaVaga);
+    if (!iso) {
+      setErro('Data inválida para solicitar horário.');
+      return;
+    }
+
+    const nomeSolicitante =
+      formatarNomeMaiusculo(nomePacienteLogado) || 'Paciente';
+
+    try {
+      setSalvando(true);
+      setErro(null);
+      setMensagemSucesso(null);
+
+      await criarSolicitacaoAgendamento({
+        paciente_id: null,
+        paciente_nome: nomeSolicitante,
+        data_hora: iso,
+      });
+
+      const texto = `Olá! Sou ${nomeSolicitante} e gostaria de solicitar permissão para agendar o horário vago de ${formatarHoraCheia(horaVaga)} no dia ${formatarDataBr(diaSelecionado)} na DA Fisioterapia.`;
+      const url = `https://wa.me/${WHATSAPP_CLINICA_DDI}?text=${encodeURIComponent(texto)}`;
+      window.open(url, '_blank', 'noopener,noreferrer');
+
+      setMensagemSucesso(
+        `Solicitação enviada para ${formatarHoraCheia(horaVaga)} em ${formatarDataBr(diaSelecionado)}. Aguarde a confirmação no WhatsApp.`,
+      );
+      await carregarAgenda();
+    } catch (err) {
+      setErro(
+        err instanceof Error
+          ? err.message
+          : 'Erro ao registrar solicitação de horário.',
+      );
+    } finally {
+      setSalvando(false);
+    }
+  }
 
   const celulasGrade = useMemo(() => {
     const primeiroDia = new Date(ano, mes, 1);
@@ -506,6 +639,7 @@ export function AgendaView({
 
   const atendimentosDoDiaSelecionado =
     atendimentosPorDia.get(diaSelecionado) ?? [];
+  const bloqueiosDoDiaSelecionado = bloqueiosPorDia.get(diaSelecionado) ?? [];
 
   const espacoAureoBase = Math.round(10 * PHI); // ~16px
   const larguraCentralAureaPct = `${(100 / PHI).toFixed(1)}%`; // ~61.8%
@@ -669,7 +803,65 @@ export function AgendaView({
               </div>
             </div>
 
-            {!carregando && proximoAtendimentoDia && (
+            {!somenteLeituraPaciente && (
+              <div
+                style={{
+                  padding: '12px 14px',
+                  borderRadius: '10px',
+                  backgroundColor: 'var(--bg, #f8fafc)',
+                  border: '1px solid var(--border, #e2e8f0)',
+                  marginBottom: '12px',
+                }}
+              >
+                <strong style={{ display: 'block', marginBottom: '8px' }}>
+                  Fechar / Abrir Horário (Almoço ou Compromisso)
+                </strong>
+                <div className="actions-group">
+                  <select
+                    aria-label="Hora para bloquear"
+                    value={horaBloqueioRapido}
+                    onChange={(e) =>
+                      setHoraBloqueioRapido(Number(e.target.value))
+                    }
+                  >
+                    {HORAS_CHEIAS.map((h) => (
+                      <option key={h} value={h}>
+                        {formatarHoraCheia(h)}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={salvando}
+                    onClick={() => void handleBloquearHorarioDia()}
+                  >
+                    Bloquear Horário
+                  </button>
+                </div>
+
+                {bloqueiosDoDiaSelecionado.length > 0 && (
+                  <div
+                    className="actions-group"
+                    style={{ marginTop: '10px', flexWrap: 'wrap' }}
+                  >
+                    {bloqueiosDoDiaSelecionado.map((blq) => (
+                      <button
+                        key={blq.id}
+                        type="button"
+                        className="btn"
+                        disabled={salvando}
+                        onClick={() => void handleDesbloquearHorario(blq)}
+                      >
+                        Liberar {formatarHoraDataIso(blq.data_hora)}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {!somenteLeituraPaciente && !carregando && proximoAtendimentoDia && (
               <div
                 style={{
                   padding: '12px 14px',
@@ -698,7 +890,45 @@ export function AgendaView({
               </div>
             )}
 
-            {carregando ? (
+            {somenteLeituraPaciente ? (
+              <div>
+                <h4 style={{ marginTop: 0 }}>Horários Vagos</h4>
+                {carregando ? (
+                  <p>Carregando horários vagos...</p>
+                ) : horariosVagosDia.length === 0 ? (
+                  <p>Nenhum horário vago neste dia.</p>
+                ) : (
+                  <ul className="day-list">
+                    {horariosVagosDia.map((horaVaga) => (
+                      <li
+                        key={horaVaga}
+                        className="day-list-item"
+                        style={{
+                          justifyContent: 'space-between',
+                          flexWrap: 'wrap',
+                          gap: '8px',
+                        }}
+                      >
+                        <div className="day-list-info">
+                          <strong>{formatarHoraCheia(horaVaga)}</strong>
+                          <span className="badge badge-pago">Vago</span>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          disabled={salvando}
+                          onClick={() =>
+                            void handleSolicitarHorarioWhatsApp(horaVaga)
+                          }
+                        >
+                          Solicitar via WhatsApp
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            ) : carregando ? (
               <p>Carregando atendimentos...</p>
             ) : atendimentosDoDiaSelecionado.length === 0 ? (
               <p>Nenhum atendimento neste dia.</p>
@@ -739,43 +969,40 @@ export function AgendaView({
                           <span className={classeBadgeStatus(statusExibicao)}>
                             {formatarStatusExibicao(statusExibicao)}
                           </span>
-                          {!somenteLeituraPaciente && (
-                            <span
-                              className={`badge ${
-                                item.pago ? 'badge-pago' : 'badge-pendente'
-                              }`}
-                            >
-                              {item.pago ? 'Pago' : 'A Receber'}
-                            </span>
-                          )}
+                          <span
+                            className={`badge ${
+                              item.pago ? 'badge-pago' : 'badge-pendente'
+                            }`}
+                          >
+                            {item.pago ? 'Pago' : 'A Receber'}
+                          </span>
                         </div>
 
-                        {!somenteLeituraPaciente &&
-                          statusExibicao !== 'cancelado' && (
-                            <div className="actions-group">
-                              <button
-                                type="button"
-                                className="btn"
-                                onClick={() => alternarEvolucao(item)}
-                              >
-                                {evolucaoAberta ? 'Fechar Evolução' : 'Evolução'}
-                              </button>
-                              <button
-                                type="button"
-                                className="btn"
-                                onClick={() => iniciarReagendamento(item)}
-                              >
-                                Reagendar
-                              </button>
-                              <button
-                                type="button"
-                                className="btn btn-danger"
-                                onClick={() => handleCancelarAtendimento(item)}
-                              >
-                                Cancelar
-                              </button>
-                            </div>
-                          )}
+                        {statusExibicao !== 'cancelado' && (
+                          <div className="actions-group">
+                            <button
+                              type="button"
+                              className="btn"
+                              onClick={() => alternarEvolucao(item)}
+                            >
+                              {evolucaoAberta ? 'Fechar Evolução' : 'Evolução'}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn"
+                              onClick={() => iniciarReagendamento(item)}
+                            >
+                              Reagendar
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-danger"
+                              onClick={() => handleCancelarAtendimento(item)}
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+                        )}
                       </div>
 
                       {item.observacoes && !evolucaoAberta && (
@@ -793,7 +1020,7 @@ export function AgendaView({
                         </div>
                       )}
 
-                      {!somenteLeituraPaciente && evolucaoAberta && (
+                      {evolucaoAberta && (
                         <div
                           style={{
                             paddingTop: '8px',
