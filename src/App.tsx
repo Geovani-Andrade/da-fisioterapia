@@ -27,7 +27,21 @@ interface ContatoFisioterapeuta {
   whatsapp: string | null;
 }
 
+const PHI = 1.618;
 const EMAIL_DEV = 'geovani.95.ga@gmail.com';
+const CHAVE_ABA_STORAGE = 'da_fisio_aba_ativa_v1';
+const CHAVE_MENU_MOBILE_STORAGE = 'da_fisio_menu_mobile_v1';
+
+const TODAS_ABAS: AbaAtiva[] = [
+  'cadastro',
+  'financeiro',
+  'agenda',
+  'tributario',
+  'mural',
+  'whatsapp',
+  'notas_fiscais',
+  'login',
+];
 
 const ABAS_FISIOTERAPEUTA: AbaAtiva[] = [
   'cadastro',
@@ -45,6 +59,33 @@ const BREAKPOINT_MOBILE = 820;
 function verificarTelaMobile(): boolean {
   if (typeof window === 'undefined') return false;
   return window.innerWidth <= BREAKPOINT_MOBILE;
+}
+
+function lerAbaSalva(): AbaAtiva | null {
+  if (typeof window === 'undefined') return null;
+  const salva = window.localStorage.getItem(CHAVE_ABA_STORAGE);
+  if (salva && TODAS_ABAS.includes(salva as AbaAtiva)) {
+    return salva as AbaAtiva;
+  }
+  return null;
+}
+
+function salvarAba(aba: AbaAtiva): void {
+  if (typeof window === 'undefined') return;
+  window.localStorage.setItem(CHAVE_ABA_STORAGE, aba);
+}
+
+function lerMenuMobileSalvo(): boolean | null {
+  if (typeof window === 'undefined') return null;
+  const salvo = window.localStorage.getItem(CHAVE_MENU_MOBILE_STORAGE);
+  if (salvo === 'true') return true;
+  if (salvo === 'false') return false;
+  return null;
+}
+
+function salvarMenuMobile(aberto: boolean): void {
+  if (typeof window === 'undefined') return;
+  window.localStorage.setItem(CHAVE_MENU_MOBILE_STORAGE, String(aberto));
 }
 
 function limparTelefoneWhatsApp(telefone: string): string {
@@ -89,17 +130,33 @@ export function App() {
     useState<ContatoFisioterapeuta | null>(null);
   const [carregandoSessao, setCarregandoSessao] = useState(true);
   const [isMobile, setIsMobile] = useState<boolean>(() => verificarTelaMobile());
-  const [exibindoMenuMobile, setExibindoMenuMobile] = useState<boolean>(() =>
-    verificarTelaMobile(),
+  const [exibindoMenuMobile, setExibindoMenuMobile] = useState<boolean>(() => {
+    if (!verificarTelaMobile()) return false;
+    const salvo = lerMenuMobileSalvo();
+    return salvo !== null ? salvo : true;
+  });
+  const [abaAtiva, setAbaAtiva] = useState<AbaAtiva>(
+    () => lerAbaSalva() ?? 'mural',
   );
-  const [abaAtiva, setAbaAtiva] = useState<AbaAtiva>('mural');
+
+  function atualizarAba(novaAba: AbaAtiva) {
+    setAbaAtiva(novaAba);
+    salvarAba(novaAba);
+  }
+
+  function atualizarMenuMobile(aberto: boolean) {
+    setExibindoMenuMobile(aberto);
+    salvarMenuMobile(aberto);
+  }
 
   useEffect(() => {
     function handleResize() {
       const mobileAtual = verificarTelaMobile();
       setIsMobile((anterior) => {
         if (mobileAtual && !anterior) {
-          setExibindoMenuMobile(true);
+          const salvo = lerMenuMobileSalvo();
+          const estadoMenu = salvo !== null ? salvo : true;
+          setExibindoMenuMobile(estadoMenu);
         }
         if (!mobileAtual && anterior) {
           setExibindoMenuMobile(false);
@@ -203,18 +260,28 @@ export function App() {
 
       const sessaoAtual = data.session ?? null;
       setSession(sessaoAtual);
+      const abaSalva = lerAbaSalva();
 
       if (sessaoAtual) {
         const perfil = await carregarPerfilUsuario(sessaoAtual);
         if (!ativo) return;
-        if (verificarTelaMobile()) {
-          setExibindoMenuMobile(true);
+
+        const padraoLogado: AbaAtiva =
+          perfil === 'fisioterapeuta' || perfil === 'dev'
+            ? 'cadastro'
+            : 'agenda';
+
+        if (abaSalva && abaSalva !== 'login') {
+          if (perfil === 'paciente' && !ABAS_PACIENTE.includes(abaSalva)) {
+            atualizarAba('agenda');
+          } else {
+            atualizarAba(abaSalva);
+          }
+        } else {
+          atualizarAba(padraoLogado);
         }
-        setAbaAtiva(
-          perfil === 'fisioterapeuta' || perfil === 'dev' ? 'cadastro' : 'agenda',
-        );
       } else {
-        setAbaAtiva('mural');
+        atualizarAba(abaSalva && abaSalva !== 'login' ? abaSalva : 'mural');
       }
 
       setCarregandoSessao(false);
@@ -232,28 +299,34 @@ export function App() {
         void carregarPerfilUsuario(novaSessao).then((perfil) => {
           if (!ativo) return;
           setAbaAtiva((atual) => {
+            let proxima: AbaAtiva = atual;
             if (atual === 'login') {
-              return perfil === 'fisioterapeuta' || perfil === 'dev'
-                ? 'cadastro'
-                : 'agenda';
+              proxima =
+                perfil === 'fisioterapeuta' || perfil === 'dev'
+                  ? 'cadastro'
+                  : 'agenda';
+            } else if (
+              perfil === 'paciente' &&
+              !ABAS_PACIENTE.includes(atual)
+            ) {
+              proxima = 'agenda';
             }
-            if (perfil === 'paciente' && !ABAS_PACIENTE.includes(atual)) {
-              return 'agenda';
-            }
-            return atual;
+            salvarAba(proxima);
+            return proxima;
           });
-          if (verificarTelaMobile()) {
-            setExibindoMenuMobile(true);
-          }
         });
       } else {
         setTipoPerfil('paciente');
         setVisaoSimulada('dev');
         setNomePerfil('');
         setContatoFisio(null);
-        setAbaAtiva((atual) =>
-          ABAS_FISIOTERAPEUTA.includes(atual) ? 'login' : atual,
-        );
+        setAbaAtiva((atual) => {
+          const proxima: AbaAtiva = ABAS_FISIOTERAPEUTA.includes(atual)
+            ? 'login'
+            : atual;
+          salvarAba(proxima);
+          return proxima;
+        });
       }
     });
 
@@ -275,9 +348,9 @@ export function App() {
   function alterarVisaoDev(novaVisao: VisaoAtiva) {
     setVisaoSimulada(novaVisao);
     if (novaVisao === 'paciente') {
-      setAbaAtiva((atual) => (ABAS_PACIENTE.includes(atual) ? atual : 'agenda'));
+      atualizarAba(ABAS_PACIENTE.includes(abaAtiva) ? abaAtiva : 'agenda');
     } else {
-      setAbaAtiva((atual) => (atual === 'login' ? 'cadastro' : atual));
+      atualizarAba(abaAtiva === 'login' ? 'cadastro' : abaAtiva);
     }
   }
 
@@ -291,39 +364,39 @@ export function App() {
 
   function selecionarAba(destino: AbaAtiva) {
     if (!session && ABAS_FISIOTERAPEUTA.includes(destino)) {
-      setAbaAtiva('login');
+      atualizarAba('login');
       if (isMobile) {
-        setExibindoMenuMobile(false);
+        atualizarMenuMobile(false);
       }
       return;
     }
 
     if (!podeAcessarAba(destino)) {
-      setAbaAtiva(ehPaciente ? 'agenda' : 'mural');
+      atualizarAba(ehPaciente ? 'agenda' : 'mural');
       if (isMobile) {
-        setExibindoMenuMobile(false);
+        atualizarMenuMobile(false);
       }
       return;
     }
 
-    setAbaAtiva(destino);
+    atualizarAba(destino);
     if (isMobile) {
-      setExibindoMenuMobile(false);
+      atualizarMenuMobile(false);
     }
   }
 
   function abrirTelaLoginMobile() {
-    setAbaAtiva('login');
+    atualizarAba('login');
     if (isMobile) {
-      setExibindoMenuMobile(false);
+      atualizarMenuMobile(false);
     }
   }
 
   async function handleLogout() {
     await supabase.auth.signOut();
-    setAbaAtiva('mural');
+    atualizarAba('mural');
     if (isMobile) {
-      setExibindoMenuMobile(true);
+      atualizarMenuMobile(true);
     }
   }
 
@@ -337,6 +410,10 @@ export function App() {
     session?.user.user_metadata?.nome_completo,
     session?.user.email,
   );
+
+  const espacoAureoBase = Math.round(10 * PHI); // ~16px
+  const larguraCentralAureaPct = `${(100 / PHI).toFixed(1)}%`; // ~61.8%
+  const mostrarMenuPublicoOuFisio = !estaLogado || ehFisioterapeuta;
 
   return (
     <div className="app-shell">
@@ -469,8 +546,19 @@ export function App() {
             </div>
           )}
 
-          <nav className="tabs-nav" aria-label="Navegação principal">
-            {(!estaLogado || ehFisioterapeuta) && (
+          <nav
+            className="tabs-nav"
+            aria-label="Navegação principal"
+            style={
+              isMobile && mostrarMenuPublicoOuFisio
+                ? {
+                    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                    gap: `${espacoAureoBase}px`,
+                  }
+                : undefined
+            }
+          >
+            {mostrarMenuPublicoOuFisio && (
               <>
                 <button
                   type="button"
@@ -554,7 +642,7 @@ export function App() {
               </span>
             </button>
 
-            {(!estaLogado || ehFisioterapeuta) && (
+            {mostrarMenuPublicoOuFisio && (
               <>
                 <button
                   type="button"
@@ -572,6 +660,17 @@ export function App() {
                 <button
                   type="button"
                   className={`tab-btn menu-card ${abaAtiva === 'whatsapp' ? 'active' : ''}`}
+                  style={
+                    isMobile
+                      ? {
+                          gridColumn: '1 / -1',
+                          width: larguraCentralAureaPct,
+                          minWidth: '220px',
+                          maxWidth: '100%',
+                          justifySelf: 'center',
+                        }
+                      : undefined
+                  }
                   onClick={() => selecionarAba('whatsapp')}
                   disabled={!isMobile && abaAtiva === 'whatsapp'}
                 >
@@ -631,7 +730,7 @@ export function App() {
               <button
                 type="button"
                 className="btn"
-                onClick={() => setExibindoMenuMobile(true)}
+                onClick={() => atualizarMenuMobile(true)}
               >
                 ← Voltar ao menu
               </button>
@@ -645,9 +744,9 @@ export function App() {
               {abaAtiva === 'login' && !estaLogado && (
                 <LoginView
                   onAcessarPublico={() => {
-                    setAbaAtiva('mural');
+                    atualizarAba('mural');
                     if (isMobile) {
-                      setExibindoMenuMobile(false);
+                      atualizarMenuMobile(false);
                     }
                   }}
                 />
