@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 
+const PHI = 1.618;
 const ALIQUOTA_ISS_PF_PADRAO = 5; // %
 const ALIQUOTA_SIMPLES_PADRAO = 6; // %
 const PERCENTUAL_PRO_LABORE_PADRAO = 28; // % (Fator R)
@@ -60,12 +61,18 @@ export function SimuladorTributarioView() {
     };
   }, [faturamentoTexto, despesasTexto]);
 
+  const espacoAureoBase = Math.round(10 * PHI); // ~16px
+  const espacoAureoMaior = Math.round(16 * PHI); // ~26px
+  const larguraCentralAureaPct = `${(100 / PHI).toFixed(1)}%`; // ~61.8%
+
   return (
     <section>
       <h2>Simulador Tributário</h2>
 
-      <div className="card">
-        <h3>Faturamento e Despesas do Mês</h3>
+      <div className="card" style={{ padding: `${espacoAureoBase}px` }}>
+        <h3 style={{ marginTop: 0, textAlign: 'center' }}>
+          Faturamento e Despesas do Mês
+        </h3>
         <div className="form-grid">
           <div className="field">
             <label htmlFor="sim-fat">Faturamento mensal (R$)</label>
@@ -89,8 +96,15 @@ export function SimuladorTributarioView() {
         </div>
       </div>
 
-      <div className="summary-grid">
-        <div className="summary-box">
+      <div
+        className="summary-grid"
+        style={{
+          gap: `${espacoAureoBase}px`,
+          marginTop: `${espacoAureoBase}px`,
+          marginBottom: `${espacoAureoBase}px`,
+        }}
+      >
+        <div className="summary-box" style={{ textAlign: 'center' }}>
           <span className="summary-label">Líquido Estimado (PF)</span>
           <span className="summary-value">
             {formatarMoeda(resultado.liquidoPf)}
@@ -100,7 +114,7 @@ export function SimuladorTributarioView() {
           </small>
         </div>
 
-        <div className="summary-box">
+        <div className="summary-box" style={{ textAlign: 'center' }}>
           <span className="summary-label">Líquido Estimado (CNPJ)</span>
           <span className="summary-value">
             {formatarMoeda(resultado.liquidoPj)}
@@ -110,7 +124,17 @@ export function SimuladorTributarioView() {
           </small>
         </div>
 
-        <div className="summary-box">
+        <div
+          className="summary-box"
+          style={{
+            gridColumn: '1 / -1',
+            width: larguraCentralAureaPct,
+            minWidth: '240px',
+            maxWidth: '100%',
+            justifySelf: 'center',
+            textAlign: 'center',
+          }}
+        >
           <span className="summary-label">Diferença Líquida (CNPJ - PF)</span>
           <span className="summary-value">
             {formatarMoeda(resultado.diferencaLiquida)}
@@ -125,15 +149,21 @@ export function SimuladorTributarioView() {
         </div>
       </div>
 
-      <div className="card">
-        <h3>Resumo Rápido</h3>
-        <p style={{ marginTop: 0, marginBottom: '8px' }}>
+      <div
+        className="card"
+        style={{
+          padding: `${espacoAureoBase}px`,
+          marginTop: `${espacoAureoMaior}px`,
+        }}
+      >
+        <h3 style={{ marginTop: 0, textAlign: 'center' }}>Resumo Rápido</h3>
+        <p style={{ marginTop: 0, marginBottom: '8px', textAlign: 'center' }}>
           A simulação usa parâmetros padrão de referência (ISS de{' '}
           <strong>5%</strong> na PF, Simples Nacional de <strong>6%</strong> e
           pró-labore de <strong>28%</strong> no CNPJ) para mostrar quanto sobra
           líquido e quanto sai de imposto em cada formato.
         </p>
-        <p style={{ marginBottom: 0, color: 'var(--muted)' }}>
+        <p style={{ marginBottom: 0, color: 'var(--muted)', textAlign: 'center' }}>
           Para ajustar alíquotas exatas do município, deduções ou enquadramento,
           vale confirmar diretamente com o contador.
         </p>
