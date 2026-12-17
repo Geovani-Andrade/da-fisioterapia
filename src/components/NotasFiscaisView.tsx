@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   criarRascunhoNotaFiscal,
   listarNotasFiscais,
@@ -37,6 +37,7 @@ function montarResumoCopia(nf: NotaFiscal): string {
 }
 
 export function NotasFiscaisView() {
+  const destaqueRef = useRef<HTMLDivElement | null>(null);
   const [isMobile, setIsMobile] = useState<boolean>(() => verificarTelaMobile());
   const [pacientes, setPacientes] = useState<Paciente[]>([]);
   const [carregando, setCarregando] = useState(true);
@@ -132,7 +133,7 @@ export function NotasFiscaisView() {
       setNotasGeradas((atual) => [novaNota, ...atual]);
       setRascunhoSelecionadoId(novaNota.id);
       setAviso(
-        `Rascunho salvo para ${novaNota.paciente_nome} (${formatarMoeda(novaNota.valor)}). Acesse logo abaixo em "Rascunhos Salvos".`,
+        `Rascunho salvo para ${novaNota.paciente_nome} (${formatarMoeda(novaNota.valor)}).`,
       );
     } catch (err) {
       setErro(
@@ -145,15 +146,23 @@ export function NotasFiscaisView() {
     }
   }
 
+  function handleAbrirRascunho(nf: NotaFiscal) {
+    setRascunhoSelecionadoId(nf.id);
+    setErro(null);
+    setAviso(null);
+    destaqueRef.current?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'start',
+    });
+  }
+
   async function handleCopiarRascunho(nf: NotaFiscal) {
     try {
       await navigator.clipboard.writeText(montarResumoCopia(nf));
-      setRascunhoSelecionadoId(nf.id);
       setErro(null);
       setAviso(`Dados do rascunho de ${nf.paciente_nome} copiados.`);
     } catch {
-      setRascunhoSelecionadoId(nf.id);
-      setAviso(`Rascunho de ${nf.paciente_nome} selecionado para consulta.`);
+      setAviso(`Rascunho de ${nf.paciente_nome} pronto para consulta.`);
     }
   }
 
@@ -272,6 +281,7 @@ export function NotasFiscaisView() {
 
       {!carregando && rascunhoAtivo && (
         <div
+          ref={destaqueRef}
           className="card"
           style={{
             padding: `${espacoAureoBase}px`,
@@ -285,18 +295,31 @@ export function NotasFiscaisView() {
             style={{
               textAlign: 'center',
               display: 'grid',
-              gap: '6px',
+              gap: '8px',
               marginBottom: `${espacoAureoBase}px`,
             }}
           >
-            <strong style={{ fontSize: '1rem' }}>
-              {rascunhoAtivo.paciente_nome} • {formatarMoeda(rascunhoAtivo.valor)}
+            <strong style={{ fontSize: '1.05rem' }}>
+              {rascunhoAtivo.paciente_nome}
             </strong>
+            <span style={{ fontSize: '1rem', fontWeight: 600 }}>
+              {formatarMoeda(rascunhoAtivo.valor)} •{' '}
+              <span className="badge badge-pago">{rascunhoAtivo.status}</span>
+            </span>
             <span style={{ fontSize: '0.85rem', color: 'var(--muted)' }}>
               CPF/CNPJ: {rascunhoAtivo.cpf_cnpj_tomador} • Data:{' '}
               {formatarData(rascunhoAtivo.created_at)}
             </span>
-            <p style={{ margin: '4px 0 0', fontSize: '0.9rem' }}>
+            <p
+              style={{
+                margin: '4px 0 0',
+                padding: '10px',
+                borderRadius: '8px',
+                backgroundColor: 'var(--bg, #f8fafc)',
+                border: '1px solid var(--border, #e2e8f0)',
+                fontSize: '0.9rem',
+              }}
+            >
               {rascunhoAtivo.descricao_servico}
             </p>
           </div>
@@ -380,9 +403,9 @@ export function NotasFiscaisView() {
                       type="button"
                       className="btn"
                       style={{ width: larguraCentralAureaPct, margin: 0 }}
-                      onClick={() => void handleCopiarRascunho(nf)}
+                      onClick={() => handleAbrirRascunho(nf)}
                     >
-                      {selecionado ? 'Selecionado / Copiar' : 'Abrir / Copiar'}
+                      Abrir
                     </button>
                   </article>
                 );
@@ -419,9 +442,9 @@ export function NotasFiscaisView() {
                         <button
                           type="button"
                           className="btn"
-                          onClick={() => void handleCopiarRascunho(nf)}
+                          onClick={() => handleAbrirRascunho(nf)}
                         >
-                          Copiar
+                          Abrir
                         </button>
                       </td>
                     </tr>
