@@ -7,10 +7,6 @@ function formatarMoeda(valor: number): string {
   });
 }
 
-function formatarPercentual(valor: number): string {
-  return `${valor.toFixed(1).replace('.', ',')}%`;
-}
-
 function calcularIrpfMensalEstimado(baseCalculo: number): number {
   if (baseCalculo <= 0) return 0;
 
@@ -22,141 +18,121 @@ function calcularIrpfMensalEstimado(baseCalculo: number): number {
 }
 
 export function SimuladorTributarioView() {
-  const [faturamentoMensalTexto, setFaturamentoMensalTexto] = useState('12000');
-  const [despesasMensaisTexto, setDespesasMensaisTexto] = useState('2000');
-  const [percentualProLaboreTexto, setPercentualProLaboreTexto] =
-    useState('28');
-  const [aliquotaSimplesTexto, setAliquotaSimplesTexto] = useState('6');
-  const [aliquotaIssPfTexto, setAliquotaIssPfTexto] = useState('5');
+  const [faturamentoTexto, setFaturamentoTexto] = useState('12000');
+  const [despesasTexto, setDespesasTexto] = useState('2000');
+  const [issPfTexto, setIssPfTexto] = useState('5');
+  const [simplesTexto, setSimplesTexto] = useState('6');
+  const [proLaboreTexto, setProLaboreTexto] = useState('28');
 
-  const simulacao = useMemo(() => {
+  const resultado = useMemo(() => {
     const faturamento = Math.max(
       0,
-      Number(faturamentoMensalTexto.replace(',', '.')) || 0,
+      Number(faturamentoTexto.replace(',', '.')) || 0,
     );
     const despesas = Math.max(
       0,
-      Number(despesasMensaisTexto.replace(',', '.')) || 0,
+      Number(despesasTexto.replace(',', '.')) || 0,
     );
-    const percProLabore = Math.min(
-      100,
-      Math.max(0, Number(percentualProLaboreTexto.replace(',', '.')) || 0),
+    const aliqIssPf = Math.min(
+      15,
+      Math.max(0, Number(issPfTexto.replace(',', '.')) || 0),
     );
     const aliqSimples = Math.min(
       40,
-      Math.max(0, Number(aliquotaSimplesTexto.replace(',', '.')) || 0),
+      Math.max(0, Number(simplesTexto.replace(',', '.')) || 0),
     );
-    const aliqIssPf = Math.min(
-      10,
-      Math.max(0, Number(aliquotaIssPfTexto.replace(',', '.')) || 0),
+    const percProLabore = Math.min(
+      100,
+      Math.max(0, Number(proLaboreTexto.replace(',', '.')) || 0),
     );
 
+    // Pessoa Física (impostos/encargos estimados: INSS + ISS + IRPF)
     const tetoInssRef = 7786.02;
-    const baseInssPf = Math.min(faturamento, tetoInssRef);
-    const inssPf = baseInssPf * 0.2;
+    const inssPf = Math.min(faturamento, tetoInssRef) * 0.2;
     const issPf = faturamento * (aliqIssPf / 100);
     const baseIrpfPf = Math.max(0, faturamento - despesas - inssPf);
     const irpfPf = calcularIrpfMensalEstimado(baseIrpfPf);
-    const totalImpostosPf = inssPf + issPf + irpfPf;
-    const liquidoPf = faturamento - despesas - totalImpostosPf;
-    const cargaEfetivaPf =
-      faturamento > 0 ? (totalImpostosPf / faturamento) * 100 : 0;
+    const impostoPf = inssPf + issPf + irpfPf;
+    const liquidoPf = faturamento - despesas - impostoPf;
 
+    // CNPJ (Simples Nacional + INSS 11% sobre pró-labore)
     const proLabore = faturamento * (percProLabore / 100);
-    const inssProLabore = proLabore * 0.11;
-    const impostoSimples = faturamento * (aliqSimples / 100);
-    const totalImpostosPj = impostoSimples + inssProLabore;
-    const liquidoPj = faturamento - despesas - totalImpostosPj;
-    const cargaEfetivaPj =
-      faturamento > 0 ? (totalImpostosPj / faturamento) * 100 : 0;
+    const inssPj = proLabore * 0.11;
+    const simplesPj = faturamento * (aliqSimples / 100);
+    const impostoPj = simplesPj + inssPj;
+    const liquidoPj = faturamento - despesas - impostoPj;
 
-    const atingeFatorR = percProLabore >= 28;
-    const diferencaLiquidaMensal = liquidoPj - liquidoPf;
+    const diferencaImposto = impostoPf - impostoPj;
 
     return {
-      atingeFatorR,
-      inssPf,
-      issPf,
-      irpfPf,
-      totalImpostosPf,
+      impostoPf,
       liquidoPf,
-      cargaEfetivaPf,
-      proLabore,
-      inssProLabore,
-      impostoSimples,
-      totalImpostosPj,
+      impostoPj,
       liquidoPj,
-      cargaEfetivaPj,
-      diferencaLiquidaMensal,
+      diferencaImposto,
     };
   }, [
-    faturamentoMensalTexto,
-    despesasMensaisTexto,
-    percentualProLaboreTexto,
-    aliquotaSimplesTexto,
-    aliquotaIssPfTexto,
+    faturamentoTexto,
+    despesasTexto,
+    issPfTexto,
+    simplesTexto,
+    proLaboreTexto,
   ]);
 
   return (
     <section>
-      <h2>Simulador Tributário (Pessoa Física vs. CNPJ)</h2>
+      <h2>Simulador Tributário</h2>
 
       <div className="card">
-        <h3>Parâmetros da Simulação Mensal</h3>
+        <h3>Dados do Mês</h3>
         <div className="form-grid">
           <div className="field">
-            <label htmlFor="sim-faturamento">Faturamento bruto mensal (R$)</label>
+            <label htmlFor="sim-fat">Faturamento mensal (R$)</label>
             <input
-              id="sim-faturamento"
+              id="sim-fat"
               type="text"
-              value={faturamentoMensalTexto}
-              onChange={(e) => setFaturamentoMensalTexto(e.target.value)}
+              value={faturamentoTexto}
+              onChange={(e) => setFaturamentoTexto(e.target.value)}
             />
           </div>
 
           <div className="field">
-            <label htmlFor="sim-despesas">
-              Despesas operacionais / dedutíveis (R$)
-            </label>
+            <label htmlFor="sim-desp">Despesas mensais (R$)</label>
             <input
-              id="sim-despesas"
+              id="sim-desp"
               type="text"
-              value={despesasMensaisTexto}
-              onChange={(e) => setDespesasMensaisTexto(e.target.value)}
+              value={despesasTexto}
+              onChange={(e) => setDespesasTexto(e.target.value)}
             />
           </div>
 
           <div className="field">
-            <label htmlFor="sim-prolabore">
-              Pró-labore no CNPJ (% do faturamento)
-            </label>
+            <label htmlFor="sim-iss">ISS na Pessoa Física (%)</label>
             <input
-              id="sim-prolabore"
+              id="sim-iss"
               type="text"
-              value={percentualProLaboreTexto}
-              onChange={(e) => setPercentualProLaboreTexto(e.target.value)}
+              value={issPfTexto}
+              onChange={(e) => setIssPfTexto(e.target.value)}
             />
           </div>
 
           <div className="field">
-            <label htmlFor="sim-simples">
-              Alíquota estimada Simples Nacional (%)
-            </label>
+            <label htmlFor="sim-simples">Simples Nacional no CNPJ (%)</label>
             <input
               id="sim-simples"
               type="text"
-              value={aliquotaSimplesTexto}
-              onChange={(e) => setAliquotaSimplesTexto(e.target.value)}
+              value={simplesTexto}
+              onChange={(e) => setSimplesTexto(e.target.value)}
             />
           </div>
 
           <div className="field">
-            <label htmlFor="sim-iss-pf">ISS municipal Pessoa Física (%)</label>
+            <label htmlFor="sim-prolabore">Pró-labore no CNPJ (%)</label>
             <input
-              id="sim-iss-pf"
+              id="sim-prolabore"
               type="text"
-              value={aliquotaIssPfTexto}
-              onChange={(e) => setAliquotaIssPfTexto(e.target.value)}
+              value={proLaboreTexto}
+              onChange={(e) => setProLaboreTexto(e.target.value)}
             />
           </div>
         </div>
@@ -164,105 +140,38 @@ export function SimuladorTributarioView() {
 
       <div className="summary-grid">
         <div className="summary-box">
-          <span className="summary-label">Líquido Estimado (PF)</span>
+          <span className="summary-label">Imposto na Pessoa Física</span>
           <span className="summary-value">
-            {formatarMoeda(simulacao.liquidoPf)}
+            {formatarMoeda(resultado.impostoPf)}
           </span>
+          <small style={{ color: 'var(--muted)' }}>
+            Sobra líquido: {formatarMoeda(resultado.liquidoPf)}
+          </small>
         </div>
-        <div className="summary-box">
-          <span className="summary-label">Líquido Estimado (CNPJ)</span>
-          <span className="summary-value">
-            {formatarMoeda(simulacao.liquidoPj)}
-          </span>
-        </div>
-        <div className="summary-box">
-          <span className="summary-label">Diferença Mensal (CNPJ - PF)</span>
-          <span className="summary-value">
-            {formatarMoeda(simulacao.diferencaLiquidaMensal)}
-          </span>
-        </div>
-        <div className="summary-box">
-          <span className="summary-label">Regra do Fator R (28%)</span>
-          <span className="summary-value">
-            {simulacao.atingeFatorR ? 'Atingido (Anexo III)' : 'Abaixo de 28%'}
-          </span>
-        </div>
-      </div>
 
-      <div className="table-wrap" style={{ marginBottom: '16px' }}>
-        <table>
-          <thead>
-            <tr>
-              <th>Indicador</th>
-              <th>Pessoa Física (PF)</th>
-              <th>Pessoa Jurídica (CNPJ)</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td>
-                <strong>Imposto / Tributo Principal</strong>
-              </td>
-              <td>IRPF: {formatarMoeda(simulacao.irpfPf)}</td>
-              <td>Simples: {formatarMoeda(simulacao.impostoSimples)}</td>
-            </tr>
-            <tr>
-              <td>
-                <strong>Previdência / ISS</strong>
-              </td>
-              <td>
-                INSS: {formatarMoeda(simulacao.inssPf)} + ISS:{' '}
-                {formatarMoeda(simulacao.issPf)}
-              </td>
-              <td>
-                Pró-labore: {formatarMoeda(simulacao.proLabore)} (INSS 11%:{' '}
-                {formatarMoeda(simulacao.inssProLabore)})
-              </td>
-            </tr>
-            <tr>
-              <td>
-                <strong>Total de Encargos/Tributos</strong>
-              </td>
-              <td>{formatarMoeda(simulacao.totalImpostosPf)}</td>
-              <td>{formatarMoeda(simulacao.totalImpostosPj)}</td>
-            </tr>
-            <tr>
-              <td>
-                <strong>Carga Tributária Efetiva</strong>
-              </td>
-              <td>{formatarPercentual(simulacao.cargaEfetivaPf)}</td>
-              <td>{formatarPercentual(simulacao.cargaEfetivaPj)}</td>
-            </tr>
-            <tr>
-              <td>
-                <strong>Resultado Líquido Estimado</strong>
-              </td>
-              <td>
-                <strong>{formatarMoeda(simulacao.liquidoPf)}</strong>
-              </td>
-              <td>
-                <strong>{formatarMoeda(simulacao.liquidoPj)}</strong>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+        <div className="summary-box">
+          <span className="summary-label">Imposto no CNPJ</span>
+          <span className="summary-value">
+            {formatarMoeda(resultado.impostoPj)}
+          </span>
+          <small style={{ color: 'var(--muted)' }}>
+            Sobra líquido: {formatarMoeda(resultado.liquidoPj)}
+          </small>
+        </div>
 
-      <div className="card">
-        <h3>Orientações para Fisioterapeutas (PF x CNPJ)</h3>
-        <p style={{ marginTop: 0 }}>
-          Em serviços de fisioterapia no Simples Nacional, o{' '}
-          <strong>Fator R</strong> compara a folha/pró-labore dos últimos 12
-          meses com a receita bruta do mesmo período. Quando atinge{' '}
-          <strong>28% ou mais</strong>, a atividade pode se enquadrar no{' '}
-          <strong>Anexo III</strong> (alíquotas iniciais menores), em vez do{' '}
-          <strong>Anexo V</strong>.
-        </p>
-        <p style={{ marginBottom: 0, color: 'var(--muted)' }}>
-          Simulação educacional e gerencial. Regras municipais de ISS, livro
-          caixa, deduções, lucros isentos e enquadramento oficial devem ser
-          validados com um contador.
-        </p>
+        <div className="summary-box">
+          <span className="summary-label">Diferença de Imposto (PF - CNPJ)</span>
+          <span className="summary-value">
+            {formatarMoeda(resultado.diferencaImposto)}
+          </span>
+          <small style={{ color: 'var(--muted)' }}>
+            {resultado.diferencaImposto > 0
+              ? 'CNPJ paga menos imposto no mês'
+              : resultado.diferencaImposto < 0
+                ? 'PF paga menos imposto no mês'
+                : 'Mesmo valor de imposto'}
+          </small>
+        </div>
       </div>
     </section>
   );
