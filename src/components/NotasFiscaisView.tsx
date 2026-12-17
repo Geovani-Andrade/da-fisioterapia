@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import {
   criarRascunhoNotaFiscal,
   listarNotasFiscais,
@@ -27,17 +27,248 @@ function formatarData(iso: string): string {
   return data.toLocaleDateString('pt-BR');
 }
 
+function escaparHtml(texto: string): string {
+  return texto
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+function abrirDocumentoPreviaNfse(nf: NotaFiscal): boolean {
+  const janela = window.open('', '_blank', 'width=840,height=920');
+  if (!janela) return false;
+
+  const numeroPrevia = nf.id ? nf.id.slice(0, 8).toUpperCase() : '00000001';
+  const dataEmissao = formatarData(nf.created_at);
+  const valorFormatado = formatarMoeda(nf.valor);
+  const nomeTomador = escaparHtml(nf.paciente_nome);
+  const docTomador = escaparHtml(nf.cpf_cnpj_tomador || 'Não informado');
+  const descricao = escaparHtml(nf.descricao_servico);
+
+  const html = `<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Prévia NFS-e #${numeroPrevia} - ${nomeTomador}</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #f1f5f9;
+      color: #0f172a;
+    }
+    .toolbar {
+      max-width: 780px;
+      margin: 0 auto 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .btn-print {
+      background: #0284c7;
+      color: #fff;
+      border: none;
+      padding: 10px 18px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-close {
+      background: #fff;
+      color: #334155;
+      border: 1px solid #cbd5e1;
+      padding: 10px 16px;
+      border-radius: 8px;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    .sheet {
+      max-width: 780px;
+      margin: 0 auto;
+      background: #fff;
+      border: 1px solid #94a3b8;
+      border-radius: 4px;
+      overflow: hidden;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+    }
+    .watermark {
+      background: #fef3c7;
+      color: #92400e;
+      text-align: center;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      padding: 8px 12px;
+      border-bottom: 1px solid #f59e0b;
+      text-transform: uppercase;
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: stretch;
+      border-bottom: 1px solid #94a3b8;
+    }
+    .header-left {
+      padding: 18px 20px;
+      flex: 1.618;
+      border-right: 1px solid #94a3b8;
+    }
+    .header-left h1 {
+      margin: 0 0 4px;
+      font-size: 18px;
+    }
+    .header-left p {
+      margin: 0;
+      font-size: 12px;
+      color: #475569;
+    }
+    .header-right {
+      padding: 14px 18px;
+      flex: 1;
+      text-align: right;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 4px;
+      font-size: 12px;
+    }
+    .header-right strong {
+      font-size: 15px;
+      color: #0f172a;
+    }
+    .section {
+      border-bottom: 1px solid #94a3b8;
+      padding: 14px 20px;
+    }
+    .section-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #475569;
+      margin: 0 0 10px;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1.618fr 1fr;
+      gap: 12px;
+      font-size: 13px;
+    }
+    .field-label {
+      display: block;
+      font-size: 11px;
+      color: #64748b;
+      margin-bottom: 2px;
+    }
+    .desc-box {
+      font-size: 13px;
+      line-height: 1.5;
+      min-height: 90px;
+      white-space: pre-wrap;
+    }
+    .total-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 16px 20px;
+      background: #f8fafc;
+      font-size: 15px;
+      font-weight: 700;
+    }
+    .footer {
+      padding: 12px 20px;
+      font-size: 11px;
+      color: #64748b;
+      text-align: center;
+      border-top: 1px solid #cbd5e1;
+    }
+    @media print {
+      body { background: #fff; padding: 0; }
+      .toolbar { display: none; }
+      .sheet { border: 1px solid #000; box-shadow: none; max-width: 100%; }
+    }
+    @media (max-width: 600px) {
+      body { padding: 12px; }
+      .header { flex-direction: column; }
+      .header-left { border-right: none; border-bottom: 1px solid #94a3b8; }
+      .header-right { text-align: left; }
+      .grid-2 { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <button type="button" class="btn-print" onclick="window.print()">Imprimir / Salvar PDF</button>
+    <button type="button" class="btn-close" onclick="window.close()">Fechar</button>
+  </div>
+
+  <main class="sheet">
+    <div class="watermark">Prévia de NFS-e • Documento sem valor fiscal</div>
+
+    <header class="header">
+      <div class="header-left">
+        <h1>DA Fisioterapia</h1>
+        <p>Prestador de Serviços de Fisioterapia</p>
+      </div>
+      <div class="header-right">
+        <span>Nº da Prévia</span>
+        <strong>#${numeroPrevia}</strong>
+        <span>Data: ${dataEmissao}</span>
+      </div>
+    </header>
+
+    <section class="section">
+      <h2 class="section-title">Tomador de Serviços</h2>
+      <div class="grid-2">
+        <div>
+          <span class="field-label">Nome / Razão Social</span>
+          <strong>${nomeTomador}</strong>
+        </div>
+        <div>
+          <span class="field-label">CPF / CNPJ</span>
+          <strong>${docTomador}</strong>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <h2 class="section-title">Discriminação dos Serviços</h2>
+      <div class="desc-box">${descricao}</div>
+    </section>
+
+    <div class="total-bar">
+      <span>VALOR TOTAL DO SERVIÇO</span>
+      <span>${valorFormatado}</span>
+    </div>
+
+    <footer class="footer">
+      Este documento é apenas uma visualização prévia gerada para conferência antes da emissão oficial da NFS-e.
+    </footer>
+  </main>
+</body>
+</html>`;
+
+  janela.document.open();
+  janela.document.write(html);
+  janela.document.close();
+  return true;
+}
+
 export function NotasFiscaisView() {
-  const previaRef = useRef<HTMLDivElement | null>(null);
   const [isMobile, setIsMobile] = useState<boolean>(() => verificarTelaMobile());
   const [pacientes, setPacientes] = useState<Paciente[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
-  const [rascunhoSelecionadoId, setRascunhoSelecionadoId] = useState<
-    string | null
-  >(null);
 
   const [pacienteNfId, setPacienteNfId] = useState('');
   const [cpfCnpjTomador, setCpfCnpjTomador] = useState('');
@@ -67,10 +298,6 @@ export function NotasFiscaisView() {
         const ativos = listaPacientes.filter((p) => p.ativo);
         setPacientes(ativos);
         setNotasGeradas(listaNotas);
-
-        if (listaNotas.length > 0) {
-          setRascunhoSelecionadoId(listaNotas[0].id);
-        }
 
         if (ativos.length > 0) {
           setPacienteNfId(ativos[0].id);
@@ -122,9 +349,11 @@ export function NotasFiscaisView() {
       });
 
       setNotasGeradas((atual) => [novaNota, ...atual]);
-      setRascunhoSelecionadoId(novaNota.id);
+      const abriu = abrirDocumentoPreviaNfse(novaNota);
       setAviso(
-        `Prévia gerada para ${novaNota.paciente_nome} (${formatarMoeda(novaNota.valor)}).`,
+        abriu
+          ? `Prévia gerada e aberta para ${novaNota.paciente_nome}.`
+          : `Prévia salva para ${novaNota.paciente_nome}. Toque em "Abrir" na lista abaixo.`,
       );
     } catch (err) {
       setErro(
@@ -138,25 +367,20 @@ export function NotasFiscaisView() {
   }
 
   function handleAbrirRascunho(nf: NotaFiscal) {
-    setRascunhoSelecionadoId(nf.id);
     setErro(null);
-    setAviso(`Visualizando prévia de ${nf.paciente_nome}.`);
-    requestAnimationFrame(() => {
-      previaRef.current?.scrollIntoView({
-        behavior: 'smooth',
-        block: 'nearest',
-      });
-    });
+    const abriu = abrirDocumentoPreviaNfse(nf);
+    if (!abriu) {
+      setErro(
+        'O navegador bloqueou a nova aba. Permita pop-ups para visualizar a prévia em PDF.',
+      );
+      return;
+    }
+    setAviso(`Documento de prévia aberto para ${nf.paciente_nome}.`);
   }
 
   const espacoAureoBase = Math.round(10 * PHI); // ~16px
   const espacoAureoMaior = Math.round(16 * PHI); // ~26px
   const larguraCentralAureaPct = `${(100 / PHI).toFixed(1)}%`; // ~61.8%
-
-  const rascunhoAtivo =
-    notasGeradas.find((nf) => nf.id === rascunhoSelecionadoId) ??
-    notasGeradas[0] ??
-    null;
 
   return (
     <section>
@@ -262,80 +486,6 @@ export function NotasFiscaisView() {
         )}
       </div>
 
-      {!carregando && rascunhoAtivo && (
-        <div
-          ref={previaRef}
-          className="card"
-          style={{
-            padding: `${espacoAureoBase}px`,
-            marginBottom: `${espacoAureoBase}px`,
-            scrollMarginTop: `${espacoAureoMaior}px`,
-          }}
-        >
-          <div style={{ textAlign: 'center', marginBottom: '12px' }}>
-            <h3 style={{ margin: '0 0 6px' }}>Prévia de NFS-e</h3>
-            <span className="badge badge-pago">
-              Prévia • Sem valor fiscal
-            </span>
-          </div>
-
-          <div
-            style={{
-              padding: `${espacoAureoBase}px`,
-              borderRadius: '12px',
-              backgroundColor: 'var(--bg, #f8fafc)',
-              border: '1px solid var(--border, #e2e8f0)',
-              display: 'grid',
-              gap: '8px',
-            }}
-          >
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                gap: '8px',
-                flexWrap: 'wrap',
-              }}
-            >
-              <span>
-                <strong>Tomador:</strong> {rascunhoAtivo.paciente_nome}
-              </span>
-              <span>
-                <strong>Data:</strong> {formatarData(rascunhoAtivo.created_at)}
-              </span>
-            </div>
-
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                gap: '8px',
-                flexWrap: 'wrap',
-              }}
-            >
-              <span>
-                <strong>CPF/CNPJ:</strong> {rascunhoAtivo.cpf_cnpj_tomador}
-              </span>
-              <span>
-                <strong>Valor:</strong> {formatarMoeda(rascunhoAtivo.valor)}
-              </span>
-            </div>
-
-            <div
-              style={{
-                paddingTop: '8px',
-                borderTop: '1px solid var(--border, #e2e8f0)',
-              }}
-            >
-              <strong>Discriminação do Serviço:</strong>
-              <p style={{ margin: '4px 0 0', fontSize: '0.92rem' }}>
-                {rascunhoAtivo.descricao_servico}
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
-
       {!carregando && notasGeradas.length > 0 && (
         <div
           className="card"
@@ -350,63 +500,56 @@ export function NotasFiscaisView() {
 
           {isMobile ? (
             <div style={{ display: 'grid', gap: `${espacoAureoBase}px` }}>
-              {notasGeradas.map((nf) => {
-                const aberta = rascunhoAtivo?.id === nf.id;
-                return (
-                  <article
-                    key={nf.id}
+              {notasGeradas.map((nf) => (
+                <article
+                  key={nf.id}
+                  style={{
+                    padding: `${espacoAureoBase}px`,
+                    borderRadius: '12px',
+                    border: '1px solid var(--border, #e2e8f0)',
+                    backgroundColor: 'var(--bg, #f8fafc)',
+                    textAlign: 'center',
+                  }}
+                >
+                  <strong style={{ display: 'block', fontSize: '1rem' }}>
+                    {nf.paciente_nome}
+                  </strong>
+                  <span
                     style={{
-                      padding: `${espacoAureoBase}px`,
-                      borderRadius: '12px',
-                      border: aberta
-                        ? '1px solid var(--primary, #16a34a)'
-                        : '1px solid var(--border, #e2e8f0)',
-                      backgroundColor: 'var(--bg, #f8fafc)',
-                      textAlign: 'center',
+                      display: 'block',
+                      fontSize: '0.84rem',
+                      color: 'var(--muted, #64748b)',
+                      marginTop: '2px',
                     }}
                   >
-                    <strong style={{ display: 'block', fontSize: '1rem' }}>
-                      {nf.paciente_nome}
-                    </strong>
-                    <span
-                      style={{
-                        display: 'block',
-                        fontSize: '0.84rem',
-                        color: 'var(--muted, #64748b)',
-                        marginTop: '2px',
-                      }}
-                    >
-                      {formatarData(nf.created_at)} • {nf.cpf_cnpj_tomador}
-                    </span>
-                    <p style={{ margin: '10px 0', fontSize: '0.88rem' }}>
-                      {nf.descricao_servico}
-                    </p>
-                    <div
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'center',
-                        alignItems: 'center',
-                        gap: '10px',
-                        marginBottom: '10px',
-                        flexWrap: 'wrap',
-                      }}
-                    >
-                      <strong>{formatarMoeda(nf.valor)}</strong>
-                      <span className="badge badge-pago">
-                        {aberta ? 'Aberta agora' : 'Prévia'}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      className="btn"
-                      style={{ width: larguraCentralAureaPct, margin: 0 }}
-                      onClick={() => handleAbrirRascunho(nf)}
-                    >
-                      Abrir
-                    </button>
-                  </article>
-                );
-              })}
+                    {formatarData(nf.created_at)} • {nf.cpf_cnpj_tomador}
+                  </span>
+                  <p style={{ margin: '10px 0', fontSize: '0.88rem' }}>
+                    {nf.descricao_servico}
+                  </p>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'center',
+                      alignItems: 'center',
+                      gap: '10px',
+                      marginBottom: '10px',
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <strong>{formatarMoeda(nf.valor)}</strong>
+                    <span className="badge badge-pago">Prévia</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ width: larguraCentralAureaPct, margin: 0 }}
+                    onClick={() => handleAbrirRascunho(nf)}
+                  >
+                    Abrir
+                  </button>
+                </article>
+              ))}
             </div>
           ) : (
             <div className="table-wrap">
