@@ -27,17 +27,6 @@ function formatarData(iso: string): string {
   return data.toLocaleDateString('pt-BR');
 }
 
-function montarTextoPrevia(nf: NotaFiscal): string {
-  return [
-    'PRÉVIA DE NFS-e (SEM VALOR FISCAL)',
-    `Tomador: ${nf.paciente_nome}`,
-    `CPF/CNPJ: ${nf.cpf_cnpj_tomador}`,
-    `Data: ${formatarData(nf.created_at)}`,
-    `Valor: ${formatarMoeda(nf.valor)}`,
-    `Serviço: ${nf.descricao_servico}`,
-  ].join('\n');
-}
-
 export function NotasFiscaisView() {
   const previaRef = useRef<HTMLDivElement | null>(null);
   const [isMobile, setIsMobile] = useState<boolean>(() => verificarTelaMobile());
@@ -151,21 +140,13 @@ export function NotasFiscaisView() {
   function handleAbrirRascunho(nf: NotaFiscal) {
     setRascunhoSelecionadoId(nf.id);
     setErro(null);
-    setAviso(null);
-    previaRef.current?.scrollIntoView({
-      behavior: 'smooth',
-      block: 'start',
+    setAviso(`Visualizando prévia de ${nf.paciente_nome}.`);
+    requestAnimationFrame(() => {
+      previaRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'nearest',
+      });
     });
-  }
-
-  async function handleCopiarPrevia(nf: NotaFiscal) {
-    try {
-      await navigator.clipboard.writeText(montarTextoPrevia(nf));
-      setErro(null);
-      setAviso(`Prévia de ${nf.paciente_nome} copiada.`);
-    } catch {
-      setAviso(`Prévia de ${nf.paciente_nome} aberta para visualização.`);
-    }
   }
 
   const espacoAureoBase = Math.round(10 * PHI); // ~16px
@@ -288,6 +269,7 @@ export function NotasFiscaisView() {
           style={{
             padding: `${espacoAureoBase}px`,
             marginBottom: `${espacoAureoBase}px`,
+            scrollMarginTop: `${espacoAureoMaior}px`,
           }}
         >
           <div style={{ textAlign: 'center', marginBottom: '12px' }}>
@@ -305,7 +287,6 @@ export function NotasFiscaisView() {
               border: '1px solid var(--border, #e2e8f0)',
               display: 'grid',
               gap: '8px',
-              marginBottom: `${espacoAureoBase}px`,
             }}
           >
             <div
@@ -351,17 +332,6 @@ export function NotasFiscaisView() {
                 {rascunhoAtivo.descricao_servico}
               </p>
             </div>
-          </div>
-
-          <div style={{ display: 'flex', justifyContent: 'center' }}>
-            <button
-              type="button"
-              className="btn"
-              style={{ minWidth: isMobile ? larguraCentralAureaPct : '220px' }}
-              onClick={() => void handleCopiarPrevia(rascunhoAtivo)}
-            >
-              Copiar Prévia
-            </button>
           </div>
         </div>
       )}
@@ -422,7 +392,9 @@ export function NotasFiscaisView() {
                       }}
                     >
                       <strong>{formatarMoeda(nf.valor)}</strong>
-                      <span className="badge badge-pago">Prévia</span>
+                      <span className="badge badge-pago">
+                        {aberta ? 'Aberta agora' : 'Prévia'}
+                      </span>
                     </div>
                     <button
                       type="button"
