@@ -6,7 +6,8 @@ const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SUPABASE_SERVICE_ROLE_KEY =
   Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 
-const CHATS_AUTORIZADOS = new Set<number>([342900160]);
+// IDs autorizados: Geovani e Debora
+const CHATS_AUTORIZADOS = new Set<number>([342900160, 6729181598]);
 const TZ = "America/Sao_Paulo";
 const OFFSET = "-03:00";
 
