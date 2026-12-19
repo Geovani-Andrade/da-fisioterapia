@@ -13,6 +13,11 @@ const OFFSET = "-03:00";
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 
+interface InlineButton {
+  text: string;
+  callback_data: string;
+}
+
 interface PayloadPendente {
   acao: "cadastrar" | "agendar" | "cadastrar_e_agendar";
   paciente_id: string | null;
@@ -29,17 +34,46 @@ interface PayloadPendente {
   observacoes: string | null;
 }
 
-async function enviarTelegram(chatId: number, text: string) {
+async function enviarTelegram(
+  chatId: number,
+  text: string,
+  replyMarkup?: { inline_keyboard: InlineButton[][] }
+) {
   if (!TELEGRAM_BOT_TOKEN) return;
   try {
     await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chat_id: chatId, text }),
+      body: JSON.stringify({
+        chat_id: chatId,
+        text,
+        ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+      }),
       signal: AbortSignal.timeout(4000),
     });
   } catch (err) {
     console.error("Erro ao enviar para o Telegram:", err);
+  }
+}
+
+async function responderCallback(callbackQueryId: string, text?: string) {
+  if (!TELEGRAM_BOT_TOKEN) return;
+  try {
+    await fetch(
+      `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/answerCallbackQuery`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          callback_query_id: callbackQueryId,
+          text: text ?? "OK",
+          show_alert: false,
+        }),
+        signal: AbortSignal.timeout(4000),
+      }
+    );
+  } catch (err) {
+    console.error("Erro ao responder callback:", err);
   }
 }
 
@@ -109,7 +143,9 @@ function formatarNomeProprio(nome: string): string {
 
 function extrairValorIsolado(texto: string): number | null {
   const limpo = texto.trim();
-  const apenasNumero = limpo.match(/^(?:r\$)?\s*(\d+(?:[.,]\d{1,2})?)\s*(?:reais|r\$)?$/i);
+  const apenasNumero = limpo.match(
+    /^(?:r\$)?\s*(\d+(?:[.,]\d{1,2})?)\s*(?:reais|r\$)?$/i
+  );
   if (apenasNumero) {
     const val = parseFloat(apenasNumero[1].replace(",", "."));
     return Number.isFinite(val) && val > 0 ? val : null;
@@ -129,7 +165,9 @@ function extrairDiasSemana(texto: string): number[] | null {
   const t = normalizarTexto(texto);
   const dias = new Set<number>();
 
-  if (/(segunda\s*(a|ate)\s*sexta|seg\s*(a|ate)\s*sex|todos os dias uteis)/.test(t)) {
+  if (
+    /(segunda\s*(a|ate)\s*sexta|seg\s*(a|ate)\s*sex|todos os dias uteis)/.test(t)
+  ) {
     [1, 2, 3, 4, 5].forEach((d) => dias.add(d));
   }
   if (/(segunda\s*(a|ate)\s*quinta|seg\s*(a|ate)\s*qui)/.test(t)) {
@@ -155,7 +193,9 @@ function extrairHora(texto: string): string | null {
   if (m1) return `${m1[1].padStart(2, "0")}:${m1[2]}`;
 
   const t = normalizarTexto(texto);
-  const m2 = t.match(/\b(?:as|a|hora|horas|h)\s*(\d{1,2})\b|\b(\d{1,2})\s*(?:horas|hora|h)\b/);
+  const m2 = t.match(
+    /\b(?:as|a|hora|horas|h)\s*(\d{1,2})\b|\b(\d{1,2})\s*(?:horas|hora|h)\b/
+  );
   const h = m2?.[1] ?? m2?.[2];
   if (h) return `${h.padStart(2, "0")}:00`;
   return null;
@@ -172,12 +212,23 @@ function resolverReferenciaData(expr: string): string | null {
   return null;
 }
 
-function pareceRecorrenciaExplicita(texto: string, temDataPontual: boolean): boolean {
+function pareceRecorrenciaExplicita(
+  texto: string,
+  temDataPontual: boolean
+): boolean {
   const t = normalizarTexto(texto);
-  if (/\b(todo|toda|todos|todas|semanal|recorrente|por\s+\d+\s+semanas?|todo\s+dia|todos\s+os\s+dias)\b/.test(t)) {
+  if (
+    /\b(todo|toda|todos|todas|semanal|recorrente|por\s+\d+\s+semanas?|todo\s+dia|todos\s+os\s+dias)\b/.test(
+      t
+    )
+  ) {
     return true;
   }
-  if (/\b(segunda\s*(a|ate)\s*sexta|seg\s*(a|ate)\s*sex|todos os dias uteis)\b/.test(t)) {
+  if (
+    /\b(segunda\s*(a|ate)\s*sexta|seg\s*(a|ate)\s*sex|todos os dias uteis)\b/.test(
+      t
+    )
+  ) {
     return true;
   }
   if (!temDataPontual && extrairDiasSemana(texto) !== null) {
@@ -195,7 +246,9 @@ function parserLocalSemIA(texto: string) {
 
   const valor_sessao = extrairValorIsolado(texto);
 
-  const telMatch = texto.match(/(?:telefone|fone|tel|zap|whats)\s*:?\s*([\d\s()-]{8,})/i);
+  const telMatch = texto.match(
+    /(?:telefone|fone|tel|zap|whats)\s*:?\s*([\d\s()-]{8,})/i
+  );
   const telefone = telMatch ? telMatch[1].replace(/\D/g, "") : null;
 
   const obsMatch = texto.match(
@@ -226,7 +279,12 @@ function parserLocalSemIA(texto: string) {
   }
 
   return {
-    acao: temCadastrar && temAgendar ? "cadastrar_e_agendar" : temCadastrar ? "cadastrar" : "agendar",
+    acao:
+      temCadastrar && temAgendar
+        ? "cadastrar_e_agendar"
+        : temCadastrar
+        ? "cadastrar"
+        : "agendar",
     nome_paciente,
     telefone,
     valor_sessao,
@@ -247,10 +305,75 @@ async function buscarPacientesPorNome(nome: string) {
   const termo = nome.trim();
   const { data } = await supabase
     .from("pacientes")
-    .select("id, nome_completo, telefone, valor_sessao, tipo_atendimento, observacoes")
+    .select(
+      "id, nome_completo, telefone, valor_sessao, tipo_atendimento, observacoes"
+    )
     .ilike("nome_completo", `%${termo}%`)
     .limit(5);
   return data ?? [];
+}
+
+async function registrarHistorico(
+  chatId: number,
+  acao: string,
+  snapshot: Record<string, unknown>
+) {
+  await supabase.from("telegram_historico").upsert({
+    chat_id: chatId,
+    acao,
+    snapshot,
+    criado_em: new Date().toISOString(),
+  });
+}
+
+async function desfazerUltimaAcao(chatId: number): Promise<string> {
+  const { data: hist } = await supabase
+    .from("telegram_historico")
+    .select("acao, snapshot")
+    .eq("chat_id", chatId)
+    .maybeSingle();
+
+  if (!hist) return "⚠️ Não há ação recente para desfazer.";
+
+  const snap = hist.snapshot as Record<string, any>;
+
+  if (hist.acao === "agendamento_pontual" && snap.atendimento_id) {
+    await supabase.from("atendimentos").delete().eq("id", snap.atendimento_id);
+  } else if (hist.acao === "reagendamento" && snap.atendimento_id && snap.data_hora_anterior) {
+    await supabase
+      .from("atendimentos")
+      .update({
+        data_hora: snap.data_hora_anterior,
+        status: snap.status_anterior ?? "agendado",
+      })
+      .eq("id", snap.atendimento_id);
+  } else if (hist.acao === "cancelamento" && Array.isArray(snap.atendimentos)) {
+    for (const a of snap.atendimentos) {
+      await supabase.from("atendimentos").insert({
+        id: a.id,
+        paciente_id: a.paciente_id,
+        data_hora: a.data_hora,
+        duracao_minutos: a.duracao_minutos ?? 50,
+        tipo_atendimento: a.tipo_atendimento ?? "clinica",
+        observacoes: a.observacoes ?? null,
+        status: a.status ?? "agendado",
+      });
+    }
+  } else if (hist.acao === "recorrencia" && snap.recorrencia_id) {
+    if (Array.isArray(snap.atendimento_ids) && snap.atendimento_ids.length > 0) {
+      await supabase
+        .from("atendimentos")
+        .delete()
+        .in("id", snap.atendimento_ids);
+    }
+    await supabase
+      .from("recorrencias")
+      .delete()
+      .eq("id", snap.recorrencia_id);
+  }
+
+  await supabase.from("telegram_historico").delete().eq("chat_id", chatId);
+  return "↩️ Última ação desfeita com sucesso.";
 }
 
 async function verificarConflito(
@@ -287,7 +410,9 @@ async function verificarConflito(
     const aIni = new Date(a.data_hora).getTime();
     const aFim = aIni + (a.duracao_minutos ?? 50) * 60_000;
     if (inicioMs < aFim && fimMs > aIni) {
-      return `conflito com ${(a as any).pacientes?.nome_completo ?? "outro paciente"} às ${formatHoraBR(a.data_hora)}`;
+      return `conflito com ${
+        (a as any).pacientes?.nome_completo ?? "outro paciente"
+      } às ${formatHoraBR(a.data_hora)}`;
     }
   }
   return null;
@@ -309,6 +434,7 @@ async function gerarSessoesRecorrencia(
   const limite = dataFim && dataFim < teto ? dataFim : teto;
 
   let inseridos = 0;
+  const inseridosIds: string[] = [];
   const conflitos: string[] = [];
   let cursor = dataInicio;
 
@@ -319,15 +445,22 @@ async function gerarSessoesRecorrencia(
       if (conflito) {
         conflitos.push(`${formatDateBR(cursor)} ${horaLocal} (${conflito})`);
       } else {
-        const { error } = await supabase.from("atendimentos").insert({
-          paciente_id: pacienteId,
-          data_hora: iso,
-          duracao_minutos: duracaoMin,
-          tipo_atendimento: tipoAtendimento,
-          observacoes,
-          status: "agendado",
-        });
-        if (!error) inseridos++;
+        const { data: criado, error } = await supabase
+          .from("atendimentos")
+          .insert({
+            paciente_id: pacienteId,
+            data_hora: iso,
+            duracao_minutos: duracaoMin,
+            tipo_atendimento: tipoAtendimento,
+            observacoes,
+            status: "agendado",
+          })
+          .select("id")
+          .single();
+        if (!error && criado) {
+          inseridos++;
+          inseridosIds.push(criado.id);
+        }
       }
     }
     cursor = addDays(cursor, 1);
@@ -338,14 +471,68 @@ async function gerarSessoesRecorrencia(
     .update({ ultima_geracao_ate: limite })
     .eq("id", recorrenciaId);
 
-  return { inseridos, conflitos, ate: limite };
+  return { inseridos, inseridosIds, conflitos, ate: limite };
+}
+
+async function transcreverAudioGemini(fileId: string): Promise<string | null> {
+  if (!TELEGRAM_BOT_TOKEN || !GEMINI_API_KEY) return null;
+  try {
+    const infoRes = await fetch(
+      `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getFile?file_id=${encodeURIComponent(
+        fileId
+      )}`,
+      { signal: AbortSignal.timeout(4000) }
+    );
+    const infoJson = await infoRes.json();
+    const filePath = infoJson?.result?.file_path;
+    if (!filePath) return null;
+
+    const audioRes = await fetch(
+      `https://api.telegram.org/file/bot${TELEGRAM_BOT_TOKEN}/${filePath}`,
+      { signal: AbortSignal.timeout(6000) }
+    );
+    const buf = await audioRes.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 8192) {
+      bin += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    }
+    const base64 = btoa(bin);
+
+    const gemRes = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${GEMINI_API_KEY}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                {
+                  text: "Transcreva este áudio em português do Brasil exatamente como foi dito, sem comentários extras.",
+                },
+                { inline_data: { mime_type: "audio/ogg", data: base64 } },
+              ],
+            },
+          ],
+          generationConfig: { temperature: 0.1 },
+        }),
+        signal: AbortSignal.timeout(6000),
+      }
+    );
+    if (!gemRes.ok) return null;
+    const gemJson = await gemRes.json();
+    const transcricao =
+      gemJson?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+    return transcricao || null;
+  } catch (err) {
+    console.error("Erro ao transcrever áudio:", err);
+    return null;
+  }
 }
 
 async function interpretarComGemini(texto: string) {
-  if (!GEMINI_API_KEY) {
-    console.log("GEMINI_API_KEY vazia, usando parser local.");
-    return null;
-  }
+  if (!GEMINI_API_KEY) return null;
   const prompt = `Extraia JSON puro da mensagem de clínica de fisioterapia (sem markdown):
 {"acao":"cadastrar|agendar|cadastrar_e_agendar|desconhecido","nome_paciente":string|null,"telefone":string|null,"valor_sessao":number|null,"tipo_atendimento":"clinica|domiciliar|null","dias_semana":number[]|null,"hora":string|null,"duracao_minutos":number|null,"data_inicio":string|null,"semanas":number|null,"infinito":boolean,"recorrente":boolean,"observacoes":string|null,"pergunta_faltante":string|null}
 Dias: 0=Dom..6=Sab. Hoje: ${hojeBR().isoDate}. Regras: se o usuário disser hoje/amanhã/data específica sem pedir recorrência/semanas, recorrente=false. Nunca invente valor_sessao. Texto: """${texto}"""`;
@@ -358,22 +545,93 @@ Dias: 0=Dom..6=Sab. Hoje: ${hojeBR().isoDate}. Regras: se o usuário disser hoje
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { responseMimeType: "application/json", temperature: 0.1 },
+          generationConfig: {
+            responseMimeType: "application/json",
+            temperature: 0.1,
+          },
         }),
         signal: AbortSignal.timeout(4000),
       }
     );
-    if (!res.ok) {
-      const errBody = await res.text();
-      console.error("Erro Gemini:", res.status, errBody);
-      return null;
-    }
+    if (!res.ok) return null;
     const raw = (await res.json()).candidates?.[0]?.content?.parts?.[0]?.text;
     return raw ? JSON.parse(raw) : null;
   } catch (err) {
     console.error("Timeout/erro no Gemini:", err);
     return null;
   }
+}
+
+async function enviarAgendaDia(
+  chatId: number,
+  isoDate: string,
+  tituloPrefixo = "📅 Agenda"
+) {
+  const { data } = await supabase
+    .from("atendimentos")
+    .select(
+      "id, data_hora, tipo_atendimento, status, pacientes(nome_completo)"
+    )
+    .neq("status", "cancelado")
+    .gte("data_hora", `${isoDate}T00:00:00${OFFSET}`)
+    .lte("data_hora", `${isoDate}T23:59:59${OFFSET}`)
+    .order("data_hora", { ascending: true });
+
+  if (!data || data.length === 0) {
+    await enviarTelegram(
+      chatId,
+      `${tituloPrefixo} ${formatDateBR(isoDate)}: sem atendimentos.`
+    );
+    return;
+  }
+
+  const linhas = data.map(
+    (a: any) =>
+      `• ${formatHoraBR(a.data_hora)} — ${
+        a.pacientes?.nome_completo
+          ? formatarNomeProprio(a.pacientes.nome_completo)
+          : "Paciente"
+      } (${a.tipo_atendimento})`
+  );
+
+  const teclado: InlineButton[][] = data.slice(0, 6).map((a: any) => [
+    {
+      text: `❌ Cancelar ${formatHoraBR(a.data_hora)}`,
+      callback_data: `canc:${a.id}`,
+    },
+    {
+      text: `🔄 +1d ${formatHoraBR(a.data_hora)}`,
+      callback_data: `reag1d:${a.id}`,
+    },
+  ]);
+
+  await enviarTelegram(
+    chatId,
+    `${tituloPrefixo} ${formatDateBR(isoDate)}:\n${linhas.join("\n")}`,
+    { inline_keyboard: teclado }
+  );
+}
+
+async function enviarResumoMes(chatId: number, ref: string) {
+  const [mm, aa] = ref.split("/");
+  const { data } = await supabase
+    .from("atendimentos")
+    .select("status, pacientes(valor_sessao)")
+    .gte("data_hora", `${aa}-${mm}-01T00:00:00${OFFSET}`)
+    .lte("data_hora", `${aa}-${mm}-31T23:59:59${OFFSET}`);
+
+  let total = 0;
+  let qtd = 0;
+  for (const item of data ?? []) {
+    if (item.status !== "cancelado") {
+      qtd++;
+      total += Number((item as any).pacientes?.valor_sessao ?? 0);
+    }
+  }
+  await enviarTelegram(
+    chatId,
+    `💰 Resumo ${ref}\nSessões ativas: ${qtd}\nPrevisto: R$ ${total.toFixed(2)}`
+  );
 }
 
 async function concluirCadastroEAgendamento(
@@ -417,7 +675,9 @@ async function concluirCadastroEAgendamento(
   if (payload.acao === "cadastrar") {
     await enviarTelegram(
       chatId,
-      `✅ Paciente cadastrado: ${nomeOficial} (Valor: R$ ${valorSessao.toFixed(2)}).`
+      `✅ Paciente cadastrado: ${nomeOficial} (Valor: R$ ${valorSessao.toFixed(
+        2
+      )}).`
     );
     return;
   }
@@ -425,7 +685,9 @@ async function concluirCadastroEAgendamento(
   if (!payload.hora) {
     await enviarTelegram(
       chatId,
-      `✅ ${nomeOficial} salvo com valor R$ ${valorSessao.toFixed(2)}. Informe um horário (ex.: 14:00) para agendar.`
+      `✅ ${nomeOficial} salvo com valor R$ ${valorSessao.toFixed(
+        2
+      )}. Informe um horário (ex.: 14:00) para agendar.`
     );
     return;
   }
@@ -439,31 +701,43 @@ async function concluirCadastroEAgendamento(
     if (conflito) {
       await enviarTelegram(
         chatId,
-        `⚠️ Conflito ao agendar ${nomeOficial} em ${formatDateBR(dataInicio)} às ${horaLocal}: ${conflito}.`
+        `⚠️ Conflito ao agendar ${nomeOficial} em ${formatDateBR(
+          dataInicio
+        )} às ${horaLocal}: ${conflito}.`
       );
       return;
     }
 
-    const { error: insErr } = await supabase.from("atendimentos").insert({
-      paciente_id: pacienteId,
-      data_hora: iso,
-      duracao_minutos: payload.duracao_minutos,
-      tipo_atendimento: payload.tipo_atendimento,
-      observacoes: payload.observacoes,
-      status: "agendado",
-    });
+    const { data: criado, error: insErr } = await supabase
+      .from("atendimentos")
+      .insert({
+        paciente_id: pacienteId,
+        data_hora: iso,
+        duracao_minutos: payload.duracao_minutos,
+        tipo_atendimento: payload.tipo_atendimento,
+        observacoes: payload.observacoes,
+        status: "agendado",
+      })
+      .select("id")
+      .single();
 
-    if (insErr) {
-      await enviarTelegram(chatId, `❌ Erro ao agendar: ${insErr.message}`);
+    if (insErr || !criado) {
+      await enviarTelegram(chatId, `❌ Erro ao agendar: ${insErr?.message}`);
       return;
     }
+
+    await registrarHistorico(chatId, "agendamento_pontual", {
+      atendimento_id: criado.id,
+    });
 
     let resp =
       `✅ Agendado (pontual): ${nomeOficial}\n` +
       `Data: ${formatDateBR(dataInicio)} às ${horaLocal}\n` +
       `Valor: R$ ${valorSessao.toFixed(2)}`;
     if (payload.observacoes) resp += `\nObs: ${payload.observacoes}`;
-    await enviarTelegram(chatId, resp);
+    await enviarTelegram(chatId, resp, {
+      inline_keyboard: [[{ text: "↩️ Desfazer", callback_data: "undo" }]],
+    });
     return;
   }
 
@@ -505,19 +779,564 @@ async function concluirCadastroEAgendamento(
         dataFim,
         12
       )
-    : { inseridos: 0, conflitos: [], ate: dataInicio };
+    : { inseridos: 0, inseridosIds: [], conflitos: [], ate: dataInicio };
+
+  if (rec) {
+    await registrarHistorico(chatId, "recorrencia", {
+      recorrencia_id: rec.id,
+      atendimento_ids: resumoRec.inseridosIds,
+    });
+  }
 
   let resp =
     `✅ Agendado (recorrência): ${nomeOficial} (${horaLocal})\n` +
     `Valor: R$ ${valorSessao.toFixed(2)}\n` +
-    `Sessões criadas: ${resumoRec.inseridos} (até ${formatDateBR(resumoRec.ate)})\n` +
-    `Recorrência: ${dataFim ? `até ${formatDateBR(dataFim)}` : "infinita (renovação semanal)"}`;
+    `Sessões criadas: ${resumoRec.inseridos} (até ${formatDateBR(
+      resumoRec.ate
+    )})\n` +
+    `Recorrência: ${
+      dataFim ? `até ${formatDateBR(dataFim)}` : "infinita (renovação semanal)"
+    }`;
   if (payload.observacoes) resp += `\nObs: ${payload.observacoes}`;
   if (resumoRec.conflitos.length > 0) {
     resp += `\n⚠️ Conflitos: ${resumoRec.conflitos.slice(0, 5).join("; ")}`;
   }
 
-  await enviarTelegram(chatId, resp);
+  await enviarTelegram(chatId, resp, {
+    inline_keyboard: [[{ text: "↩️ Desfazer", callback_data: "undo" }]],
+  });
+}
+
+async function processarTexto(chatId: number, text: string) {
+  // Verifica pendência de valor
+  const { data: pendencia } = await supabase
+    .from("telegram_pendencias")
+    .select("chat_id, tipo, payload")
+    .eq("chat_id", chatId)
+    .maybeSingle();
+
+  if (pendencia && pendencia.tipo === "valor_sessao") {
+    if (/^(cancelar|descartar)$/i.test(text)) {
+      await supabase.from("telegram_pendencias").delete().eq("chat_id", chatId);
+      await enviarTelegram(chatId, "🗑️ Pendência cancelada.");
+      return;
+    }
+
+    const valorInformado = extrairValorIsolado(text);
+    if (valorInformado === null) {
+      const nomePend = formatarNomeProprio(
+        (pendencia.payload as PayloadPendente)?.nome_paciente ?? "paciente"
+      );
+      await enviarTelegram(
+        chatId,
+        `💵 Qual o valor da sessão para ${nomePend}?`,
+        {
+          inline_keyboard: [
+            [
+              { text: "R$ 60", callback_data: "val:60" },
+              { text: "R$ 80", callback_data: "val:80" },
+              { text: "R$ 100", callback_data: "val:100" },
+            ],
+            [{ text: "❌ Cancelar", callback_data: "val:cancel" }],
+          ],
+        }
+      );
+      return;
+    }
+
+    await supabase.from("telegram_pendencias").delete().eq("chat_id", chatId);
+    await concluirCadastroEAgendamento(
+      chatId,
+      pendencia.payload as PayloadPendente,
+      valorInformado
+    );
+    return;
+  }
+
+  if (/^(\/start|ajuda|help)$/i.test(text)) {
+    await enviarTelegram(
+      chatId,
+      "🩺 DA Fisioterapia — Bot ativo\n\n" +
+        "• listar [DD/MM] | agenda amanha | agenda semana\n" +
+        "• info <nome> (dados e próximos horários)\n" +
+        "• mudar valor <nome> para <valor>\n" +
+        "• reagende <nome> de <hoje|amanha|DD/MM> [HH:MM] para <hoje|amanha|DD/MM> [HH:MM]\n" +
+        "• cancelar <nome> <DD/MM> [HH:MM]\n" +
+        "• desfazer (reverte última ação)\n" +
+        "• alta <nome>\n" +
+        "• bloquear <DD/MM> <HH:MM> ate <HH:MM> [motivo]\n" +
+        "• feriado <DD/MM> [motivo]\n" +
+        "• resumo [MM/AAAA]\n" +
+        "• Áudio ou texto livre para cadastrar/agendar"
+    );
+    return;
+  }
+
+  if (/^desfazer$/i.test(text)) {
+    const msgUndo = await desfazerUltimaAcao(chatId);
+    await enviarTelegram(chatId, msgUndo);
+    return;
+  }
+
+  // Info / buscar paciente
+  const mInfo = text.match(/^(?:info|buscar|paciente)\s+(.+)$/i);
+  if (mInfo) {
+    const matches = await buscarPacientesPorNome(mInfo[1]);
+    if (matches.length === 0) {
+      await enviarTelegram(chatId, `⚠️ Nenhum paciente encontrado para "${mInfo[1]}".`);
+      return;
+    }
+    if (matches.length > 1) {
+      await enviarTelegram(
+        chatId,
+        "Selecione o paciente:",
+        {
+          inline_keyboard: matches.map((p) => [
+            {
+              text: formatarNomeProprio(p.nome_completo),
+              callback_data: `info:${p.id}`,
+            },
+          ]),
+        }
+      );
+      return;
+    }
+    const p = matches[0];
+    const { data: prox } = await supabase
+      .from("atendimentos")
+      .select("data_hora")
+      .eq("paciente_id", p.id)
+      .neq("status", "cancelado")
+      .gte("data_hora", new Date().toISOString())
+      .order("data_hora", { ascending: true })
+      .limit(5);
+    const datas = (prox ?? [])
+      .map((a: any) => `${formatDateBR(a.data_hora.slice(0, 10))} ${formatHoraBR(a.data_hora)}`)
+      .join(", ");
+    await enviarTelegram(
+      chatId,
+      `👤 ${formatarNomeProprio(p.nome_completo)}\n` +
+        `💵 Valor: R$ ${Number(p.valor_sessao ?? 0).toFixed(2)}\n` +
+        `📞 Tel: ${p.telefone || "não informado"}\n` +
+        `📝 Obs: ${p.observacoes || "—"}\n` +
+        `📅 Próximos: ${datas || "nenhum"}`
+    );
+    return;
+  }
+
+  // Mudar valor
+  const mMudarValor = text.match(
+    /^mudar\s+valor\s+(?:d[oa]\s+)?(.+?)\s+(?:para|pro|pra)\s+r?\$?\s*(\d+(?:[.,]\d{1,2})?)$/i
+  );
+  if (mMudarValor) {
+    const matches = await buscarPacientesPorNome(mMudarValor[1]);
+    if (matches.length !== 1) {
+      await enviarTelegram(
+        chatId,
+        `⚠️ Encontrei ${matches.length} paciente(s) para "${mMudarValor[1]}".`
+      );
+      return;
+    }
+    const novoValor = parseFloat(mMudarValor[2].replace(",", "."));
+    const p = matches[0];
+    await supabase
+      .from("pacientes")
+      .update({ valor_sessao: novoValor })
+      .eq("id", p.id);
+    await enviarTelegram(
+      chatId,
+      `💵 Valor atualizado: ${formatarNomeProprio(
+        p.nome_completo
+      )} → R$ ${novoValor.toFixed(2)}`
+    );
+    return;
+  }
+
+  // Agenda semana
+  if (/^(?:listar|agenda)\s+semana$/i.test(text)) {
+    const hoje = hojeBR().isoDate;
+    const fim = addDays(hoje, 6);
+    const { data } = await supabase
+      .from("atendimentos")
+      .select("data_hora, tipo_atendimento, pacientes(nome_completo)")
+      .neq("status", "cancelado")
+      .gte("data_hora", `${hoje}T00:00:00${OFFSET}`)
+      .lte("data_hora", `${fim}T23:59:59${OFFSET}`)
+      .order("data_hora", { ascending: true });
+    if (!data || data.length === 0) {
+      await enviarTelegram(chatId, "📅 Sem atendimentos nos próximos 7 dias.");
+      return;
+    }
+    const linhas = data.map(
+      (a: any) =>
+        `• ${formatDateBR(a.data_hora.slice(0, 10))} ${formatHoraBR(
+          a.data_hora
+        )} — ${
+          a.pacientes?.nome_completo
+            ? formatarNomeProprio(a.pacientes.nome_completo)
+            : "Paciente"
+        }`
+    );
+    await enviarTelegram(chatId, `📅 Próximos 7 dias:\n${linhas.join("\n")}`);
+    return;
+  }
+
+  // Agenda amanhã / listar [DD/MM]
+  const mListar = text.match(
+    /^(?:listar|agenda)(?:\s+(amanh[aã]|hoje|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?))?$/i
+  );
+  if (mListar) {
+    const ref = mListar[1];
+    const isoDate = ref
+      ? resolverReferenciaData(ref) ?? parseDataBR(ref)
+      : hojeBR().isoDate;
+    await enviarAgendaDia(chatId, isoDate);
+    return;
+  }
+
+  // Reagendamento pontual
+  const mReag = text.match(
+    /^(?:reagend\w*|remarc\w*)\s+(?:dona\s+|seu\s+)?(.+?)\s+(?:de|do|da)\s+(hoje|amanh[aã]|depois de amanh[aã]|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)(?:\s+(?:as|às|a)?\s*(\d{1,2}(?::\d{2})?))?\s+(?:para|pro|pra)\s+(hoje|amanh[aã]|depois de amanh[aã]|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)(?:\s+(?:as|às|a)?\s*(\d{1,2}(?::\d{2})?))?$/i
+  );
+  if (mReag) {
+    const nomeBusca = mReag[1].replace(/^(?:a|o)\s+/i, "").trim();
+    const matches = await buscarPacientesPorNome(nomeBusca);
+    if (matches.length === 0) {
+      await enviarTelegram(chatId, `⚠️ Não encontrei paciente com "${nomeBusca}".`);
+      return;
+    }
+    if (matches.length > 1) {
+      await enviarTelegram(
+        chatId,
+        `⚠️ Vários pacientes: ${matches
+          .map((p) => formatarNomeProprio(p.nome_completo))
+          .join(", ")}.`
+      );
+      return;
+    }
+
+    const paciente = matches[0];
+    const nomeOficial = formatarNomeProprio(paciente.nome_completo);
+    const dataOrigem = resolverReferenciaData(mReag[2]) ?? hojeBR().isoDate;
+    const dataDestino = resolverReferenciaData(mReag[4]) ?? dataOrigem;
+
+    const { data: atendimentosDia } = await supabase
+      .from("atendimentos")
+      .select("id, data_hora, duracao_minutos, status")
+      .eq("paciente_id", paciente.id)
+      .neq("status", "cancelado")
+      .gte("data_hora", `${dataOrigem}T00:00:00${OFFSET}`)
+      .lte("data_hora", `${dataOrigem}T23:59:59${OFFSET}`)
+      .order("data_hora", { ascending: true });
+
+    let alvo = (atendimentosDia ?? [])[0];
+    if (mReag[3]) {
+      const horaOrigem = extrairHora(mReag[3]);
+      if (horaOrigem) {
+        alvo = (atendimentosDia ?? []).find(
+          (a) => formatHoraBR(a.data_hora) === horaOrigem
+        );
+      }
+    }
+
+    if (!alvo) {
+      await enviarTelegram(
+        chatId,
+        `⚠️ Sem atendimento ativo para ${nomeOficial} em ${formatDateBR(
+          dataOrigem
+        )}.`
+      );
+      return;
+    }
+
+    const horaDestino =
+      extrairHora(mReag[5] ?? "") ?? formatHoraBR(alvo.data_hora);
+    const duracao = alvo.duracao_minutos ?? 50;
+    const novoIso = `${dataDestino}T${horaDestino}:00${OFFSET}`;
+
+    const conflito = await verificarConflito(novoIso, duracao, alvo.id);
+    if (conflito) {
+      await enviarTelegram(
+        chatId,
+        `⚠️ Conflito: ${conflito}.`
+      );
+      return;
+    }
+
+    await registrarHistorico(chatId, "reagendamento", {
+      atendimento_id: alvo.id,
+      data_hora_anterior: alvo.data_hora,
+      status_anterior: alvo.status,
+    });
+
+    await supabase
+      .from("atendimentos")
+      .update({ data_hora: novoIso, status: "reagendado" })
+      .eq("id", alvo.id);
+
+    await enviarTelegram(
+      chatId,
+      `🔄 Reagendado (pontual): ${nomeOficial}\n` +
+        `De: ${formatDateBR(dataOrigem)} às ${formatHoraBR(alvo.data_hora)}\n` +
+        `Para: ${formatDateBR(dataDestino)} às ${horaDestino}`,
+      { inline_keyboard: [[{ text: "↩️ Desfazer", callback_data: "undo" }]] }
+    );
+    return;
+  }
+
+  // Alta
+  const mAlta = text.match(/^(?:alta|encerrar)\s+(.+)$/i);
+  if (mAlta) {
+    const matches = await buscarPacientesPorNome(mAlta[1]);
+    if (matches.length !== 1) {
+      await enviarTelegram(
+        chatId,
+        `⚠️ Encontrei ${matches.length} paciente(s) para "${mAlta[1]}".`
+      );
+      return;
+    }
+    const p = matches[0];
+    const nomeFmt = formatarNomeProprio(p.nome_completo);
+    await supabase
+      .from("recorrencias")
+      .update({ ativa: false })
+      .eq("paciente_id", p.id);
+    const { data: apagados } = await supabase
+      .from("atendimentos")
+      .delete()
+      .eq("paciente_id", p.id)
+      .gte("data_hora", new Date().toISOString())
+      .select("id");
+    await enviarTelegram(
+      chatId,
+      `🏁 Alta registrada para ${nomeFmt}. ${
+        apagados?.length ?? 0
+      } sessão(ões) futura(s) removida(s).`
+    );
+    return;
+  }
+
+  // Feriado
+  const mFeriado = text.match(
+    /^feriado\s+(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)(?:\s+(.+))?$/i
+  );
+  if (mFeriado) {
+    const isoDate = parseDataBR(mFeriado[1]);
+    await supabase.from("horarios_bloqueados").insert({
+      data_inicio: `${isoDate}T00:00:00${OFFSET}`,
+      data_fim: `${isoDate}T23:59:59${OFFSET}`,
+      motivo: mFeriado[2]?.trim() ?? "Feriado",
+      dia_inteiro: true,
+    });
+    await enviarTelegram(chatId, `🚫 Feriado salvo em ${formatDateBR(isoDate)}.`);
+    return;
+  }
+
+  // Bloquear
+  const mBloq = text.match(
+    /^bloquear\s+(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)\s+(\d{1,2}:\d{2})\s+(?:ate|até|a)\s+(\d{1,2}:\d{2})(?:\s+(.+))?$/i
+  );
+  if (mBloq) {
+    const isoDate = parseDataBR(mBloq[1]);
+    const h1 = mBloq[2].padStart(5, "0");
+    const h2 = mBloq[3].padStart(5, "0");
+    await supabase.from("horarios_bloqueados").insert({
+      data_inicio: `${isoDate}T${h1}:00${OFFSET}`,
+      data_fim: `${isoDate}T${h2}:00${OFFSET}`,
+      motivo: mBloq[4]?.trim() ?? "Bloqueio",
+      dia_inteiro: false,
+    });
+    await enviarTelegram(
+      chatId,
+      `🔒 Bloqueado ${formatDateBR(isoDate)} das ${h1} às ${h2}.`
+    );
+    return;
+  }
+
+  // Cancelar
+  const mCanc = text.match(
+    /^cancelar\s+(.+?)\s+(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)(?:\s+(\d{1,2}:\d{2}))?$/i
+  );
+  if (mCanc) {
+    const matches = await buscarPacientesPorNome(mCanc[1]);
+    if (matches.length !== 1) {
+      await enviarTelegram(
+        chatId,
+        `⚠️ Encontrei ${matches.length} paciente(s) para "${mCanc[1]}".`
+      );
+      return;
+    }
+    const p = matches[0];
+    const nomeFmt = formatarNomeProprio(p.nome_completo);
+    const isoDate = parseDataBR(mCanc[2]);
+    let q = supabase.from("atendimentos").select("*");
+    q = q.eq("paciente_id", p.id);
+    if (mCanc[3]) {
+      q = q.eq(
+        "data_hora",
+        `${isoDate}T${mCanc[3].padStart(5, "0")}:00${OFFSET}`
+      );
+    } else {
+      q = q
+        .gte("data_hora", `${isoDate}T00:00:00${OFFSET}`)
+        .lte("data_hora", `${isoDate}T23:59:59${OFFSET}`);
+    }
+    const { data: alvos } = await q;
+    if (alvos && alvos.length > 0) {
+      await registrarHistorico(chatId, "cancelamento", { atendimentos: alvos });
+      await supabase
+        .from("atendimentos")
+        .delete()
+        .in(
+          "id",
+          alvos.map((a: any) => a.id)
+        );
+    }
+    await enviarTelegram(
+      chatId,
+      `🗑️ ${alvos?.length ?? 0} atendimento(s) cancelado(s) para ${nomeFmt}.`,
+      { inline_keyboard: [[{ text: "↩️ Desfazer", callback_data: "undo" }]] }
+    );
+    return;
+  }
+
+  // Resumo
+  const mResumo = text.match(/^resumo(?:\s+(\d{2}\/\d{4}))?$/i);
+  if (mResumo) {
+    const ref = mResumo[1] ?? `${hojeBR().mes}/${hojeBR().ano}`;
+    await enviarResumoMes(chatId, ref);
+    return;
+  }
+
+  // Texto livre (cadastro / agendamento)
+  const parsed = (await interpretarComGemini(text)) ?? parserLocalSemIA(text);
+  const nomeLimpo = parsed?.nome_paciente
+    ? formatarNomeProprio(String(parsed.nome_paciente))
+    : null;
+  if (!parsed || !nomeLimpo) {
+    await enviarTelegram(
+      chatId,
+      "🤔 Não entendi o nome/comando. Envie /start para exemplos."
+    );
+    return;
+  }
+
+  const tipo: "clinica" | "domiciliar" =
+    parsed.tipo_atendimento === "domiciliar" ? "domiciliar" : "clinica";
+  const duracao = parsed.duracao_minutos ?? 50;
+  const obs = parsed.observacoes ?? null;
+  const existentes = await buscarPacientesPorNome(nomeLimpo);
+
+  const dataInicio = parsed.data_inicio ?? hojeBR().isoDate;
+  const temDataPontual =
+    parsed.data_inicio != null ||
+    /\b(hoje|amanha)\b/.test(normalizarTexto(text));
+  const recorrente =
+    typeof parsed.recorrente === "boolean"
+      ? parsed.recorrente
+      : pareceRecorrenciaExplicita(text, temDataPontual);
+
+  if (existentes.length > 1) {
+    const pendenteSelecao: PayloadPendente = {
+      acao:
+        parsed.acao === "cadastrar" || parsed.acao === "cadastrar_e_agendar"
+          ? parsed.acao
+          : "agendar",
+      paciente_id: null,
+      nome_paciente: nomeLimpo,
+      telefone: parsed.telefone ?? null,
+      tipo_atendimento: tipo,
+      dias_semana: Array.isArray(parsed.dias_semana)
+        ? parsed.dias_semana
+        : null,
+      hora: parsed.hora ? String(parsed.hora) : null,
+      duracao_minutos: duracao,
+      data_inicio: dataInicio,
+      semanas: parsed.semanas ?? null,
+      infinito: Boolean(parsed.infinito),
+      recorrente,
+      observacoes: obs,
+    };
+    await supabase.from("telegram_pendencias").upsert({
+      chat_id: chatId,
+      tipo: "selecionar_paciente",
+      payload: pendenteSelecao,
+      criado_em: new Date().toISOString(),
+    });
+    await enviarTelegram(chatId, "Qual paciente você quis dizer?", {
+      inline_keyboard: existentes.map((p) => [
+        {
+          text: formatarNomeProprio(p.nome_completo),
+          callback_data: `pac:${p.id}`,
+        },
+      ]),
+    });
+    return;
+  }
+
+  const pacienteExistente =
+    existentes.length === 1 && parsed.acao !== "cadastrar"
+      ? existentes[0]
+      : null;
+  const valorInformado =
+    typeof parsed.valor_sessao === "number" && parsed.valor_sessao > 0
+      ? parsed.valor_sessao
+      : null;
+  const valorSalvo =
+    pacienteExistente &&
+    typeof pacienteExistente.valor_sessao === "number" &&
+    pacienteExistente.valor_sessao > 0
+      ? Number(pacienteExistente.valor_sessao)
+      : null;
+
+  const valorFinal = valorInformado ?? valorSalvo;
+
+  const payload: PayloadPendente = {
+    acao:
+      parsed.acao === "cadastrar" || parsed.acao === "cadastrar_e_agendar"
+        ? parsed.acao
+        : "agendar",
+    paciente_id: pacienteExistente ? pacienteExistente.id : null,
+    nome_paciente: pacienteExistente
+      ? formatarNomeProprio(pacienteExistente.nome_completo)
+      : nomeLimpo,
+    telefone: parsed.telefone ?? null,
+    tipo_atendimento: tipo,
+    dias_semana: Array.isArray(parsed.dias_semana) ? parsed.dias_semana : null,
+    hora: parsed.hora ? String(parsed.hora) : null,
+    duracao_minutos: duracao,
+    data_inicio: dataInicio,
+    semanas: parsed.semanas ?? null,
+    infinito: Boolean(parsed.infinito),
+    recorrente,
+    observacoes: obs,
+  };
+
+  if (valorFinal === null) {
+    await supabase.from("telegram_pendencias").upsert({
+      chat_id: chatId,
+      tipo: "valor_sessao",
+      payload,
+      criado_em: new Date().toISOString(),
+    });
+    await enviarTelegram(
+      chatId,
+      `💵 Qual o valor da sessão para ${payload.nome_paciente}?`,
+      {
+        inline_keyboard: [
+          [
+            { text: "R$ 60", callback_data: "val:60" },
+            { text: "R$ 80", callback_data: "val:80" },
+            { text: "R$ 100", callback_data: "val:100" },
+          ],
+          [{ text: "❌ Cancelar", callback_data: "val:cancel" }],
+        ],
+      }
+    );
+    return;
+  }
+
+  await concluirCadastroEAgendamento(chatId, payload, valorFinal);
 }
 
 Deno.serve(async (req: Request) => {
@@ -526,6 +1345,7 @@ Deno.serve(async (req: Request) => {
   try {
     const update = await req.json();
 
+    // CRONs internos
     if (update?.cron === "renovar_recorrencias") {
       const { data: recs } = await supabase
         .from("recorrencias")
@@ -555,12 +1375,183 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+    if (update?.cron === "resumo_manha") {
+      const hoje = hojeBR().isoDate;
+      for (const chatId of CHATS_AUTORIZADOS) {
+        await enviarAgendaDia(chatId, hoje, "☀️ Bom dia! Agenda");
+      }
+      return new Response(JSON.stringify({ ok: true }), {
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
+    if (update?.cron === "fechamento_mes") {
+      const ref = `${hojeBR().mes}/${hojeBR().ano}`;
+      for (const chatId of CHATS_AUTORIZADOS) {
+        await enviarResumoMes(chatId, ref);
+      }
+      return new Response(JSON.stringify({ ok: true }), {
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
+    // Callback de botões Inline Keyboard
+    if (update.callback_query) {
+      const cq = update.callback_query;
+      const chatId: number = cq.message?.chat?.id;
+      const dataStr: string = cq.data ?? "";
+
+      if (!CHATS_AUTORIZADOS.has(chatId)) {
+        await responderCallback(cq.id, "Não autorizado");
+        return new Response("OK", { status: 200 });
+      }
+
+      if (dataStr === "undo") {
+        const msgUndo = await desfazerUltimaAcao(chatId);
+        await responderCallback(cq.id, "Desfeito");
+        await enviarTelegram(chatId, msgUndo);
+        return new Response("OK", { status: 200 });
+      }
+
+      if (dataStr.startsWith("val:")) {
+        const v = dataStr.slice(4);
+        const { data: pend } = await supabase
+          .from("telegram_pendencias")
+          .select("payload")
+          .eq("chat_id", chatId)
+          .maybeSingle();
+        await supabase.from("telegram_pendencias").delete().eq("chat_id", chatId);
+
+        if (v === "cancel" || !pend) {
+          await responderCallback(cq.id, "Cancelado");
+          await enviarTelegram(chatId, "🗑️ Pendência cancelada.");
+          return new Response("OK", { status: 200 });
+        }
+        await responderCallback(cq.id, `R$ ${v}`);
+        await concluirCadastroEAgendamento(
+          chatId,
+          pend.payload as PayloadPendente,
+          Number(v)
+        );
+        return new Response("OK", { status: 200 });
+      }
+
+      if (dataStr.startsWith("pac:")) {
+        const pacId = dataStr.slice(4);
+        const { data: pend } = await supabase
+          .from("telegram_pendencias")
+          .select("payload")
+          .eq("chat_id", chatId)
+          .maybeSingle();
+        const { data: pac } = await supabase
+          .from("pacientes")
+          .select("id, nome_completo, valor_sessao")
+          .eq("id", pacId)
+          .maybeSingle();
+        await supabase.from("telegram_pendencias").delete().eq("chat_id", chatId);
+
+        if (pend && pac) {
+          const pld = pend.payload as PayloadPendente;
+          pld.paciente_id = pac.id;
+          pld.nome_paciente = formatarNomeProprio(pac.nome_completo);
+          const valor = Number(pac.valor_sessao ?? 0);
+          await responderCallback(cq.id, pld.nome_paciente);
+          if (valor > 0) {
+            await concluirCadastroEAgendamento(chatId, pld, valor);
+          } else {
+            await supabase.from("telegram_pendencias").upsert({
+              chat_id: chatId,
+              tipo: "valor_sessao",
+              payload: pld,
+              criado_em: new Date().toISOString(),
+            });
+            await enviarTelegram(
+              chatId,
+              `💵 Qual o valor da sessão para ${pld.nome_paciente}?`
+            );
+          }
+        }
+        return new Response("OK", { status: 200 });
+      }
+
+      if (dataStr.startsWith("info:")) {
+        const pacId = dataStr.slice(5);
+        await responderCallback(cq.id);
+        await processarTexto(chatId, `info ${pacId}`);
+        return new Response("OK", { status: 200 });
+      }
+
+      if (dataStr.startsWith("canc:")) {
+        const id = dataStr.slice(5);
+        const { data: alvo } = await supabase
+          .from("atendimentos")
+          .select("*")
+          .eq("id", id)
+          .maybeSingle();
+        if (alvo) {
+          await registrarHistorico(chatId, "cancelamento", {
+            atendimentos: [alvo],
+          });
+          await supabase.from("atendimentos").delete().eq("id", id);
+        }
+        await responderCallback(cq.id, "Cancelado");
+        await enviarTelegram(
+          chatId,
+          `🗑️ Atendimento de ${formatHoraBR(alvo?.data_hora ?? new Date().toISOString())} cancelado.`,
+          { inline_keyboard: [[{ text: "↩️ Desfazer", callback_data: "undo" }]] }
+        );
+        return new Response("OK", { status: 200 });
+      }
+
+      if (dataStr.startsWith("reag1d:")) {
+        const id = dataStr.slice(7);
+        const { data: alvo } = await supabase
+          .from("atendimentos")
+          .select("*")
+          .eq("id", id)
+          .maybeSingle();
+        if (!alvo) {
+          await responderCallback(cq.id, "Não encontrado");
+          return new Response("OK", { status: 200 });
+        }
+        const novaData = addDays(alvo.data_hora.slice(0, 10), 1);
+        const hora = formatHoraBR(alvo.data_hora);
+        const novoIso = `${novaData}T${hora}:00${OFFSET}`;
+        const conflito = await verificarConflito(
+          novoIso,
+          alvo.duracao_minutos ?? 50,
+          alvo.id
+        );
+        if (conflito) {
+          await responderCallback(cq.id, "Conflito");
+          await enviarTelegram(chatId, `⚠️ Conflito ao mover para +1d: ${conflito}`);
+          return new Response("OK", { status: 200 });
+        }
+        await registrarHistorico(chatId, "reagendamento", {
+          atendimento_id: alvo.id,
+          data_hora_anterior: alvo.data_hora,
+          status_anterior: alvo.status,
+        });
+        await supabase
+          .from("atendimentos")
+          .update({ data_hora: novoIso, status: "reagendado" })
+          .eq("id", id);
+        await responderCallback(cq.id, "Movido +1 dia");
+        await enviarTelegram(
+          chatId,
+          `🔄 Movido para ${formatDateBR(novaData)} às ${hora}.`,
+          { inline_keyboard: [[{ text: "↩️ Desfazer", callback_data: "undo" }]] }
+        );
+        return new Response("OK", { status: 200 });
+      }
+
+      return new Response("OK", { status: 200 });
+    }
+
     const msg = update.message;
-    if (!msg?.text) return new Response("OK", { status: 200 });
+    if (!msg) return new Response("OK", { status: 200 });
 
     const chatId: number = msg.chat.id;
-    const text: string = msg.text.trim();
-
     if (!CHATS_AUTORIZADOS.has(chatId)) {
       await enviarTelegram(chatId, `⛔ Não autorizado. Seu ID: ${chatId}`);
       return new Response("OK", { status: 200 });
@@ -573,343 +1564,22 @@ Deno.serve(async (req: Request) => {
       if (dupErr) return new Response("OK", { status: 200 });
     }
 
-    // Verifica se há pendência aguardando valor da sessão
-    const { data: pendencia } = await supabase
-      .from("telegram_pendencias")
-      .select("chat_id, tipo, payload")
-      .eq("chat_id", chatId)
-      .maybeSingle();
-
-    if (pendencia && pendencia.tipo === "valor_sessao") {
-      if (/^(cancelar|descartar)$/i.test(text)) {
-        await supabase.from("telegram_pendencias").delete().eq("chat_id", chatId);
-        await enviarTelegram(chatId, "🗑️ Pendência cancelada.");
-        return new Response("OK", { status: 200 });
-      }
-
-      const valorInformado = extrairValorIsolado(text);
-      if (valorInformado === null) {
-        const nomePend = formatarNomeProprio(
-          (pendencia.payload as PayloadPendente)?.nome_paciente ?? "paciente"
-        );
+    let text = msg.text?.trim() ?? "";
+    if (!text && msg.voice?.file_id) {
+      const transcricao = await transcreverAudioGemini(msg.voice.file_id);
+      if (!transcricao) {
         await enviarTelegram(
           chatId,
-          `💵 Ainda preciso do valor da sessão para ${nomePend} (ex.: 60 ou 85,50). Ou envie "cancelar" para descartar.`
+          "⚠️ Não consegui transcrever o áudio. Tente novamente ou envie por texto."
         );
         return new Response("OK", { status: 200 });
       }
-
-      await supabase.from("telegram_pendencias").delete().eq("chat_id", chatId);
-      await concluirCadastroEAgendamento(
-        chatId,
-        pendencia.payload as PayloadPendente,
-        valorInformado
-      );
-      return new Response("OK", { status: 200 });
+      await enviarTelegram(chatId, `🎙️ Entendi: "${transcricao}"`);
+      text = transcricao;
     }
 
-    if (/^(\/start|ajuda|help)$/i.test(text)) {
-      await enviarTelegram(
-        chatId,
-        "🩺 DA Fisioterapia — Bot ativo\n\n" +
-          "• listar [DD/MM]\n" +
-          "• cancelar <nome> <DD/MM> [HH:MM]\n" +
-          "• alta <nome>\n" +
-          "• bloquear <DD/MM> <HH:MM> ate <HH:MM> [motivo]\n" +
-          "• feriado <DD/MM> [motivo]\n" +
-          "• resumo [MM/AAAA]\n" +
-          "• reagende <nome> de <hoje|amanha|DD/MM> [HH:MM] para <hoje|amanha|DD/MM> [HH:MM]\n" +
-          "• agende <nome> para hoje as 16 (pontual)\n" +
-          "• cadasta ana maria braga e agenda-la para todas as quintas as 14 valor 60 obs fratura de femur"
-      );
-      return new Response("OK", { status: 200 });
-    }
-
-    // Reagendamento pontual
-    const mReag = text.match(
-      /^(?:reagend\w*|remarc\w*)\s+(?:dona\s+|seu\s+)?(.+?)\s+(?:de|do|da)\s+(hoje|amanh[aã]|depois de amanh[aã]|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)(?:\s+(?:as|às|a)?\s*(\d{1,2}(?::\d{2})?))?\s+(?:para|pro|pra)\s+(hoje|amanh[aã]|depois de amanh[aã]|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)(?:\s+(?:as|às|a)?\s*(\d{1,2}(?::\d{2})?))?$/i
-    );
-    if (mReag) {
-      const nomeBusca = mReag[1].replace(/^(?:a|o)\s+/i, "").trim();
-      const matches = await buscarPacientesPorNome(nomeBusca);
-      if (matches.length === 0) {
-        await enviarTelegram(chatId, `⚠️ Não encontrei paciente com "${nomeBusca}".`);
-        return new Response("OK", { status: 200 });
-      }
-      if (matches.length > 1) {
-        await enviarTelegram(
-          chatId,
-          `⚠️ Encontrei mais de um paciente: ${matches.map((p) => formatarNomeProprio(p.nome_completo)).join(", ")}. Informe o nome completo.`
-        );
-        return new Response("OK", { status: 200 });
-      }
-
-      const paciente = matches[0];
-      const nomeOficial = formatarNomeProprio(paciente.nome_completo);
-      const dataOrigem = resolverReferenciaData(mReag[2]) ?? hojeBR().isoDate;
-      const dataDestino = resolverReferenciaData(mReag[4]) ?? dataOrigem;
-
-      const { data: atendimentosDia } = await supabase
-        .from("atendimentos")
-        .select("id, data_hora, duracao_minutos, tipo_atendimento, observacoes, status")
-        .eq("paciente_id", paciente.id)
-        .neq("status", "cancelado")
-        .gte("data_hora", `${dataOrigem}T00:00:00${OFFSET}`)
-        .lte("data_hora", `${dataOrigem}T23:59:59${OFFSET}`)
-        .order("data_hora", { ascending: true });
-
-      let alvo = (atendimentosDia ?? [])[0];
-      if (mReag[3]) {
-        const horaOrigem = extrairHora(mReag[3]);
-        if (horaOrigem) {
-          alvo = (atendimentosDia ?? []).find(
-            (a) => formatHoraBR(a.data_hora) === horaOrigem
-          );
-        }
-      }
-
-      if (!alvo) {
-        await enviarTelegram(
-          chatId,
-          `⚠️ Não encontrei atendimento ativo para ${nomeOficial} em ${formatDateBR(dataOrigem)}${mReag[3] ? ` às ${mReag[3]}` : ""}.`
-        );
-        return new Response("OK", { status: 200 });
-      }
-
-      const horaDestino =
-        extrairHora(mReag[5] ?? "") ?? formatHoraBR(alvo.data_hora);
-      const duracao = alvo.duracao_minutos ?? 50;
-      const novoIso = `${dataDestino}T${horaDestino}:00${OFFSET}`;
-
-      const conflito = await verificarConflito(novoIso, duracao, alvo.id);
-      if (conflito) {
-        await enviarTelegram(
-          chatId,
-          `⚠️ Não foi possível reagendar ${nomeOficial} para ${formatDateBR(dataDestino)} às ${horaDestino}: ${conflito}.`
-        );
-        return new Response("OK", { status: 200 });
-      }
-
-      const { error: updErr } = await supabase
-        .from("atendimentos")
-        .update({ data_hora: novoIso, status: "reagendado" })
-        .eq("id", alvo.id);
-
-      if (updErr) {
-        await enviarTelegram(chatId, `❌ Erro ao reagendar: ${updErr.message}`);
-        return new Response("OK", { status: 200 });
-      }
-
-      await enviarTelegram(
-        chatId,
-        `🔄 Reagendado (pontual): ${nomeOficial}\n` +
-          `De: ${formatDateBR(dataOrigem)} às ${formatHoraBR(alvo.data_hora)}\n` +
-          `Para: ${formatDateBR(dataDestino)} às ${horaDestino}`
-      );
-      return new Response("OK", { status: 200 });
-    }
-
-    const mListar = text.match(/^(?:listar|agenda)(?:\s+(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?))?$/i);
-    if (mListar) {
-      const isoDate = parseDataBR(mListar[1]);
-      const { data } = await supabase
-        .from("atendimentos")
-        .select("data_hora, tipo_atendimento, status, pacientes(nome_completo)")
-        .neq("status", "cancelado")
-        .gte("data_hora", `${isoDate}T00:00:00${OFFSET}`)
-        .lte("data_hora", `${isoDate}T23:59:59${OFFSET}`)
-        .order("data_hora", { ascending: true });
-
-      if (!data || data.length === 0) {
-        await enviarTelegram(chatId, `📅 Sem atendimentos em ${formatDateBR(isoDate)}.`);
-        return new Response("OK", { status: 200 });
-      }
-      const linhas = data.map(
-        (a: any) =>
-          `• ${formatHoraBR(a.data_hora)} — ${
-            a.pacientes?.nome_completo ? formatarNomeProprio(a.pacientes.nome_completo) : "Paciente"
-          } (${a.tipo_atendimento})`
-      );
-      await enviarTelegram(chatId, `📅 Agenda ${formatDateBR(isoDate)}:\n${linhas.join("\n")}`);
-      return new Response("OK", { status: 200 });
-    }
-
-    const mAlta = text.match(/^(?:alta|encerrar)\s+(.+)$/i);
-    if (mAlta) {
-      const matches = await buscarPacientesPorNome(mAlta[1]);
-      if (matches.length !== 1) {
-        await enviarTelegram(chatId, `⚠️ Encontrei ${matches.length} paciente(s) para "${mAlta[1]}".`);
-        return new Response("OK", { status: 200 });
-      }
-      const p = matches[0];
-      const nomeFmt = formatarNomeProprio(p.nome_completo);
-      await supabase.from("recorrencias").update({ ativa: false }).eq("paciente_id", p.id);
-      const { data: apagados } = await supabase
-        .from("atendimentos")
-        .delete()
-        .eq("paciente_id", p.id)
-        .gte("data_hora", new Date().toISOString())
-        .select("id");
-      await enviarTelegram(
-        chatId,
-        `🏁 Alta registrada para ${nomeFmt}. Recorrência pausada e ${apagados?.length ?? 0} sessão(ões) futura(s) removida(s).`
-      );
-      return new Response("OK", { status: 200 });
-    }
-
-    const mFeriado = text.match(/^feriado\s+(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)(?:\s+(.+))?$/i);
-    if (mFeriado) {
-      const isoDate = parseDataBR(mFeriado[1]);
-      await supabase.from("horarios_bloqueados").insert({
-        data_inicio: `${isoDate}T00:00:00${OFFSET}`,
-        data_fim: `${isoDate}T23:59:59${OFFSET}`,
-        motivo: mFeriado[2]?.trim() ?? "Feriado",
-        dia_inteiro: true,
-      });
-      await enviarTelegram(chatId, `🚫 Feriado salvo em ${formatDateBR(isoDate)}.`);
-      return new Response("OK", { status: 200 });
-    }
-
-    const mBloq = text.match(/^bloquear\s+(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)\s+(\d{1,2}:\d{2})\s+(?:ate|até|a)\s+(\d{1,2}:\d{2})(?:\s+(.+))?$/i);
-    if (mBloq) {
-      const isoDate = parseDataBR(mBloq[1]);
-      const h1 = mBloq[2].padStart(5, "0");
-      const h2 = mBloq[3].padStart(5, "0");
-      await supabase.from("horarios_bloqueados").insert({
-        data_inicio: `${isoDate}T${h1}:00${OFFSET}`,
-        data_fim: `${isoDate}T${h2}:00${OFFSET}`,
-        motivo: mBloq[4]?.trim() ?? "Bloqueio",
-        dia_inteiro: false,
-      });
-      await enviarTelegram(chatId, `🔒 Bloqueado ${formatDateBR(isoDate)} das ${h1} às ${h2}.`);
-      return new Response("OK", { status: 200 });
-    }
-
-    const mCanc = text.match(/^cancelar\s+(.+?)\s+(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)(?:\s+(\d{1,2}:\d{2}))?$/i);
-    if (mCanc) {
-      const matches = await buscarPacientesPorNome(mCanc[1]);
-      if (matches.length !== 1) {
-        await enviarTelegram(chatId, `⚠️ Encontrei ${matches.length} paciente(s) para "${mCanc[1]}".`);
-        return new Response("OK", { status: 200 });
-      }
-      const p = matches[0];
-      const nomeFmt = formatarNomeProprio(p.nome_completo);
-      const isoDate = parseDataBR(mCanc[2]);
-      let q = supabase.from("atendimentos").delete().eq("paciente_id", p.id);
-      if (mCanc[3]) {
-        q = q.eq("data_hora", `${isoDate}T${mCanc[3].padStart(5, "0")}:00${OFFSET}`);
-      } else {
-        q = q.gte("data_hora", `${isoDate}T00:00:00${OFFSET}`).lte("data_hora", `${isoDate}T23:59:59${OFFSET}`);
-      }
-      const { data: rem } = await q.select("id");
-      await enviarTelegram(chatId, `🗑️ ${rem?.length ?? 0} atendimento(s) cancelado(s) para ${nomeFmt}.`);
-      return new Response("OK", { status: 200 });
-    }
-
-    const mResumo = text.match(/^resumo(?:\s+(\d{2}\/\d{4}))?$/i);
-    if (mResumo) {
-      const ref = mResumo[1] ?? `${hojeBR().mes}/${hojeBR().ano}`;
-      const [mm, aa] = ref.split("/");
-      const { data } = await supabase
-        .from("atendimentos")
-        .select("status, pacientes(valor_sessao)")
-        .gte("data_hora", `${aa}-${mm}-01T00:00:00${OFFSET}`)
-        .lte("data_hora", `${aa}-${mm}-31T23:59:59${OFFSET}`);
-
-      let total = 0;
-      let qtd = 0;
-      for (const item of data ?? []) {
-        if (item.status !== "cancelado") {
-          qtd++;
-          total += Number((item as any).pacientes?.valor_sessao ?? 0);
-        }
-      }
-      await enviarTelegram(chatId, `💰 Resumo ${ref}\nSessões ativas: ${qtd}\nPrevisto: R$ ${total.toFixed(2)}`);
-      return new Response("OK", { status: 200 });
-    }
-
-    const parsed = (await interpretarComGemini(text)) ?? parserLocalSemIA(text);
-    const nomeLimpo = parsed?.nome_paciente
-      ? formatarNomeProprio(String(parsed.nome_paciente))
-      : null;
-    if (!parsed || !nomeLimpo) {
-      await enviarTelegram(chatId, "🤔 Não entendi o nome/comando. Envie /start para exemplos.");
-      return new Response("OK", { status: 200 });
-    }
-
-    const tipo: "clinica" | "domiciliar" =
-      parsed.tipo_atendimento === "domiciliar" ? "domiciliar" : "clinica";
-    const duracao = parsed.duracao_minutos ?? 50;
-    const obs = parsed.observacoes ?? null;
-    const existentes = await buscarPacientesPorNome(nomeLimpo);
-
-    if (existentes.length > 1) {
-      await enviarTelegram(
-        chatId,
-        `⚠️ Encontrei mais de um paciente com "${nomeLimpo}": ${existentes.map((p) => formatarNomeProprio(p.nome_completo)).join(", ")}. Informe o nome completo.`
-      );
-      return new Response("OK", { status: 200 });
-    }
-
-    const pacienteExistente =
-      existentes.length === 1 && parsed.acao !== "cadastrar" ? existentes[0] : null;
-    const valorInformado =
-      typeof parsed.valor_sessao === "number" && parsed.valor_sessao > 0
-        ? parsed.valor_sessao
-        : null;
-    const valorSalvo =
-      pacienteExistente &&
-      typeof pacienteExistente.valor_sessao === "number" &&
-      pacienteExistente.valor_sessao > 0
-        ? Number(pacienteExistente.valor_sessao)
-        : null;
-
-    const valorFinal = valorInformado ?? valorSalvo;
-
-    const dataInicio = parsed.data_inicio ?? hojeBR().isoDate;
-    const temDataPontual =
-      parsed.data_inicio != null || /\b(hoje|amanha)\b/.test(normalizarTexto(text));
-    const recorrente =
-      typeof parsed.recorrente === "boolean"
-        ? parsed.recorrente
-        : pareceRecorrenciaExplicita(text, temDataPontual);
-
-    const payload: PayloadPendente = {
-      acao:
-        parsed.acao === "cadastrar" || parsed.acao === "cadastrar_e_agendar"
-          ? parsed.acao
-          : "agendar",
-      paciente_id: pacienteExistente ? pacienteExistente.id : null,
-      nome_paciente: pacienteExistente
-        ? formatarNomeProprio(pacienteExistente.nome_completo)
-        : nomeLimpo,
-      telefone: parsed.telefone ?? null,
-      tipo_atendimento: tipo,
-      dias_semana: Array.isArray(parsed.dias_semana) ? parsed.dias_semana : null,
-      hora: parsed.hora ? String(parsed.hora) : null,
-      duracao_minutos: duracao,
-      data_inicio: dataInicio,
-      semanas: parsed.semanas ?? null,
-      infinito: Boolean(parsed.infinito),
-      recorrente,
-      observacoes: obs,
-    };
-
-    if (valorFinal === null) {
-      await supabase.from("telegram_pendencias").upsert({
-        chat_id: chatId,
-        tipo: "valor_sessao",
-        payload,
-        criado_em: new Date().toISOString(),
-      });
-      await enviarTelegram(
-        chatId,
-        `💵 Qual o valor da sessão para ${payload.nome_paciente}? (Envie só o valor, ex.: 60)`
-      );
-      return new Response("OK", { status: 200 });
-    }
-
-    await concluirCadastroEAgendamento(chatId, payload, valorFinal);
+    if (!text) return new Response("OK", { status: 200 });
+    await processarTexto(chatId, text);
     return new Response("OK", { status: 200 });
   } catch (err) {
     console.error("Erro no webhook:", err);
