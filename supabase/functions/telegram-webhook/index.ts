@@ -127,6 +127,21 @@ function normalizarTexto(s: string): string {
     .toLowerCase();
 }
 
+function limparTranscricaoVoz(texto: string): string {
+  return texto
+    .replace(/\b(é+|ãh+|hum+|tipo assim|né)\b/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .replace(/^["'“”]+|["'“”]+$/g, "")
+    .trim();
+}
+
+function acaoVozEhSensivel(texto: string): boolean {
+  const t = normalizarTexto(texto);
+  return /\b(alta|encerrar|cancelar|feriado|bloquear|mudar valor|todo|toda|todos|todas|semanal|recorrente|por\s+\d+\s+semanas?)\b/.test(
+    t
+  );
+}
+
 function formatarNomeProprio(nome: string): string {
   const minusculas = new Set(["da", "de", "do", "dos", "das", "e"]);
   return nome
@@ -339,7 +354,11 @@ async function desfazerUltimaAcao(chatId: number): Promise<string> {
 
   if (hist.acao === "agendamento_pontual" && snap.atendimento_id) {
     await supabase.from("atendimentos").delete().eq("id", snap.atendimento_id);
-  } else if (hist.acao === "reagendamento" && snap.atendimento_id && snap.data_hora_anterior) {
+  } else if (
+    hist.acao === "reagendamento" &&
+    snap.atendimento_id &&
+    snap.data_hora_anterior
+  ) {
     await supabase
       .from("atendimentos")
       .update({
@@ -509,7 +528,11 @@ async function transcreverAudioGemini(fileId: string): Promise<string | null> {
             {
               parts: [
                 {
-                  text: "Transcreva este áudio em português do Brasil exatamente como foi dito, sem comentários extras.",
+                  text:
+                    "Transcreva este áudio de uma clínica de fisioterapia (DA Fisioterapia) em português do Brasil. " +
+                    "Preserve nomes próprios, datas (ex.: DD/MM, hoje, amanhã), horários (ex.: 14:00) e valores em reais. " +
+                    "Remova hesitações como 'hum', 'é', 'tipo assim' e não invente palavras. " +
+                    "Responda apenas com o texto limpo da transcrição.",
                 },
                 { inline_data: { mime_type: "audio/ogg", data: base64 } },
               ],
@@ -524,7 +547,7 @@ async function transcreverAudioGemini(fileId: string): Promise<string | null> {
     const gemJson = await gemRes.json();
     const transcricao =
       gemJson?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-    return transcricao || null;
+    return transcricao ? limparTranscricaoVoz(transcricao) : null;
   } catch (err) {
     console.error("Erro ao transcrever áudio:", err);
     return null;
@@ -808,7 +831,6 @@ async function concluirCadastroEAgendamento(
 }
 
 async function processarTexto(chatId: number, text: string) {
-  // Verifica pendência de valor
   const { data: pendencia } = await supabase
     .from("telegram_pendencias")
     .select("chat_id, tipo, payload")
@@ -878,27 +900,25 @@ async function processarTexto(chatId: number, text: string) {
     return;
   }
 
-  // Info / buscar paciente
   const mInfo = text.match(/^(?:info|buscar|paciente)\s+(.+)$/i);
   if (mInfo) {
     const matches = await buscarPacientesPorNome(mInfo[1]);
     if (matches.length === 0) {
-      await enviarTelegram(chatId, `⚠️ Nenhum paciente encontrado para "${mInfo[1]}".`);
+      await enviarTelegram(
+        chatId,
+        `⚠️ Nenhum paciente encontrado para "${mInfo[1]}".`
+      );
       return;
     }
     if (matches.length > 1) {
-      await enviarTelegram(
-        chatId,
-        "Selecione o paciente:",
-        {
-          inline_keyboard: matches.map((p) => [
-            {
-              text: formatarNomeProprio(p.nome_completo),
-              callback_data: `info:${p.id}`,
-            },
-          ]),
-        }
-      );
+      await enviarTelegram(chatId, "Selecione o paciente:", {
+        inline_keyboard: matches.map((p) => [
+          {
+            text: formatarNomeProprio(p.nome_completo),
+            callback_data: `info:${p.id}`,
+          },
+        ]),
+      });
       return;
     }
     const p = matches[0];
@@ -911,7 +931,12 @@ async function processarTexto(chatId: number, text: string) {
       .order("data_hora", { ascending: true })
       .limit(5);
     const datas = (prox ?? [])
-      .map((a: any) => `${formatDateBR(a.data_hora.slice(0, 10))} ${formatHoraBR(a.data_hora)}`)
+      .map(
+        (a: any) =>
+          `${formatDateBR(a.data_hora.slice(0, 10))} ${formatHoraBR(
+            a.data_hora
+          )}`
+      )
       .join(", ");
     await enviarTelegram(
       chatId,
@@ -924,7 +949,6 @@ async function processarTexto(chatId: number, text: string) {
     return;
   }
 
-  // Mudar valor
   const mMudarValor = text.match(
     /^mudar\s+valor\s+(?:d[oa]\s+)?(.+?)\s+(?:para|pro|pra)\s+r?\$?\s*(\d+(?:[.,]\d{1,2})?)$/i
   );
@@ -952,7 +976,6 @@ async function processarTexto(chatId: number, text: string) {
     return;
   }
 
-  // Agenda semana
   if (/^(?:listar|agenda)\s+semana$/i.test(text)) {
     const hoje = hojeBR().isoDate;
     const fim = addDays(hoje, 6);
@@ -981,7 +1004,6 @@ async function processarTexto(chatId: number, text: string) {
     return;
   }
 
-  // Agenda amanhã / listar [DD/MM]
   const mListar = text.match(
     /^(?:listar|agenda)(?:\s+(amanh[aã]|hoje|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?))?$/i
   );
@@ -994,7 +1016,6 @@ async function processarTexto(chatId: number, text: string) {
     return;
   }
 
-  // Reagendamento pontual
   const mReag = text.match(
     /^(?:reagend\w*|remarc\w*)\s+(?:dona\s+|seu\s+)?(.+?)\s+(?:de|do|da)\s+(hoje|amanh[aã]|depois de amanh[aã]|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)(?:\s+(?:as|às|a)?\s*(\d{1,2}(?::\d{2})?))?\s+(?:para|pro|pra)\s+(hoje|amanh[aã]|depois de amanh[aã]|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)(?:\s+(?:as|às|a)?\s*(\d{1,2}(?::\d{2})?))?$/i
   );
@@ -1056,10 +1077,7 @@ async function processarTexto(chatId: number, text: string) {
 
     const conflito = await verificarConflito(novoIso, duracao, alvo.id);
     if (conflito) {
-      await enviarTelegram(
-        chatId,
-        `⚠️ Conflito: ${conflito}.`
-      );
+      await enviarTelegram(chatId, `⚠️ Conflito: ${conflito}.`);
       return;
     }
 
@@ -1084,7 +1102,6 @@ async function processarTexto(chatId: number, text: string) {
     return;
   }
 
-  // Alta
   const mAlta = text.match(/^(?:alta|encerrar)\s+(.+)$/i);
   if (mAlta) {
     const matches = await buscarPacientesPorNome(mAlta[1]);
@@ -1116,7 +1133,6 @@ async function processarTexto(chatId: number, text: string) {
     return;
   }
 
-  // Feriado
   const mFeriado = text.match(
     /^feriado\s+(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)(?:\s+(.+))?$/i
   );
@@ -1132,7 +1148,6 @@ async function processarTexto(chatId: number, text: string) {
     return;
   }
 
-  // Bloquear
   const mBloq = text.match(
     /^bloquear\s+(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)\s+(\d{1,2}:\d{2})\s+(?:ate|até|a)\s+(\d{1,2}:\d{2})(?:\s+(.+))?$/i
   );
@@ -1153,7 +1168,6 @@ async function processarTexto(chatId: number, text: string) {
     return;
   }
 
-  // Cancelar
   const mCanc = text.match(
     /^cancelar\s+(.+?)\s+(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)(?:\s+(\d{1,2}:\d{2}))?$/i
   );
@@ -1169,8 +1183,7 @@ async function processarTexto(chatId: number, text: string) {
     const p = matches[0];
     const nomeFmt = formatarNomeProprio(p.nome_completo);
     const isoDate = parseDataBR(mCanc[2]);
-    let q = supabase.from("atendimentos").select("*");
-    q = q.eq("paciente_id", p.id);
+    let q = supabase.from("atendimentos").select("*").eq("paciente_id", p.id);
     if (mCanc[3]) {
       q = q.eq(
         "data_hora",
@@ -1200,7 +1213,6 @@ async function processarTexto(chatId: number, text: string) {
     return;
   }
 
-  // Resumo
   const mResumo = text.match(/^resumo(?:\s+(\d{2}\/\d{4}))?$/i);
   if (mResumo) {
     const ref = mResumo[1] ?? `${hojeBR().mes}/${hojeBR().ano}`;
@@ -1208,7 +1220,6 @@ async function processarTexto(chatId: number, text: string) {
     return;
   }
 
-  // Texto livre (cadastro / agendamento)
   const parsed = (await interpretarComGemini(text)) ?? parserLocalSemIA(text);
   const nomeLimpo = parsed?.nome_paciente
     ? formatarNomeProprio(String(parsed.nome_paciente))
@@ -1345,7 +1356,6 @@ Deno.serve(async (req: Request) => {
   try {
     const update = await req.json();
 
-    // CRONs internos
     if (update?.cron === "renovar_recorrencias") {
       const { data: recs } = await supabase
         .from("recorrencias")
@@ -1395,7 +1405,6 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    // Callback de botões Inline Keyboard
     if (update.callback_query) {
       const cq = update.callback_query;
       const chatId: number = cq.message?.chat?.id;
@@ -1410,6 +1419,34 @@ Deno.serve(async (req: Request) => {
         const msgUndo = await desfazerUltimaAcao(chatId);
         await responderCallback(cq.id, "Desfeito");
         await enviarTelegram(chatId, msgUndo);
+        return new Response("OK", { status: 200 });
+      }
+
+      if (dataStr === "conf_voz:sim" || dataStr === "conf_voz:nao") {
+        const { data: pend } = await supabase
+          .from("telegram_pendencias")
+          .select("payload")
+          .eq("chat_id", chatId)
+          .eq("tipo", "confirmar_acao")
+          .maybeSingle();
+        await supabase
+          .from("telegram_pendencias")
+          .delete()
+          .eq("chat_id", chatId);
+
+        if (dataStr === "conf_voz:nao" || !pend) {
+          await responderCallback(cq.id, "Cancelado");
+          await enviarTelegram(chatId, "🗑️ Comando de voz descartado.");
+          return new Response("OK", { status: 200 });
+        }
+
+        const textoConfirmado = String(
+          (pend.payload as { texto?: string })?.texto ?? ""
+        ).trim();
+        await responderCallback(cq.id, "Executando...");
+        if (textoConfirmado) {
+          await processarTexto(chatId, textoConfirmado);
+        }
         return new Response("OK", { status: 200 });
       }
 
@@ -1497,7 +1534,9 @@ Deno.serve(async (req: Request) => {
         await responderCallback(cq.id, "Cancelado");
         await enviarTelegram(
           chatId,
-          `🗑️ Atendimento de ${formatHoraBR(alvo?.data_hora ?? new Date().toISOString())} cancelado.`,
+          `🗑️ Atendimento de ${formatHoraBR(
+            alvo?.data_hora ?? new Date().toISOString()
+          )} cancelado.`,
           { inline_keyboard: [[{ text: "↩️ Desfazer", callback_data: "undo" }]] }
         );
         return new Response("OK", { status: 200 });
@@ -1524,7 +1563,10 @@ Deno.serve(async (req: Request) => {
         );
         if (conflito) {
           await responderCallback(cq.id, "Conflito");
-          await enviarTelegram(chatId, `⚠️ Conflito ao mover para +1d: ${conflito}`);
+          await enviarTelegram(
+            chatId,
+            `⚠️ Conflito ao mover para +1d: ${conflito}`
+          );
           return new Response("OK", { status: 200 });
         }
         await registrarHistorico(chatId, "reagendamento", {
@@ -1565,7 +1607,9 @@ Deno.serve(async (req: Request) => {
     }
 
     let text = msg.text?.trim() ?? "";
-    if (!text && msg.voice?.file_id) {
+    const veioPorVoz = !text && Boolean(msg.voice?.file_id);
+
+    if (veioPorVoz) {
       const transcricao = await transcreverAudioGemini(msg.voice.file_id);
       if (!transcricao) {
         await enviarTelegram(
@@ -1574,6 +1618,29 @@ Deno.serve(async (req: Request) => {
         );
         return new Response("OK", { status: 200 });
       }
+
+      if (acaoVozEhSensivel(transcricao)) {
+        await supabase.from("telegram_pendencias").upsert({
+          chat_id: chatId,
+          tipo: "confirmar_acao",
+          payload: { texto: transcricao },
+          criado_em: new Date().toISOString(),
+        });
+        await enviarTelegram(
+          chatId,
+          `🎙️ Entendi:\n"${transcricao}"\n\nConfirmar esta ação?`,
+          {
+            inline_keyboard: [
+              [
+                { text: "✅ Confirmar", callback_data: "conf_voz:sim" },
+                { text: "❌ Cancelar", callback_data: "conf_voz:nao" },
+              ],
+            ],
+          }
+        );
+        return new Response("OK", { status: 200 });
+      }
+
       await enviarTelegram(chatId, `🎙️ Entendi: "${transcricao}"`);
       text = transcricao;
     }
