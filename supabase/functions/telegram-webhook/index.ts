@@ -15,7 +15,8 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 
 interface InlineButton {
   text: string;
-  callback_data: string;
+  callback_data?: string;
+  url?: string;
 }
 
 interface PayloadPendente {
@@ -33,6 +34,8 @@ interface PayloadPendente {
   recorrente: boolean;
   observacoes: string | null;
 }
+
+// ---------- Telegram Helpers ----------
 
 async function enviarTelegram(
   chatId: number,
@@ -56,6 +59,63 @@ async function enviarTelegram(
   }
 }
 
+async function editarMensagemTelegram(
+  chatId: number,
+  messageId: number | undefined,
+  text: string,
+  replyMarkup?: { inline_keyboard: InlineButton[][] }
+) {
+  if (!TELEGRAM_BOT_TOKEN || !messageId) {
+    await enviarTelegram(chatId, text, replyMarkup);
+    return;
+  }
+  try {
+    const res = await fetch(
+      `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/editMessageText`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          chat_id: chatId,
+          message_id: messageId,
+          text,
+          ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+        }),
+        signal: AbortSignal.timeout(4000),
+      }
+    );
+    if (!res.ok) {
+      await enviarTelegram(chatId, text, replyMarkup);
+    }
+  } catch {
+    await enviarTelegram(chatId, text, replyMarkup);
+  }
+}
+
+async function removerBotoesMensagem(
+  chatId: number,
+  messageId: number | undefined
+) {
+  if (!TELEGRAM_BOT_TOKEN || !messageId) return;
+  try {
+    await fetch(
+      `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/editMessageReplyMarkup`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          chat_id: chatId,
+          message_id: messageId,
+          reply_markup: { inline_keyboard: [] },
+        }),
+        signal: AbortSignal.timeout(3000),
+      }
+    );
+  } catch {
+    // silencia se já foi editada
+  }
+}
+
 async function responderCallback(callbackQueryId: string, text?: string) {
   if (!TELEGRAM_BOT_TOKEN) return;
   try {
@@ -76,6 +136,19 @@ async function responderCallback(callbackQueryId: string, text?: string) {
     console.error("Erro ao responder callback:", err);
   }
 }
+
+function linkWhatsApp(
+  telefone: string | null | undefined,
+  mensagem: string
+): string | null {
+  if (!telefone) return null;
+  let num = telefone.replace(/\D/g, "");
+  if (num.length < 10) return null;
+  if (!num.startsWith("55")) num = `55${num}`;
+  return `https://wa.me/${num}?text=${encodeURIComponent(mensagem)}`;
+}
+
+// ---------- Date & Text Helpers ----------
 
 function hojeBR(): { dia: string; mes: string; ano: string; isoDate: string } {
   const [dia, mes, ano] = new Intl.DateTimeFormat("pt-BR", {
@@ -108,6 +181,10 @@ function formatHoraBR(iso: string): string {
     minute: "2-digit",
     hour12: false,
   }).format(new Date(iso));
+}
+
+function ultimoDiaDoMes(ano: number, mes: number): number {
+  return new Date(ano, mes, 0).getDate();
 }
 
 function addDays(isoDate: string, days: number): string {
@@ -222,8 +299,35 @@ function resolverReferenciaData(expr: string): string | null {
   if (/\bhoje\b/.test(e)) return hojeBR().isoDate;
   if (/\bamanha\b/.test(e)) return addDays(hojeBR().isoDate, 1);
   if (/\bdepois de amanha\b/.test(e)) return addDays(hojeBR().isoDate, 2);
+
   const m = e.match(/\b(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)\b/);
   if (m) return parseDataBR(m[1]);
+
+  const mapaDias: Record<string, number> = {
+    domingo: 0,
+    dom: 0,
+    segunda: 1,
+    seg: 1,
+    terca: 2,
+    ter: 2,
+    quarta: 3,
+    qua: 3,
+    quinta: 4,
+    qui: 4,
+    sexta: 5,
+    sex: 5,
+    sabado: 6,
+    sab: 6,
+  };
+  for (const [palavra, alvoDow] of Object.entries(mapaDias)) {
+    if (new RegExp(`\\b${palavra}\\b`).test(e)) {
+      const hoje = hojeBR().isoDate;
+      const atualDow = diaSemanaISO(hoje);
+      let diff = (alvoDow - atualDow + 7) % 7;
+      if (diff === 0) diff = 7;
+      return addDays(hoje, diff);
+    }
+  }
   return null;
 }
 
@@ -316,6 +420,8 @@ function parserLocalSemIA(texto: string) {
   };
 }
 
+// ---------- Database Helpers ----------
+
 async function buscarPacientesPorNome(nome: string) {
   const termo = nome.trim();
   const { data } = await supabase
@@ -328,26 +434,90 @@ async function buscarPacientesPorNome(nome: string) {
   return data ?? [];
 }
 
+async function enviarInfoPaciente(chatId: number, pacienteId: string) {
+  const { data: p } = await supabase
+    .from("pacientes")
+    .select(
+      "id, nome_completo, telefone, valor_sessao, tipo_atendimento, observacoes"
+    )
+    .eq("id", pacienteId)
+    .maybeSingle();
+
+  if (!p) {
+    await enviarTelegram(chatId, "⚠️ Paciente não encontrado.");
+    return;
+  }
+
+  const { data: prox } = await supabase
+    .from("atendimentos")
+    .select("data_hora")
+    .eq("paciente_id", p.id)
+    .neq("status", "cancelado")
+    .gte("data_hora", new Date().toISOString())
+    .order("data_hora", { ascending: true })
+    .limit(5);
+
+  const datas = (prox ?? [])
+    .map(
+      (a: any) =>
+        `${formatDateBR(a.data_hora.slice(0, 10))} ${formatHoraBR(a.data_hora)}`
+    )
+    .join(", ");
+
+  const nomeFmt = formatarNomeProprio(p.nome_completo);
+  const proxTexto =
+    prox && prox.length > 0
+      ? `dia ${formatDateBR(prox[0].data_hora.slice(0, 10))} às ${formatHoraBR(
+          prox[0].data_hora
+        )}`
+      : "sua próxima sessão de fisioterapia";
+  const wa = linkWhatsApp(
+    p.telefone,
+    `Olá, ${nomeFmt}! Tudo bem? Passando para confirmar seu atendimento na DA Fisioterapia ${proxTexto}.`
+  );
+
+  const teclado: InlineButton[][] = [];
+  if (wa) teclado.push([{ text: "📲 Avisar no WhatsApp", url: wa }]);
+
+  await enviarTelegram(
+    chatId,
+    `👤 ${nomeFmt}\n` +
+      `💵 Valor: R$ ${Number(p.valor_sessao ?? 0).toFixed(2)}\n` +
+      `📞 Tel: ${p.telefone || "não informado"}\n` +
+      `📝 Obs: ${p.observacoes || "—"}\n` +
+      `📅 Próximos: ${datas || "nenhum"}`,
+    teclado.length > 0 ? { inline_keyboard: teclado } : undefined
+  );
+}
+
 async function registrarHistorico(
   chatId: number,
   acao: string,
   snapshot: Record<string, unknown>
 ) {
-  await supabase.from("telegram_historico").upsert({
+  const payload = {
     chat_id: chatId,
     acao,
     snapshot,
     criado_em: new Date().toISOString(),
-  });
+  };
+  // Tenta insert (modo pilha). Se a tabela ainda tiver chat_id como PK única, faz upsert.
+  const { error } = await supabase.from("telegram_historico").insert(payload);
+  if (error) {
+    await supabase.from("telegram_historico").upsert(payload);
+  }
 }
 
 async function desfazerUltimaAcao(chatId: number): Promise<string> {
-  const { data: hist } = await supabase
+  // Busca o registro mais recente; funciona tanto com PK(id) quanto PK(chat_id)
+  const { data: rows } = await supabase
     .from("telegram_historico")
-    .select("acao, snapshot")
+    .select("*")
     .eq("chat_id", chatId)
-    .maybeSingle();
+    .order("criado_em", { ascending: false })
+    .limit(1);
 
+  const hist = rows?.[0];
   if (!hist) return "⚠️ Não há ação recente para desfazer.";
 
   const snap = hist.snapshot as Record<string, any>;
@@ -391,7 +561,12 @@ async function desfazerUltimaAcao(chatId: number): Promise<string> {
       .eq("id", snap.recorrencia_id);
   }
 
-  await supabase.from("telegram_historico").delete().eq("chat_id", chatId);
+  if (hist.id !== undefined) {
+    await supabase.from("telegram_historico").delete().eq("id", hist.id);
+  } else {
+    await supabase.from("telegram_historico").delete().eq("chat_id", chatId);
+  }
+
   return "↩️ Última ação desfeita com sucesso.";
 }
 
@@ -493,6 +668,8 @@ async function gerarSessoesRecorrencia(
   return { inseridos, inseridosIds, conflitos, ate: limite };
 }
 
+// ---------- Gemini Helpers ----------
+
 async function transcreverAudioGemini(fileId: string): Promise<string | null> {
   if (!TELEGRAM_BOT_TOKEN || !GEMINI_API_KEY) return null;
   try {
@@ -508,7 +685,7 @@ async function transcreverAudioGemini(fileId: string): Promise<string | null> {
 
     const audioRes = await fetch(
       `https://api.telegram.org/file/bot${TELEGRAM_BOT_TOKEN}/${filePath}`,
-      { signal: AbortSignal.timeout(6000) }
+      { signal: AbortSignal.timeout(8000) }
     );
     const buf = await audioRes.arrayBuffer();
     const bytes = new Uint8Array(buf);
@@ -540,7 +717,7 @@ async function transcreverAudioGemini(fileId: string): Promise<string | null> {
           ],
           generationConfig: { temperature: 0.1 },
         }),
-        signal: AbortSignal.timeout(6000),
+        signal: AbortSignal.timeout(10000),
       }
     );
     if (!gemRes.ok) return null;
@@ -573,7 +750,7 @@ Dias: 0=Dom..6=Sab. Hoje: ${hojeBR().isoDate}. Regras: se o usuário disser hoje
             temperature: 0.1,
           },
         }),
-        signal: AbortSignal.timeout(4000),
+        signal: AbortSignal.timeout(5000),
       }
     );
     if (!res.ok) return null;
@@ -585,6 +762,8 @@ Dias: 0=Dom..6=Sab. Hoje: ${hojeBR().isoDate}. Regras: se o usuário disser hoje
   }
 }
 
+// ---------- Views & Workflows ----------
+
 async function enviarAgendaDia(
   chatId: number,
   isoDate: string,
@@ -593,7 +772,7 @@ async function enviarAgendaDia(
   const { data } = await supabase
     .from("atendimentos")
     .select(
-      "id, data_hora, tipo_atendimento, status, pacientes(nome_completo)"
+      "id, data_hora, tipo_atendimento, status, pacientes(nome_completo, telefone)"
     )
     .neq("status", "cancelado")
     .gte("data_hora", `${isoDate}T00:00:00${OFFSET}`)
@@ -617,16 +796,26 @@ async function enviarAgendaDia(
       } (${a.tipo_atendimento})`
   );
 
-  const teclado: InlineButton[][] = data.slice(0, 6).map((a: any) => [
-    {
-      text: `❌ Cancelar ${formatHoraBR(a.data_hora)}`,
-      callback_data: `canc:${a.id}`,
-    },
-    {
-      text: `🔄 +1d ${formatHoraBR(a.data_hora)}`,
-      callback_data: `reag1d:${a.id}`,
-    },
-  ]);
+  const teclado: InlineButton[][] = data.slice(0, 6).map((a: any) => {
+    const horaFmt = formatHoraBR(a.data_hora);
+    const nomeFmt = a.pacientes?.nome_completo
+      ? formatarNomeProprio(a.pacientes.nome_completo)
+      : "paciente";
+    const row: InlineButton[] = [
+      { text: `❌ ${horaFmt}`, callback_data: `canc:${a.id}` },
+      { text: `🔄 +1d ${horaFmt}`, callback_data: `reag1d:${a.id}` },
+    ];
+    const wa = linkWhatsApp(
+      a.pacientes?.telefone,
+      `Olá, ${nomeFmt}! Confirmando sua sessão de fisioterapia na DA Fisioterapia no dia ${formatDateBR(
+        isoDate
+      )} às ${horaFmt}.`
+    );
+    if (wa) {
+      row.push({ text: "📲 Zap", url: wa });
+    }
+    return row;
+  });
 
   await enviarTelegram(
     chatId,
@@ -637,11 +826,12 @@ async function enviarAgendaDia(
 
 async function enviarResumoMes(chatId: number, ref: string) {
   const [mm, aa] = ref.split("/");
+  const lastDay = ultimoDiaDoMes(Number(aa), Number(mm));
   const { data } = await supabase
     .from("atendimentos")
     .select("status, pacientes(valor_sessao)")
     .gte("data_hora", `${aa}-${mm}-01T00:00:00${OFFSET}`)
-    .lte("data_hora", `${aa}-${mm}-31T23:59:59${OFFSET}`);
+    .lte("data_hora", `${aa}-${mm}-${String(lastDay).padStart(2, "0")}T23:59:59${OFFSET}`);
 
   let total = 0;
   let qtd = 0;
@@ -880,11 +1070,11 @@ async function processarTexto(chatId: number, text: string) {
       chatId,
       "🩺 DA Fisioterapia — Bot ativo\n\n" +
         "• listar [DD/MM] | agenda amanha | agenda semana\n" +
-        "• info <nome> (dados e próximos horários)\n" +
+        "• info <nome> (dados, próximos horários e botão WhatsApp)\n" +
         "• mudar valor <nome> para <valor>\n" +
-        "• reagende <nome> de <hoje|amanha|DD/MM> [HH:MM] para <hoje|amanha|DD/MM> [HH:MM]\n" +
+        "• reagende <nome> [de] <hoje|amanha|sexta|DD/MM> [HH:MM] para <hoje|amanha|sexta|DD/MM> [HH:MM]\n" +
         "• cancelar <nome> <DD/MM> [HH:MM]\n" +
-        "• desfazer (reverte última ação)\n" +
+        "• desfazer (reverte a última ação)\n" +
         "• alta <nome>\n" +
         "• bloquear <DD/MM> <HH:MM> ate <HH:MM> [motivo]\n" +
         "• feriado <DD/MM> [motivo]\n" +
@@ -921,31 +1111,7 @@ async function processarTexto(chatId: number, text: string) {
       });
       return;
     }
-    const p = matches[0];
-    const { data: prox } = await supabase
-      .from("atendimentos")
-      .select("data_hora")
-      .eq("paciente_id", p.id)
-      .neq("status", "cancelado")
-      .gte("data_hora", new Date().toISOString())
-      .order("data_hora", { ascending: true })
-      .limit(5);
-    const datas = (prox ?? [])
-      .map(
-        (a: any) =>
-          `${formatDateBR(a.data_hora.slice(0, 10))} ${formatHoraBR(
-            a.data_hora
-          )}`
-      )
-      .join(", ");
-    await enviarTelegram(
-      chatId,
-      `👤 ${formatarNomeProprio(p.nome_completo)}\n` +
-        `💵 Valor: R$ ${Number(p.valor_sessao ?? 0).toFixed(2)}\n` +
-        `📞 Tel: ${p.telefone || "não informado"}\n` +
-        `📝 Obs: ${p.observacoes || "—"}\n` +
-        `📅 Próximos: ${datas || "nenhum"}`
-    );
+    await enviarInfoPaciente(chatId, matches[0].id);
     return;
   }
 
@@ -1017,13 +1183,16 @@ async function processarTexto(chatId: number, text: string) {
   }
 
   const mReag = text.match(
-    /^(?:reagend\w*|remarc\w*)\s+(?:dona\s+|seu\s+)?(.+?)\s+(?:de|do|da)\s+(hoje|amanh[aã]|depois de amanh[aã]|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)(?:\s+(?:as|às|a)?\s*(\d{1,2}(?::\d{2})?))?\s+(?:para|pro|pra)\s+(hoje|amanh[aã]|depois de amanh[aã]|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)(?:\s+(?:as|às|a)?\s*(\d{1,2}(?::\d{2})?))?$/i
+    /^(?:reagend\w*|remarc\w*)\s+(?:dona\s+|seu\s+)?(.+?)\s+(?:(?:de|do|da)\s+)?(hoje|amanh[aã]|depois de amanh[aã]|domingo|segunda|ter[cç]a|quarta|quinta|sexta|s[aá]bado|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)(?:\s+(?:as|às|a)?\s*(\d{1,2}(?::\d{2})?))?\s+(?:para|pro|pra)\s+(hoje|amanh[aã]|depois de amanh[aã]|domingo|segunda|ter[cç]a|quarta|quinta|sexta|s[aá]bado|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)(?:\s+(?:as|às|a)?\s*(\d{1,2}(?::\d{2})?))?$/i
   );
   if (mReag) {
     const nomeBusca = mReag[1].replace(/^(?:a|o)\s+/i, "").trim();
     const matches = await buscarPacientesPorNome(nomeBusca);
     if (matches.length === 0) {
-      await enviarTelegram(chatId, `⚠️ Não encontrei paciente com "${nomeBusca}".`);
+      await enviarTelegram(
+        chatId,
+        `⚠️ Não encontrei paciente com "${nomeBusca}".`
+      );
       return;
     }
     if (matches.length > 1) {
@@ -1350,6 +1519,8 @@ async function processarTexto(chatId: number, text: string) {
   await concluirCadastroEAgendamento(chatId, payload, valorFinal);
 }
 
+// ---------- Entrypoint ----------
+
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return new Response("OK", { status: 200 });
 
@@ -1408,6 +1579,7 @@ Deno.serve(async (req: Request) => {
     if (update.callback_query) {
       const cq = update.callback_query;
       const chatId: number = cq.message?.chat?.id;
+      const messageId: number | undefined = cq.message?.message_id;
       const dataStr: string = cq.data ?? "";
 
       if (!CHATS_AUTORIZADOS.has(chatId)) {
@@ -1418,6 +1590,7 @@ Deno.serve(async (req: Request) => {
       if (dataStr === "undo") {
         const msgUndo = await desfazerUltimaAcao(chatId);
         await responderCallback(cq.id, "Desfeito");
+        await removerBotoesMensagem(chatId, messageId);
         await enviarTelegram(chatId, msgUndo);
         return new Response("OK", { status: 200 });
       }
@@ -1436,7 +1609,11 @@ Deno.serve(async (req: Request) => {
 
         if (dataStr === "conf_voz:nao" || !pend) {
           await responderCallback(cq.id, "Cancelado");
-          await enviarTelegram(chatId, "🗑️ Comando de voz descartado.");
+          await editarMensagemTelegram(
+            chatId,
+            messageId,
+            "🗑️ Comando de voz descartado."
+          );
           return new Response("OK", { status: 200 });
         }
 
@@ -1444,6 +1621,11 @@ Deno.serve(async (req: Request) => {
           (pend.payload as { texto?: string })?.texto ?? ""
         ).trim();
         await responderCallback(cq.id, "Executando...");
+        await editarMensagemTelegram(
+          chatId,
+          messageId,
+          `✅ Confirmado: "${textoConfirmado}"`
+        );
         if (textoConfirmado) {
           await processarTexto(chatId, textoConfirmado);
         }
@@ -1461,10 +1643,15 @@ Deno.serve(async (req: Request) => {
 
         if (v === "cancel" || !pend) {
           await responderCallback(cq.id, "Cancelado");
-          await enviarTelegram(chatId, "🗑️ Pendência cancelada.");
+          await editarMensagemTelegram(
+            chatId,
+            messageId,
+            "🗑️ Pendência cancelada."
+          );
           return new Response("OK", { status: 200 });
         }
         await responderCallback(cq.id, `R$ ${v}`);
+        await removerBotoesMensagem(chatId, messageId);
         await concluirCadastroEAgendamento(
           chatId,
           pend.payload as PayloadPendente,
@@ -1493,6 +1680,11 @@ Deno.serve(async (req: Request) => {
           pld.nome_paciente = formatarNomeProprio(pac.nome_completo);
           const valor = Number(pac.valor_sessao ?? 0);
           await responderCallback(cq.id, pld.nome_paciente);
+          await editarMensagemTelegram(
+            chatId,
+            messageId,
+            `👤 Selecionado: ${pld.nome_paciente}`
+          );
           if (valor > 0) {
             await concluirCadastroEAgendamento(chatId, pld, valor);
           } else {
@@ -1514,7 +1706,8 @@ Deno.serve(async (req: Request) => {
       if (dataStr.startsWith("info:")) {
         const pacId = dataStr.slice(5);
         await responderCallback(cq.id);
-        await processarTexto(chatId, `info ${pacId}`);
+        await removerBotoesMensagem(chatId, messageId);
+        await enviarInfoPaciente(chatId, pacId);
         return new Response("OK", { status: 200 });
       }
 
@@ -1532,6 +1725,7 @@ Deno.serve(async (req: Request) => {
           await supabase.from("atendimentos").delete().eq("id", id);
         }
         await responderCallback(cq.id, "Cancelado");
+        await removerBotoesMensagem(chatId, messageId);
         await enviarTelegram(
           chatId,
           `🗑️ Atendimento de ${formatHoraBR(
@@ -1579,6 +1773,7 @@ Deno.serve(async (req: Request) => {
           .update({ data_hora: novoIso, status: "reagendado" })
           .eq("id", id);
         await responderCallback(cq.id, "Movido +1 dia");
+        await removerBotoesMensagem(chatId, messageId);
         await enviarTelegram(
           chatId,
           `🔄 Movido para ${formatDateBR(novaData)} às ${hora}.`,
