@@ -35,8 +35,8 @@ interface SnapshotDesfazerAgenda {
 }
 
 const PHI = 1.618;
-const WHATSAPP_CLINICA_DDI = '5535998549075';
-const HORAS_CHEIAS = Array.from({ length: 14 }, (_, i) => i + 7); // 07:00 às 20:00
+const TELEGRAM_BOT_URL = 'https://t.me/dafisioterapia_bot';
+const HORAS_CHEIAS = Array.from({ length: 14 }, (_, i) => i + 7);
 const DIAS_SEMANA = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const BREAKPOINT_MOBILE = 820;
 
@@ -61,9 +61,7 @@ function formatarNomeMaiusculo(nome: string): string {
     .split(/\s+/)
     .map((palavra, indice) => {
       if (!palavra) return '';
-      if (indice > 0 && minusculas.has(palavra)) {
-        return palavra;
-      }
+      if (indice > 0 && minusculas.has(palavra)) return palavra;
       return palavra.charAt(0).toUpperCase() + palavra.slice(1);
     })
     .join(' ');
@@ -83,10 +81,8 @@ function formatarHoraCheia(hora: number): string {
 function formatarHoraDataIso(dataIso: string): string {
   const inicio = new Date(dataIso);
   return (
-    inicio.toLocaleTimeString('pt-BR', {
-      hour: '2-digit',
-      minute: '2-digit',
-    }) + ' horas'
+    inicio.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) +
+    ' horas'
   );
 }
 
@@ -105,21 +101,6 @@ function formatarMoedaBr(valor: number): string {
   }).format(valor);
 }
 
-function montarLinkWhatsAppPaciente(
-  telefone: string | null | undefined,
-  nomePaciente: string,
-  chaveData: string,
-  dataHoraIso: string,
-): string | null {
-  if (!telefone) return null;
-  let digitos = telefone.replace(/\D/g, '');
-  if (digitos.length < 10) return null;
-  if (!digitos.startsWith('55')) digitos = `55${digitos}`;
-  const hora = formatarHoraCurtaIso(dataHoraIso);
-  const msg = `Olá, ${nomePaciente}! Tudo bem? Passando para confirmar sua sessão na DA Fisioterapia no dia ${formatarDataBr(chaveData)} às ${hora}.`;
-  return `https://wa.me/${digitos}?text=${encodeURIComponent(msg)}`;
-}
-
 function chaveDataLocal(date: Date): string {
   const ano = date.getFullYear();
   const mes = String(date.getMonth() + 1).padStart(2, '0');
@@ -135,9 +116,7 @@ function montarDataHoraIsoDiaHora(chaveIso: string, hora: number): string | null
 
 function formatarDataBr(chaveIso: string): string {
   const [anoParte, mesParte, diaParte] = chaveIso.split('-').map(Number);
-  if (!anoParte || !mesParte || !diaParte) {
-    return chaveIso;
-  }
+  if (!anoParte || !mesParte || !diaParte) return chaveIso;
   return new Date(anoParte, mesParte - 1, diaParte).toLocaleDateString('pt-BR', {
     weekday: 'short',
     day: '2-digit',
@@ -154,8 +133,7 @@ function obterStatusExibicao(
   if (statusBanco === 'cancelado') return 'cancelado';
   if (statusBanco === 'faltou') return 'faltou';
   if (statusBanco === 'realizado') {
-    const horarioSessaoMs = new Date(dataHoraIso).getTime();
-    return horarioSessaoMs <= agoraMs ? 'realizado' : 'agendado';
+    return new Date(dataHoraIso).getTime() <= agoraMs ? 'realizado' : 'agendado';
   }
   return 'agendado';
 }
@@ -220,6 +198,7 @@ export function AgendaView({
 
   const [evolucaoAbertaId, setEvolucaoAbertaId] = useState<string | null>(null);
   const [textoEvolucao, setTextoEvolucao] = useState<string>('');
+  const [evaDor, setEvaDor] = useState<string>('');
 
   const [carregando, setCarregando] = useState<boolean>(true);
   const [salvando, setSalvando] = useState<boolean>(false);
@@ -243,9 +222,7 @@ export function AgendaView({
   }, [somenteLeituraPaciente, modoAtivo]);
 
   useEffect(() => {
-    const intervalo = window.setInterval(() => {
-      setAgoraMs(Date.now());
-    }, 30000);
+    const intervalo = window.setInterval(() => setAgoraMs(Date.now()), 30000);
     return () => window.clearInterval(intervalo);
   }, []);
 
@@ -280,9 +257,7 @@ export function AgendaView({
         }
       }
     } catch (err) {
-      setErro(
-        err instanceof Error ? err.message : 'Erro ao carregar a agenda.',
-      );
+      setErro(err instanceof Error ? err.message : 'Erro ao carregar a agenda.');
     } finally {
       setCarregando(false);
     }
@@ -332,8 +307,8 @@ export function AgendaView({
   const horariosVagosDia = useMemo(() => {
     const itensDia = atendimentosPorDia.get(diaSelecionado) ?? [];
     const bloqueiosDia = bloqueiosPorDia.get(diaSelecionado) ?? [];
-
     const horasOcupadas = new Set<number>();
+
     for (const item of itensDia) {
       if (item.status !== 'cancelado') {
         horasOcupadas.add(new Date(item.data_hora).getHours());
@@ -342,7 +317,6 @@ export function AgendaView({
     for (const blq of bloqueiosDia) {
       horasOcupadas.add(new Date(blq.data_hora).getHours());
     }
-
     return HORAS_CHEIAS.filter((hora) => !horasOcupadas.has(hora));
   }, [atendimentosPorDia, bloqueiosPorDia, diaSelecionado]);
 
@@ -383,7 +357,6 @@ export function AgendaView({
       setErro('Escolha uma data válida para bloquear o horário.');
       return;
     }
-
     try {
       setSalvando(true);
       setErro(null);
@@ -394,9 +367,7 @@ export function AgendaView({
       );
       await carregarAgenda();
     } catch (err) {
-      setErro(
-        err instanceof Error ? err.message : 'Erro ao bloquear horário.',
-      );
+      setErro(err instanceof Error ? err.message : 'Erro ao bloquear horário.');
     } finally {
       setSalvando(false);
     }
@@ -414,21 +385,18 @@ export function AgendaView({
       );
       await carregarAgenda();
     } catch (err) {
-      setErro(
-        err instanceof Error ? err.message : 'Erro ao liberar horário.',
-      );
+      setErro(err instanceof Error ? err.message : 'Erro ao liberar horário.');
     } finally {
       setSalvando(false);
     }
   }
 
-  async function handleSolicitarHorarioWhatsApp(horaVaga: number) {
+  async function handleSolicitarHorarioTelegram(horaVaga: number) {
     const iso = montarDataHoraIsoDiaHora(diaSelecionado, horaVaga);
     if (!iso) {
       setErro('Data inválida para solicitar horário.');
       return;
     }
-
     const nomeSolicitante =
       formatarNomeMaiusculo(nomePacienteLogado) || 'Paciente';
 
@@ -443,12 +411,9 @@ export function AgendaView({
         data_hora: iso,
       });
 
-      const texto = `Olá! Sou ${nomeSolicitante} e gostaria de solicitar permissão para agendar o horário vago de ${formatarHoraCheia(horaVaga)} no dia ${formatarDataBr(diaSelecionado)} na DA Fisioterapia.`;
-      const url = `https://wa.me/${WHATSAPP_CLINICA_DDI}?text=${encodeURIComponent(texto)}`;
-      window.open(url, '_blank', 'noopener,noreferrer');
-
+      window.open(TELEGRAM_BOT_URL, '_blank', 'noopener,noreferrer');
       setMensagemSucesso(
-        `Solicitação enviada para ${formatarHoraCheia(horaVaga)} em ${formatarDataBr(diaSelecionado)}. Aguarde a confirmação no WhatsApp.`,
+        `Solicitação enviada para ${formatarHoraCheia(horaVaga)} em ${formatarDataBr(diaSelecionado)}. A equipe receberá no Telegram (@dafisioterapia_bot).`,
       );
       await carregarAgenda();
     } catch (err) {
@@ -469,21 +434,20 @@ export function AgendaView({
     const totalDias = ultimoDia.getDate();
 
     const celulas: Array<{ chave: string | null; dia: number | null }> = [];
-    for (let i = 0; i < inicioSemana; i++) {
-      celulas.push({ chave: null, dia: null });
-    }
+    for (let i = 0; i < inicioSemana; i++) celulas.push({ chave: null, dia: null });
     for (let dia = 1; dia <= totalDias; dia++) {
-      const dataObj = new Date(ano, mes, dia);
-      celulas.push({ chave: chaveDataLocal(dataObj), dia });
+      celulas.push({ chave: chaveDataLocal(new Date(ano, mes, dia)), dia });
     }
     return celulas;
   }, [ano, mes]);
 
-  const diasComAtendimentoOrdenados = useMemo(() => {
-    return Array.from(atendimentosPorDia.entries()).sort(([a], [b]) =>
-      a.localeCompare(b),
-    );
-  }, [atendimentosPorDia]);
+  const diasComAtendimentoOrdenados = useMemo(
+    () =>
+      Array.from(atendimentosPorDia.entries()).sort(([a], [b]) =>
+        a.localeCompare(b),
+      ),
+    [atendimentosPorDia],
+  );
 
   const proximoAtendimentoDia = useMemo(() => {
     const listaDia = atendimentosPorDia.get(diaSelecionado) ?? [];
@@ -503,19 +467,16 @@ export function AgendaView({
   async function handleAgendar(e: FormEvent) {
     e.preventDefault();
     if (somenteLeituraPaciente) return;
-
     const paciente = pacientes.find((p) => p.id === pacienteId);
     if (!paciente) {
       setErro('Selecione um paciente para agendar.');
       return;
     }
-
     const [anoParte, mesParte, diaParte] = dataAgendamento.split('-').map(Number);
     if (!anoParte || !mesParte || !diaParte) {
       setErro('Informe uma data válida.');
       return;
     }
-
     try {
       setSalvando(true);
       setErro(null);
@@ -545,24 +506,14 @@ export function AgendaView({
         observacoes: jaPago ? 'Sessão paga' : null,
       });
 
-      const statusInicialExibicao = obterStatusExibicao(
-        'realizado',
-        dataHoraLocal.toISOString(),
-        Date.now(),
-      );
       const nomeFormatado = formatarNomeMaiusculo(paciente.nome_completo);
-
       setDiaSelecionado(dataAgendamento);
       setMensagemSucesso(
-        `Sessão agendada para ${nomeFormatado} às ${formatarHoraCheia(horaCheia)} (${formatarStatusExibicao(statusInicialExibicao).toLowerCase()}${
-          jaPago ? ', paga' : ''
-        }).`,
+        `Sessão agendada para ${nomeFormatado} às ${formatarHoraCheia(horaCheia)}.`,
       );
       await carregarAgenda();
     } catch (err) {
-      setErro(
-        err instanceof Error ? err.message : 'Erro ao agendar atendimento.',
-      );
+      setErro(err instanceof Error ? err.message : 'Erro ao agendar atendimento.');
     } finally {
       setSalvando(false);
     }
@@ -582,7 +533,6 @@ export function AgendaView({
   async function handleConfirmarReagendamento(e: FormEvent) {
     e.preventDefault();
     if (somenteLeituraPaciente || !reagendandoItem) return;
-
     const [anoParte, mesParte, diaParte] = novaDataReagendamento
       .split('-')
       .map(Number);
@@ -590,7 +540,6 @@ export function AgendaView({
       setErro('Informe uma nova data válida para reagendar.');
       return;
     }
-
     try {
       setSalvando(true);
       setErro(null);
@@ -635,9 +584,7 @@ export function AgendaView({
         await carregarAgenda();
       }
     } catch (err) {
-      setErro(
-        err instanceof Error ? err.message : 'Erro ao reagendar atendimento.',
-      );
+      setErro(err instanceof Error ? err.message : 'Erro ao reagendar atendimento.');
     } finally {
       setSalvando(false);
     }
@@ -655,18 +602,12 @@ export function AgendaView({
       0,
       0,
     );
-
     try {
       setSalvando(true);
       setErro(null);
       setMensagemSucesso(null);
 
-      await reagendarAtendimento(
-        item.id,
-        proximo.toISOString(),
-        item.observacoes,
-      );
-
+      await reagendarAtendimento(item.id, proximo.toISOString(), item.observacoes);
       const nomeFormatado = formatarNomeMaiusculo(item.paciente_nome);
       setSnapshotDesfazer({
         descricao: `Movido +1 dia (${nomeFormatado})`,
@@ -681,7 +622,6 @@ export function AgendaView({
       setMensagemSucesso(
         `${nomeFormatado} movido para ${formatarDataBr(chaveProx)} às ${formatarHoraDataIso(proximo.toISOString())}.`,
       );
-
       if (ano !== proximo.getFullYear() || mes !== proximo.getMonth()) {
         setAno(proximo.getFullYear());
         setMes(proximo.getMonth());
@@ -689,9 +629,7 @@ export function AgendaView({
         await carregarAgenda();
       }
     } catch (err) {
-      setErro(
-        err instanceof Error ? err.message : 'Erro ao mover atendimento.',
-      );
+      setErro(err instanceof Error ? err.message : 'Erro ao mover atendimento.');
     } finally {
       setSalvando(false);
     }
@@ -713,13 +651,10 @@ export function AgendaView({
         statusAnterior: item.status,
         observacoesAnterior: item.observacoes ?? null,
       });
-
       setMensagemSucesso(`Sessão de ${nomeFormatado} marcada como realizada.`);
       await carregarAgenda();
     } catch (err) {
-      setErro(
-        err instanceof Error ? err.message : 'Erro ao concluir atendimento.',
-      );
+      setErro(err instanceof Error ? err.message : 'Erro ao concluir atendimento.');
     } finally {
       setSalvando(false);
     }
@@ -733,6 +668,7 @@ export function AgendaView({
     }
     setEvolucaoAbertaId(item.id);
     setTextoEvolucao(item.observacoes ?? '');
+    setEvaDor('');
     setReagendandoItem(null);
     setErro(null);
     setMensagemSucesso(null);
@@ -745,18 +681,18 @@ export function AgendaView({
       setErro(null);
       setMensagemSucesso(null);
 
-      const evolucaoLimpa = textoEvolucao.trim() || null;
-      await reagendarAtendimento(item.id, item.data_hora, evolucaoLimpa);
+      const base = textoEvolucao.trim();
+      const sufixoDor = evaDor.trim() ? ` [EVA: ${evaDor.trim()}/10]` : '';
+      const evolucaoLimpa = `${base}${sufixoDor}`.trim() || null;
 
+      await reagendarAtendimento(item.id, item.data_hora, evolucaoLimpa);
       setEvolucaoAbertaId(null);
       setMensagemSucesso(
         `Evolução salva para ${formatarNomeMaiusculo(item.paciente_nome)}.`,
       );
       await carregarAgenda();
     } catch (err) {
-      setErro(
-        err instanceof Error ? err.message : 'Erro ao salvar evolução.',
-      );
+      setErro(err instanceof Error ? err.message : 'Erro ao salvar evolução.');
     } finally {
       setSalvando(false);
     }
@@ -777,21 +713,14 @@ export function AgendaView({
         statusAnterior: item.status,
         observacoesAnterior: item.observacoes ?? null,
       });
-
-      if (reagendandoItem?.id === item.id) {
-        setReagendandoItem(null);
-      }
-      if (evolucaoAbertaId === item.id) {
-        setEvolucaoAbertaId(null);
-      }
+      if (reagendandoItem?.id === item.id) setReagendandoItem(null);
+      if (evolucaoAbertaId === item.id) setEvolucaoAbertaId(null);
       setMensagemSucesso(
         `Atendimento de ${nomeFormatado} marcado como cancelado.`,
       );
       await carregarAgenda();
     } catch (err) {
-      setErro(
-        err instanceof Error ? err.message : 'Erro ao cancelar atendimento.',
-      );
+      setErro(err instanceof Error ? err.message : 'Erro ao cancelar atendimento.');
     }
   }
 
@@ -815,9 +744,7 @@ export function AgendaView({
       setSnapshotDesfazer(null);
       await carregarAgenda();
     } catch (err) {
-      setErro(
-        err instanceof Error ? err.message : 'Erro ao desfazer ação.',
-      );
+      setErro(err instanceof Error ? err.message : 'Erro ao desfazer ação.');
     } finally {
       setSalvando(false);
     }
@@ -827,11 +754,9 @@ export function AgendaView({
     month: 'long',
     year: 'numeric',
   });
-
   const atendimentosDoDiaSelecionado =
     atendimentosPorDia.get(diaSelecionado) ?? [];
   const bloqueiosDoDiaSelecionado = bloqueiosPorDia.get(diaSelecionado) ?? [];
-
   const espacoAureoBase = Math.round(10 * PHI);
   const larguraCentralAureaPct = `${(100 / PHI).toFixed(1)}%`;
 
@@ -989,7 +914,6 @@ export function AgendaView({
                     required
                   />
                 </div>
-
                 <div className="field">
                   <label htmlFor="reagenda-hora">Horário</label>
                   <select
@@ -1007,7 +931,6 @@ export function AgendaView({
                   </select>
                 </div>
               </div>
-
               <div className="actions-group" style={{ marginTop: '14px' }}>
                 <button
                   type="submit"
@@ -1077,9 +1000,9 @@ export function AgendaView({
               <div
                 style={{
                   padding: '12px 14px',
-                  borderRadius: '10px',
-                  backgroundColor: 'var(--bg, #f8fafc)',
-                  border: '1px solid var(--border, #e2e8f0)',
+                  borderRadius: '14px',
+                  backgroundColor: 'var(--surface-warm)',
+                  border: '1px solid var(--border)',
                   marginBottom: '12px',
                 }}
               >
@@ -1135,9 +1058,9 @@ export function AgendaView({
               <div
                 style={{
                   padding: '12px 14px',
-                  borderRadius: '10px',
-                  backgroundColor: 'var(--bg, #f8fafc)',
-                  border: '1px solid var(--border, #e2e8f0)',
+                  borderRadius: '14px',
+                  backgroundColor: 'var(--surface-warm)',
+                  border: '1px solid var(--border)',
                   marginBottom: '12px',
                   textAlign: isMobile ? 'center' : 'left',
                 }}
@@ -1145,8 +1068,8 @@ export function AgendaView({
                 <span
                   style={{
                     display: 'block',
-                    fontSize: '0.78rem',
-                    color: 'var(--muted, #64748b)',
+                    fontSize: '0.76rem',
+                    color: 'var(--muted)',
                     textTransform: 'uppercase',
                     letterSpacing: '0.04em',
                   }}
@@ -1188,10 +1111,10 @@ export function AgendaView({
                           className="btn btn-primary"
                           disabled={salvando}
                           onClick={() =>
-                            void handleSolicitarHorarioWhatsApp(horaVaga)
+                            void handleSolicitarHorarioTelegram(horaVaga)
                           }
                         >
-                          Solicitar via WhatsApp
+                          Solicitar no Telegram
                         </button>
                       </li>
                     ))}
@@ -1212,12 +1135,6 @@ export function AgendaView({
                   );
                   const evolucaoAberta = evolucaoAbertaId === item.id;
                   const nomeFormatado = formatarNomeMaiusculo(item.paciente_nome);
-                  const linkZap = montarLinkWhatsAppPaciente(
-                    item.paciente_telefone,
-                    nomeFormatado,
-                    diaSelecionado,
-                    item.data_hora,
-                  );
 
                   return (
                     <li
@@ -1277,17 +1194,6 @@ export function AgendaView({
                             >
                               +1 dia
                             </button>
-                            {linkZap && (
-                              <a
-                                href={linkZap}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="btn"
-                                style={{ textDecoration: 'none' }}
-                              >
-                                WhatsApp
-                              </a>
-                            )}
                             <button
                               type="button"
                               className="btn"
@@ -1317,8 +1223,8 @@ export function AgendaView({
                         <div
                           style={{
                             padding: '8px 10px',
-                            borderRadius: '8px',
-                            backgroundColor: 'var(--bg, #f8fafc)',
+                            borderRadius: '10px',
+                            backgroundColor: 'var(--surface)',
                             fontSize: '0.88rem',
                             lineHeight: 1.45,
                             whiteSpace: 'pre-line',
@@ -1332,32 +1238,65 @@ export function AgendaView({
                         <div
                           style={{
                             paddingTop: '8px',
-                            borderTop: '1px solid var(--border, #e2e8f0)',
+                            borderTop: '1px solid var(--border)',
                           }}
                         >
-                          <label
-                            htmlFor={`evolucao-${item.id}`}
+                          <div
                             style={{
-                              display: 'block',
-                              fontSize: '0.86rem',
-                              fontWeight: 600,
-                              marginBottom: '6px',
+                              display: 'grid',
+                              gridTemplateColumns: isMobile
+                                ? '1fr'
+                                : '1fr 140px',
+                              gap: '8px',
+                              marginBottom: '8px',
                             }}
                           >
-                            Evolução do atendimento
-                          </label>
-                          <textarea
-                            id={`evolucao-${item.id}`}
-                            rows={3}
-                            value={textoEvolucao}
-                            onChange={(e) => setTextoEvolucao(e.target.value)}
-                            placeholder="Descreva o que foi feito na sessão de hoje..."
-                            style={{ width: '100%' }}
-                          />
-                          <div
-                            className="actions-group"
-                            style={{ marginTop: '8px' }}
-                          >
+                            <div>
+                              <label
+                                htmlFor={`evolucao-${item.id}`}
+                                style={{
+                                  display: 'block',
+                                  fontSize: '0.86rem',
+                                  fontWeight: 600,
+                                  marginBottom: '6px',
+                                }}
+                              >
+                                Evolução do atendimento
+                              </label>
+                              <textarea
+                                id={`evolucao-${item.id}`}
+                                rows={3}
+                                value={textoEvolucao}
+                                onChange={(e) =>
+                                  setTextoEvolucao(e.target.value)
+                                }
+                                placeholder="Descreva o que foi feito na sessão de hoje..."
+                              />
+                            </div>
+                            <div>
+                              <label
+                                htmlFor={`eva-${item.id}`}
+                                style={{
+                                  display: 'block',
+                                  fontSize: '0.86rem',
+                                  fontWeight: 600,
+                                  marginBottom: '6px',
+                                }}
+                              >
+                                Dor (EVA 0-10)
+                              </label>
+                              <input
+                                id={`eva-${item.id}`}
+                                type="number"
+                                min={0}
+                                max={10}
+                                value={evaDor}
+                                onChange={(e) => setEvaDor(e.target.value)}
+                                placeholder="Ex.: 3"
+                              />
+                            </div>
+                          </div>
+                          <div className="actions-group">
                             <button
                               type="button"
                               className="btn btn-primary"
@@ -1398,11 +1337,7 @@ export function AgendaView({
                 Mês Anterior
               </button>
               <strong className="agenda-month-title">{tituloMes}</strong>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => mudarMes(1)}
-              >
+              <button type="button" className="btn" onClick={() => mudarMes(1)}>
                 Próximo Mês
               </button>
             </div>
@@ -1477,7 +1412,6 @@ export function AgendaView({
                 if (!celula.chave || !celula.dia) {
                   return <div key={`vazio-${idx}`} style={{ minWidth: 0 }} />;
                 }
-
                 const itensDia = atendimentosPorDia.get(celula.chave) ?? [];
                 const selecionada = celula.chave === diaSelecionado;
                 const ehHoje = celula.chave === chaveHoje;
@@ -1492,9 +1426,9 @@ export function AgendaView({
                       setEvolucaoAbertaId(null);
                       setModoAtivo('checar');
                     }}
-                    className={`calendar-cell ${
-                      selecionada ? 'selected' : ''
-                    } ${ehHoje ? 'today' : ''}`}
+                    className={`calendar-cell ${selecionada ? 'selected' : ''} ${
+                      ehHoje ? 'today' : ''
+                    }`}
                     style={
                       isMobile
                         ? {
@@ -1545,7 +1479,7 @@ export function AgendaView({
                                 }
                               : undefined
                           }
-                          title={`${formatarHoraDataIso(item.data_hora)} — ${nomeFormatado} (${formatarStatusExibicao(statusExibicao)})`}
+                          title={`${formatarHoraDataIso(item.data_hora)} — ${nomeFormatado}`}
                         >
                           {isMobile
                             ? rotuloMobile
@@ -1601,9 +1535,7 @@ export function AgendaView({
                             <span>
                               {formatarNomeMaiusculo(item.paciente_nome)}
                             </span>
-                            <span
-                              className={classeBadgeStatus(statusExibicao)}
-                            >
+                            <span className={classeBadgeStatus(statusExibicao)}>
                               {formatarStatusExibicao(statusExibicao)}
                             </span>
                             {!somenteLeituraPaciente && (
@@ -1651,7 +1583,6 @@ export function AgendaView({
                 ))}
               </select>
             </div>
-
             <div className="field">
               <label htmlFor="agenda-data">Data</label>
               <input
@@ -1660,14 +1591,11 @@ export function AgendaView({
                 value={dataAgendamento}
                 onChange={(e) => {
                   setDataAgendamento(e.target.value);
-                  if (e.target.value) {
-                    setDiaSelecionado(e.target.value);
-                  }
+                  if (e.target.value) setDiaSelecionado(e.target.value);
                 }}
                 required
               />
             </div>
-
             <div className="field">
               <label htmlFor="agenda-hora">Horário</label>
               <select
@@ -1682,7 +1610,6 @@ export function AgendaView({
                 ))}
               </select>
             </div>
-
             <div className="field">
               <label htmlFor="agenda-pagamento">Pagamento da sessão</label>
               <select
@@ -1695,7 +1622,6 @@ export function AgendaView({
               </select>
             </div>
           </div>
-
           <div
             className="actions-group"
             style={{
@@ -1706,9 +1632,7 @@ export function AgendaView({
             <button
               type="submit"
               className="btn btn-primary"
-              style={
-                isMobile ? { width: larguraCentralAureaPct } : undefined
-              }
+              style={isMobile ? { width: larguraCentralAureaPct } : undefined}
               disabled={salvando || pacientes.length === 0}
             >
               {salvando ? 'Salvando...' : 'Agendar Sessão'}
@@ -1716,9 +1640,7 @@ export function AgendaView({
             <button
               type="button"
               className="btn"
-              style={
-                isMobile ? { width: larguraCentralAureaPct } : undefined
-              }
+              style={isMobile ? { width: larguraCentralAureaPct } : undefined}
               onClick={() => setModoAtivo('checar')}
             >
               Ir para Checar
