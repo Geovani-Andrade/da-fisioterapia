@@ -26,6 +26,14 @@ interface AgendaViewProps {
   nomePacienteLogado?: string;
 }
 
+interface SnapshotDesfazerAgenda {
+  descricao: string;
+  atendimentoId: string;
+  dataHoraAnterior: string;
+  statusAnterior: StatusAtendimento;
+  observacoesAnterior: string | null;
+}
+
 const PHI = 1.618;
 const WHATSAPP_CLINICA_DDI = '5535998549075';
 const HORAS_CHEIAS = Array.from({ length: 14 }, (_, i) => i + 7); // 07:00 às 20:00
@@ -88,6 +96,28 @@ function formatarHoraCurtaIso(dataIso: string): string {
     hour: '2-digit',
     minute: '2-digit',
   });
+}
+
+function formatarMoedaBr(valor: number): string {
+  return new Intl.NumberFormat('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+  }).format(valor);
+}
+
+function montarLinkWhatsAppPaciente(
+  telefone: string | null | undefined,
+  nomePaciente: string,
+  chaveData: string,
+  dataHoraIso: string,
+): string | null {
+  if (!telefone) return null;
+  let digitos = telefone.replace(/\D/g, '');
+  if (digitos.length < 10) return null;
+  if (!digitos.startsWith('55')) digitos = `55${digitos}`;
+  const hora = formatarHoraCurtaIso(dataHoraIso);
+  const msg = `Olá, ${nomePaciente}! Tudo bem? Passando para confirmar sua sessão na DA Fisioterapia no dia ${formatarDataBr(chaveData)} às ${hora}.`;
+  return `https://wa.me/${digitos}?text=${encodeURIComponent(msg)}`;
 }
 
 function chaveDataLocal(date: Date): string {
@@ -195,6 +225,8 @@ export function AgendaView({
   const [salvando, setSalvando] = useState<boolean>(false);
   const [erro, setErro] = useState<string | null>(null);
   const [mensagemSucesso, setMensagemSucesso] = useState<string | null>(null);
+  const [snapshotDesfazer, setSnapshotDesfazer] =
+    useState<SnapshotDesfazerAgenda | null>(null);
 
   useEffect(() => {
     function handleResize() {
@@ -272,6 +304,7 @@ export function AgendaView({
     setReagendandoItem(null);
     setEvolucaoAbertaId(null);
     setMensagemSucesso(null);
+    setSnapshotDesfazer(null);
   }
 
   const atendimentosPorDia = useMemo(() => {
@@ -312,6 +345,36 @@ export function AgendaView({
 
     return HORAS_CHEIAS.filter((hora) => !horasOcupadas.has(hora));
   }, [atendimentosPorDia, bloqueiosPorDia, diaSelecionado]);
+
+  const resumoDia = useMemo(() => {
+    const itensDia = atendimentosPorDia.get(diaSelecionado) ?? [];
+    const valorPorPaciente = new Map<string, number>();
+    for (const p of pacientes) {
+      valorPorPaciente.set(p.id, Number(p.valor_sessao ?? 0));
+    }
+
+    let realizadas = 0;
+    let aRealizar = 0;
+    let canceladas = 0;
+    let previsto = 0;
+
+    for (const item of itensDia) {
+      const valor = Number(
+        item.valor ?? valorPorPaciente.get(item.paciente_id) ?? 0,
+      );
+      const st = obterStatusExibicao(item.status, item.data_hora, agoraMs);
+      if (st === 'cancelado') {
+        canceladas++;
+      } else if (st === 'realizado') {
+        realizadas++;
+        previsto += valor;
+      } else {
+        aRealizar++;
+        previsto += valor;
+      }
+    }
+    return { realizadas, aRealizar, canceladas, previsto };
+  }, [atendimentosPorDia, diaSelecionado, pacientes, agoraMs]);
 
   async function handleBloquearHorarioDia(horaAlvo = horaBloqueioRapido) {
     if (somenteLeituraPaciente) return;
@@ -457,6 +520,7 @@ export function AgendaView({
       setSalvando(true);
       setErro(null);
       setMensagemSucesso(null);
+      setSnapshotDesfazer(null);
 
       const dataHoraLocal = new Date(
         anoParte,
@@ -549,6 +613,13 @@ export function AgendaView({
       );
 
       const nomeFormatado = formatarNomeMaiusculo(reagendandoItem.paciente_nome);
+      setSnapshotDesfazer({
+        descricao: `Reagendamento de ${nomeFormatado}`,
+        atendimentoId: reagendandoItem.id,
+        dataHoraAnterior: reagendandoItem.data_hora,
+        statusAnterior: reagendandoItem.status,
+        observacoesAnterior: reagendandoItem.observacoes ?? null,
+      });
 
       setDiaSelecionado(novaDataReagendamento);
       setDataAgendamento(novaDataReagendamento);
@@ -566,6 +637,88 @@ export function AgendaView({
     } catch (err) {
       setErro(
         err instanceof Error ? err.message : 'Erro ao reagendar atendimento.',
+      );
+    } finally {
+      setSalvando(false);
+    }
+  }
+
+  async function handleReagendarMaisUmDia(item: AtendimentoAgenda) {
+    if (somenteLeituraPaciente) return;
+    const atual = new Date(item.data_hora);
+    const proximo = new Date(
+      atual.getFullYear(),
+      atual.getMonth(),
+      atual.getDate() + 1,
+      atual.getHours(),
+      atual.getMinutes(),
+      0,
+      0,
+    );
+
+    try {
+      setSalvando(true);
+      setErro(null);
+      setMensagemSucesso(null);
+
+      await reagendarAtendimento(
+        item.id,
+        proximo.toISOString(),
+        item.observacoes,
+      );
+
+      const nomeFormatado = formatarNomeMaiusculo(item.paciente_nome);
+      setSnapshotDesfazer({
+        descricao: `Movido +1 dia (${nomeFormatado})`,
+        atendimentoId: item.id,
+        dataHoraAnterior: item.data_hora,
+        statusAnterior: item.status,
+        observacoesAnterior: item.observacoes ?? null,
+      });
+
+      const chaveProx = chaveDataLocal(proximo);
+      setDiaSelecionado(chaveProx);
+      setMensagemSucesso(
+        `${nomeFormatado} movido para ${formatarDataBr(chaveProx)} às ${formatarHoraDataIso(proximo.toISOString())}.`,
+      );
+
+      if (ano !== proximo.getFullYear() || mes !== proximo.getMonth()) {
+        setAno(proximo.getFullYear());
+        setMes(proximo.getMonth());
+      } else {
+        await carregarAgenda();
+      }
+    } catch (err) {
+      setErro(
+        err instanceof Error ? err.message : 'Erro ao mover atendimento.',
+      );
+    } finally {
+      setSalvando(false);
+    }
+  }
+
+  async function handleConcluirAtendimento(item: AtendimentoAgenda) {
+    if (somenteLeituraPaciente) return;
+    try {
+      setSalvando(true);
+      setErro(null);
+      setMensagemSucesso(null);
+      await atualizarStatusAtendimento(item.id, 'realizado');
+
+      const nomeFormatado = formatarNomeMaiusculo(item.paciente_nome);
+      setSnapshotDesfazer({
+        descricao: `Conclusão de ${nomeFormatado}`,
+        atendimentoId: item.id,
+        dataHoraAnterior: item.data_hora,
+        statusAnterior: item.status,
+        observacoesAnterior: item.observacoes ?? null,
+      });
+
+      setMensagemSucesso(`Sessão de ${nomeFormatado} marcada como realizada.`);
+      await carregarAgenda();
+    } catch (err) {
+      setErro(
+        err instanceof Error ? err.message : 'Erro ao concluir atendimento.',
       );
     } finally {
       setSalvando(false);
@@ -615,6 +768,16 @@ export function AgendaView({
       setErro(null);
       setMensagemSucesso(null);
       await atualizarStatusAtendimento(item.id, 'cancelado');
+
+      const nomeFormatado = formatarNomeMaiusculo(item.paciente_nome);
+      setSnapshotDesfazer({
+        descricao: `Cancelamento de ${nomeFormatado}`,
+        atendimentoId: item.id,
+        dataHoraAnterior: item.data_hora,
+        statusAnterior: item.status,
+        observacoesAnterior: item.observacoes ?? null,
+      });
+
       if (reagendandoItem?.id === item.id) {
         setReagendandoItem(null);
       }
@@ -622,13 +785,41 @@ export function AgendaView({
         setEvolucaoAbertaId(null);
       }
       setMensagemSucesso(
-        `Atendimento de ${formatarNomeMaiusculo(item.paciente_nome)} marcado como cancelado.`,
+        `Atendimento de ${nomeFormatado} marcado como cancelado.`,
       );
       await carregarAgenda();
     } catch (err) {
       setErro(
         err instanceof Error ? err.message : 'Erro ao cancelar atendimento.',
       );
+    }
+  }
+
+  async function handleDesfazerUltimaAcao() {
+    if (somenteLeituraPaciente || !snapshotDesfazer) return;
+    try {
+      setSalvando(true);
+      setErro(null);
+      await reagendarAtendimento(
+        snapshotDesfazer.atendimentoId,
+        snapshotDesfazer.dataHoraAnterior,
+        snapshotDesfazer.observacoesAnterior,
+      );
+      await atualizarStatusAtendimento(
+        snapshotDesfazer.atendimentoId,
+        snapshotDesfazer.statusAnterior,
+      );
+      const anteriorData = new Date(snapshotDesfazer.dataHoraAnterior);
+      setDiaSelecionado(chaveDataLocal(anteriorData));
+      setMensagemSucesso(`Desfeito: ${snapshotDesfazer.descricao}.`);
+      setSnapshotDesfazer(null);
+      await carregarAgenda();
+    } catch (err) {
+      setErro(
+        err instanceof Error ? err.message : 'Erro ao desfazer ação.',
+      );
+    } finally {
+      setSalvando(false);
     }
   }
 
@@ -641,8 +832,8 @@ export function AgendaView({
     atendimentosPorDia.get(diaSelecionado) ?? [];
   const bloqueiosDoDiaSelecionado = bloqueiosPorDia.get(diaSelecionado) ?? [];
 
-  const espacoAureoBase = Math.round(10 * PHI); // ~16px
-  const larguraCentralAureaPct = `${(100 / PHI).toFixed(1)}%`; // ~61.8%
+  const espacoAureoBase = Math.round(10 * PHI);
+  const larguraCentralAureaPct = `${(100 / PHI).toFixed(1)}%`;
 
   const tituloSecao = somenteLeituraPaciente
     ? 'Minha Agenda'
@@ -704,8 +895,28 @@ export function AgendaView({
       </div>
 
       {mensagemSucesso && (
-        <div className="alert-success" role="status">
-          {mensagemSucesso}
+        <div
+          className="alert-success"
+          role="status"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '10px',
+            flexWrap: 'wrap',
+          }}
+        >
+          <span>{mensagemSucesso}</span>
+          {!somenteLeituraPaciente && snapshotDesfazer && (
+            <button
+              type="button"
+              className="btn"
+              disabled={salvando}
+              onClick={() => void handleDesfazerUltimaAcao()}
+            >
+              ↩️ Desfazer
+            </button>
+          )}
         </div>
       )}
       {erro && (
@@ -716,6 +927,52 @@ export function AgendaView({
 
       {modoAtivo === 'checar' && (
         <>
+          {!somenteLeituraPaciente && (
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: isMobile
+                  ? 'repeat(2, minmax(0, 1fr))'
+                  : 'repeat(4, minmax(0, 1fr))',
+                gap: '10px',
+                marginBottom: '12px',
+              }}
+            >
+              <div className="card" style={{ margin: 0, padding: '12px' }}>
+                <div style={{ fontSize: '0.76rem', color: 'var(--muted)' }}>
+                  Realizadas
+                </div>
+                <strong style={{ fontSize: '1.15rem' }}>
+                  {resumoDia.realizadas}
+                </strong>
+              </div>
+              <div className="card" style={{ margin: 0, padding: '12px' }}>
+                <div style={{ fontSize: '0.76rem', color: 'var(--muted)' }}>
+                  A realizar
+                </div>
+                <strong style={{ fontSize: '1.15rem' }}>
+                  {resumoDia.aRealizar}
+                </strong>
+              </div>
+              <div className="card" style={{ margin: 0, padding: '12px' }}>
+                <div style={{ fontSize: '0.76rem', color: 'var(--muted)' }}>
+                  Canceladas
+                </div>
+                <strong style={{ fontSize: '1.15rem' }}>
+                  {resumoDia.canceladas}
+                </strong>
+              </div>
+              <div className="card" style={{ margin: 0, padding: '12px' }}>
+                <div style={{ fontSize: '0.76rem', color: 'var(--muted)' }}>
+                  Previsto do dia
+                </div>
+                <strong style={{ fontSize: '1.15rem' }}>
+                  {formatarMoedaBr(resumoDia.previsto)}
+                </strong>
+              </div>
+            </div>
+          )}
+
           {!somenteLeituraPaciente && reagendandoItem && (
             <form onSubmit={handleConfirmarReagendamento} className="card">
               <h3>
@@ -802,6 +1059,19 @@ export function AgendaView({
                 </button>
               </div>
             </div>
+
+            {bloqueiosDoDiaSelecionado.length > 0 && (
+              <div
+                className="alert-error"
+                role="note"
+                style={{ marginBottom: '12px' }}
+              >
+                Bloqueio/Feriado neste dia:{' '}
+                {bloqueiosDoDiaSelecionado
+                  .map((b) => formatarHoraDataIso(b.data_hora))
+                  .join(', ')}
+              </div>
+            )}
 
             {!somenteLeituraPaciente && (
               <div
@@ -941,6 +1211,13 @@ export function AgendaView({
                     agoraMs,
                   );
                   const evolucaoAberta = evolucaoAbertaId === item.id;
+                  const nomeFormatado = formatarNomeMaiusculo(item.paciente_nome);
+                  const linkZap = montarLinkWhatsAppPaciente(
+                    item.paciente_telefone,
+                    nomeFormatado,
+                    diaSelecionado,
+                    item.data_hora,
+                  );
 
                   return (
                     <li
@@ -963,9 +1240,7 @@ export function AgendaView({
                       >
                         <div className="day-list-info">
                           <strong>{formatarHoraDataIso(item.data_hora)}</strong>
-                          <span>
-                            {formatarNomeMaiusculo(item.paciente_nome)}
-                          </span>
+                          <span>{nomeFormatado}</span>
                           <span className={classeBadgeStatus(statusExibicao)}>
                             {formatarStatusExibicao(statusExibicao)}
                           </span>
@@ -980,6 +1255,39 @@ export function AgendaView({
 
                         {statusExibicao !== 'cancelado' && (
                           <div className="actions-group">
+                            {statusExibicao !== 'realizado' && (
+                              <button
+                                type="button"
+                                className="btn btn-success"
+                                disabled={salvando}
+                                onClick={() =>
+                                  void handleConcluirAtendimento(item)
+                                }
+                              >
+                                Concluir
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="btn"
+                              disabled={salvando}
+                              onClick={() =>
+                                void handleReagendarMaisUmDia(item)
+                              }
+                            >
+                              +1 dia
+                            </button>
+                            {linkZap && (
+                              <a
+                                href={linkZap}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="btn"
+                                style={{ textDecoration: 'none' }}
+                              >
+                                WhatsApp
+                              </a>
+                            )}
                             <button
                               type="button"
                               className="btn"

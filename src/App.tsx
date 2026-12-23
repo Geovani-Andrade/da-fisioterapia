@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { AgendaView } from './components/AgendaView';
 import { LoginView } from './components/LoginView';
@@ -27,10 +27,27 @@ interface ContatoFisioterapeuta {
   whatsapp: string | null;
 }
 
+interface PacienteBuscaRapida {
+  id: string;
+  nome_completo: string;
+  telefone?: string | null;
+}
+
 const PHI = 1.618;
 const EMAIL_DEV = 'geovani.95.ga@gmail.com';
 const CHAVE_ABA_STORAGE = 'da_fisio_aba_ativa_v1';
 const CHAVE_MENU_MOBILE_STORAGE = 'da_fisio_menu_mobile_v1';
+
+const TITULOS_ABAS: Record<AbaAtiva, string> = {
+  cadastro: 'Cadastro & Prontuários',
+  financeiro: 'Controle Financeiro',
+  agenda: 'Agenda / Calendário',
+  tributario: 'Simulador PF x PJ',
+  mural: 'Mural da Clínica',
+  whatsapp: 'WhatsApp',
+  notas_fiscais: 'Notas Fiscais',
+  login: 'Entrar',
+};
 
 const TODAS_ABAS: AbaAtiva[] = [
   'cadastro',
@@ -138,6 +155,25 @@ export function App() {
   const [abaAtiva, setAbaAtiva] = useState<AbaAtiva>(
     () => lerAbaSalva() ?? 'mural',
   );
+
+  // UX: Busca rápida (Ctrl/Cmd + K) e toast discreto
+  const [buscaAberta, setBuscaAberta] = useState(false);
+  const [termoBusca, setTermoBusca] = useState('');
+  const [pacientesBusca, setPacientesBusca] = useState<PacienteBuscaRapida[]>(
+    [],
+  );
+  const [carregandoBusca, setCarregandoBusca] = useState(false);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  function mostrarToast(msg: string) {
+    setToastMsg(msg);
+  }
+
+  useEffect(() => {
+    if (!toastMsg) return;
+    const timer = window.setTimeout(() => setToastMsg(null), 3200);
+    return () => window.clearTimeout(timer);
+  }, [toastMsg]);
 
   function atualizarAba(novaAba: AbaAtiva) {
     setAbaAtiva(novaAba);
@@ -345,6 +381,52 @@ export function App() {
     (perfilEfetivo === 'fisioterapeuta' || perfilEfetivo === 'dev');
   const ehPaciente = estaLogado && perfilEfetivo === 'paciente';
 
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        if (!ehFisioterapeuta) return;
+        e.preventDefault();
+        setBuscaAberta((prev) => !prev);
+      } else if (e.key === 'Escape') {
+        setBuscaAberta(false);
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [ehFisioterapeuta]);
+
+  useEffect(() => {
+    if (!buscaAberta || !ehFisioterapeuta) return;
+    let ativo = true;
+
+    async function buscar() {
+      setCarregandoBusca(true);
+      const q = termoBusca.trim();
+      const queryBuilder = supabase
+        .from('pacientes')
+        .select('id, nome_completo, telefone')
+        .order('nome_completo', { ascending: true })
+        .limit(8);
+
+      const { data } = q
+        ? await queryBuilder.ilike('nome_completo', `%${q}%`)
+        : await queryBuilder;
+
+      if (ativo) {
+        setPacientesBusca(data ?? []);
+        setCarregandoBusca(false);
+      }
+    }
+
+    const handle = window.setTimeout(() => void buscar(), 160);
+    return () => {
+      ativo = false;
+      window.clearTimeout(handle);
+    };
+  }, [buscaAberta, termoBusca, ehFisioterapeuta]);
+
+  const resultadosBusca = useMemo(() => pacientesBusca, [pacientesBusca]);
+
   function alterarVisaoDev(novaVisao: VisaoAtiva) {
     setVisaoSimulada(novaVisao);
     if (novaVisao === 'paciente') {
@@ -352,6 +434,7 @@ export function App() {
     } else {
       atualizarAba(abaAtiva === 'login' ? 'cadastro' : abaAtiva);
     }
+    mostrarToast(`Visão alterada para ${novaVisao}`);
   }
 
   function podeAcessarAba(destino: AbaAtiva): boolean {
@@ -395,6 +478,7 @@ export function App() {
   async function handleLogout() {
     await supabase.auth.signOut();
     atualizarAba('mural');
+    mostrarToast('Sessão encerrada.');
     if (isMobile) {
       atualizarMenuMobile(true);
     }
@@ -725,17 +809,56 @@ export function App() {
 
       {mostrarConteudo && (
         <main className="main-content">
-          {isMobile && (
-            <div className="mobile-back-bar">
-              <button
-                type="button"
-                className="btn"
-                onClick={() => atualizarMenuMobile(true)}
-              >
-                ← Voltar ao menu
-              </button>
+          <div
+            className="mobile-back-bar"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '12px',
+              marginBottom: '12px',
+              flexWrap: 'wrap',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              {isMobile && (
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => atualizarMenuMobile(true)}
+                >
+                  ← Voltar ao menu
+                </button>
+              )}
+              <strong style={{ fontSize: '1rem' }}>
+                {TITULOS_ABAS[abaAtiva]}
+              </strong>
             </div>
-          )}
+
+            {ehFisioterapeuta && (
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    setTermoBusca('');
+                    setBuscaAberta(true);
+                  }}
+                >
+                  🔎 Buscar paciente (Ctrl+K)
+                </button>
+                <a
+                  href="https://t.me/dafisioterapia_bot"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="btn"
+                  style={{ textDecoration: 'none' }}
+                >
+                  🤖 Telegram Bot
+                </a>
+              </div>
+            )}
+          </div>
 
           {carregandoSessao ? (
             <p>Verificando sessão...</p>
@@ -775,6 +898,155 @@ export function App() {
             </>
           )}
         </main>
+      )}
+
+      {buscaAberta && ehFisioterapeuta && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Busca rápida de pacientes"
+          onClick={() => setBuscaAberta(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.55)',
+            display: 'flex',
+            alignItems: 'flex-start',
+            justifyContent: 'center',
+            padding: '72px 16px 16px',
+            zIndex: 60,
+          }}
+        >
+          <div
+            className="card"
+            onClick={(e) => e.stopPropagation()}
+            style={{ width: '100%', maxWidth: '520px', margin: 0 }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '8px',
+                marginBottom: '10px',
+              }}
+            >
+              <strong>Busca rápida de pacientes</strong>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setBuscaAberta(false)}
+              >
+                ESC
+              </button>
+            </div>
+
+            <input
+              autoFocus
+              type="search"
+              value={termoBusca}
+              onChange={(e) => setTermoBusca(e.target.value)}
+              placeholder="Digite o nome do paciente..."
+              style={{
+                width: '100%',
+                padding: '10px 12px',
+                borderRadius: '10px',
+                border: '1px solid var(--border, #cbd5e1)',
+                marginBottom: '10px',
+              }}
+            />
+
+            {carregandoBusca ? (
+              <p style={{ margin: 0, color: 'var(--muted)' }}>Buscando...</p>
+            ) : resultadosBusca.length === 0 ? (
+              <p style={{ margin: 0, color: 'var(--muted)' }}>
+                Nenhum paciente encontrado.
+              </p>
+            ) : (
+              <div style={{ display: 'grid', gap: '8px' }}>
+                {resultadosBusca.map((p) => {
+                  const telLimpo = p.telefone
+                    ? limparTelefoneWhatsApp(p.telefone)
+                    : '';
+                  return (
+                    <div
+                      key={p.id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                        padding: '8px 10px',
+                        borderRadius: '10px',
+                        border: '1px solid var(--border, #e2e8f0)',
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontWeight: 600 }}>{p.nome_completo}</div>
+                        <div style={{ fontSize: '0.8rem', color: 'var(--muted)' }}>
+                          {p.telefone || 'Sem telefone'}
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', gap: '6px' }}>
+                        <button
+                          type="button"
+                          className="btn"
+                          onClick={() => {
+                            selecionarAba('cadastro');
+                            setBuscaAberta(false);
+                          }}
+                        >
+                          Cadastro
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          onClick={() => {
+                            selecionarAba('agenda');
+                            setBuscaAberta(false);
+                          }}
+                        >
+                          Agenda
+                        </button>
+                        {telLimpo && (
+                          <a
+                            href={`https://wa.me/${telLimpo}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="btn btn-success"
+                            style={{ textDecoration: 'none' }}
+                          >
+                            Zap
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {toastMsg && (
+        <div
+          role="status"
+          style={{
+            position: 'fixed',
+            bottom: '18px',
+            right: '18px',
+            background: '#0f172a',
+            color: '#fff',
+            padding: '10px 14px',
+            borderRadius: '12px',
+            fontSize: '0.88rem',
+            zIndex: 70,
+            boxShadow: '0 10px 25px rgba(0, 0, 0, 0.25)',
+          }}
+        >
+          {toastMsg}
+        </div>
       )}
     </div>
   );

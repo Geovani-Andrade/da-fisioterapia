@@ -19,6 +19,7 @@ export type NovoPaciente = Omit<Paciente, 'id' | 'criado_em'>;
 export interface Atendimento {
   id: string;
   paciente_id: string;
+  paciente_telefone?: string | null;
   data_hora: string;
   duracao_minutos?: number;
   tipo_atendimento: TipoAtendimento;

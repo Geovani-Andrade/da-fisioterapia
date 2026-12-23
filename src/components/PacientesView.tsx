@@ -15,6 +15,8 @@ import type {
 
 type ModoPacientesView = 'cadastro' | 'financeiro' | 'todos';
 type TipoLancamentoSessao = 'a_receber' | 'paga';
+type FiltroStatusPaciente = 'todos' | 'ativos' | 'inativos';
+type FiltroTipoPaciente = 'todos' | TipoAtendimento;
 
 interface PacientesViewProps {
   modo?: ModoPacientesView;
@@ -55,6 +57,18 @@ function formatarNomeExibicao(nome: string): string {
     .join(' ');
 }
 
+function montarLinkWhatsApp(
+  telefone: string | null | undefined,
+  nome: string,
+): string | null {
+  if (!telefone) return null;
+  let digitos = telefone.replace(/\D/g, '');
+  if (digitos.length < 10) return null;
+  if (!digitos.startsWith('55')) digitos = `55${digitos}`;
+  const msg = `Olá, ${formatarNomeExibicao(nome)}! Tudo bem? Aqui é da DA Fisioterapia.`;
+  return `https://wa.me/${digitos}?text=${encodeURIComponent(msg)}`;
+}
+
 function descreverSessoesPaciente(p: ResumoFinanceiroPaciente): string {
   const realizadas = Number(p.total_sessoes_realizadas ?? 0);
   const pagas = Number(p.sessoes_pagas ?? 0);
@@ -71,7 +85,12 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
   const [mensagemSucesso, setMensagemSucesso] = useState<string | null>(null);
+
   const [buscaPaciente, setBuscaPaciente] = useState('');
+  const [filtroStatus, setFiltroStatus] =
+    useState<FiltroStatusPaciente>('todos');
+  const [filtroTipo, setFiltroTipo] = useState<FiltroTipoPaciente>('todos');
+
   const [buscaFinanceiro, setBuscaFinanceiro] = useState('');
   const [acaoFinanceiraId, setAcaoFinanceiraId] = useState<string | null>(null);
 
@@ -146,15 +165,23 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
 
   const pacientesFiltrados = useMemo(() => {
     const termo = buscaPaciente.trim().toLowerCase();
-    if (!termo) return pacientesCadastro;
 
     return pacientesCadastro.filter((p) => {
+      if (filtroStatus === 'ativos' && !p.ativo) return false;
+      if (filtroStatus === 'inativos' && p.ativo) return false;
+      if (filtroTipo !== 'todos' && p.tipo_atendimento !== filtroTipo) {
+        return false;
+      }
+
+      if (!termo) return true;
       const nome = p.nome_completo.toLowerCase();
       const tel = (p.telefone ?? '').toLowerCase();
       const tipo = formatarTipoAtendimento(p.tipo_atendimento).toLowerCase();
-      return nome.includes(termo) || tel.includes(termo) || tipo.includes(termo);
+      return (
+        nome.includes(termo) || tel.includes(termo) || tipo.includes(termo)
+      );
     });
-  }, [pacientesCadastro, buscaPaciente]);
+  }, [pacientesCadastro, buscaPaciente, filtroStatus, filtroTipo]);
 
   const resumoFiltrados = useMemo(() => {
     const termo = buscaFinanceiro.trim().toLowerCase();
@@ -417,9 +444,9 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
   const mostrarCadastro = modo === 'cadastro' || modo === 'todos';
   const mostrarFinanceiro = modo === 'financeiro' || modo === 'todos';
 
-  const espacoAureoBase = Math.round(10 * PHI); // ~16px
-  const espacoAureoMaior = Math.round(16 * PHI); // ~26px
-  const larguraCentralAureaPct = `${(100 / PHI).toFixed(1)}%`; // ~61.8%
+  const espacoAureoBase = Math.round(10 * PHI);
+  const espacoAureoMaior = Math.round(16 * PHI);
+  const larguraCentralAureaPct = `${(100 / PHI).toFixed(1)}%`;
 
   return (
     <section>
@@ -434,7 +461,8 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
           </h2>
           {mostrarCadastro && (
             <p className="page-subtitle">
-              Cadastre pacientes, acompanhe atendimentos domiciliares ou na clínica e consulte observações.
+              Cadastre pacientes, acompanhe atendimentos domiciliares ou na
+              clínica e consulte observações.
             </p>
           )}
         </div>
@@ -669,14 +697,41 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
           <div className="card-header-row">
             <h3>Pacientes Cadastrados</h3>
             {pacientesCadastro.length > 0 && (
-              <div className="search-box">
-                <input
-                  type="search"
-                  value={buscaPaciente}
-                  onChange={(e) => setBuscaPaciente(e.target.value)}
-                  placeholder="Buscar por nome, telefone ou tipo..."
-                  aria-label="Buscar paciente"
-                />
+              <div
+                className="actions-group"
+                style={{ flexWrap: 'wrap', gap: '8px' }}
+              >
+                <select
+                  aria-label="Filtrar por status"
+                  value={filtroStatus}
+                  onChange={(e) =>
+                    setFiltroStatus(e.target.value as FiltroStatusPaciente)
+                  }
+                >
+                  <option value="todos">Status: Todos</option>
+                  <option value="ativos">Ativos</option>
+                  <option value="inativos">Inativos</option>
+                </select>
+                <select
+                  aria-label="Filtrar por tipo de atendimento"
+                  value={filtroTipo}
+                  onChange={(e) =>
+                    setFiltroTipo(e.target.value as FiltroTipoPaciente)
+                  }
+                >
+                  <option value="todos">Tipo: Todos</option>
+                  <option value="clinica">Clínica</option>
+                  <option value="domiciliar">Domiciliar</option>
+                </select>
+                <div className="search-box">
+                  <input
+                    type="search"
+                    value={buscaPaciente}
+                    onChange={(e) => setBuscaPaciente(e.target.value)}
+                    placeholder="Buscar por nome, telefone ou tipo..."
+                    aria-label="Buscar paciente"
+                  />
+                </div>
               </div>
             )}
           </div>
@@ -686,54 +741,73 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
           ) : pacientesCadastro.length === 0 ? (
             <p>Nenhum paciente cadastrado ainda.</p>
           ) : pacientesFiltrados.length === 0 ? (
-            <p>Nenhum paciente encontrado para &ldquo;{buscaPaciente}&rdquo;.</p>
+            <p>
+              Nenhum paciente encontrado com os filtros atuais
+              {buscaPaciente ? ` (“${buscaPaciente}”)` : ''}.
+            </p>
           ) : (
             <>
               <div className="patient-cards-mobile">
-                {pacientesFiltrados.map((p) => (
-                  <article key={p.id} className="patient-item-card">
-                    <div className="patient-item-top">
-                      <div>
-                        <strong className="patient-item-name">
-                          {formatarNomeExibicao(p.nome_completo)}
-                        </strong>
-                        <span className="patient-item-meta">
-                          {formatarTipoAtendimento(p.tipo_atendimento)} •{' '}
-                          {p.telefone || 'Sem telefone'}
+                {pacientesFiltrados.map((p) => {
+                  const linkZap = montarLinkWhatsApp(p.telefone, p.nome_completo);
+                  return (
+                    <article key={p.id} className="patient-item-card">
+                      <div className="patient-item-top">
+                        <div>
+                          <strong className="patient-item-name">
+                            {formatarNomeExibicao(p.nome_completo)}
+                          </strong>
+                          <span className="patient-item-meta">
+                            {formatarTipoAtendimento(p.tipo_atendimento)} •{' '}
+                            {p.telefone || 'Sem telefone'}
+                          </span>
+                        </div>
+                        <span
+                          className={`badge ${
+                            p.ativo ? 'badge-realizado' : 'badge-cancelado'
+                          }`}
+                        >
+                          {p.ativo ? 'Ativo' : 'Inativo'}
                         </span>
                       </div>
-                      <span
-                        className={`badge ${
-                          p.ativo ? 'badge-realizado' : 'badge-cancelado'
-                        }`}
-                      >
-                        {p.ativo ? 'Ativo' : 'Inativo'}
-                      </span>
-                    </div>
 
-                    <div className="patient-item-details">
-                      <span>
-                        <strong>Sessão:</strong> {formatarMoeda(p.valor_sessao)}
-                      </span>
-                      {p.tipo_atendimento === 'domiciliar' && p.endereco && (
+                      <div className="patient-item-details">
                         <span>
-                          <strong>Endereço:</strong> {p.endereco}
+                          <strong>Sessão:</strong> {formatarMoeda(p.valor_sessao)}
                         </span>
-                      )}
-                      {p.observacoes && (
-                        <p className="patient-item-obs">{p.observacoes}</p>
-                      )}
-                    </div>
+                        {p.tipo_atendimento === 'domiciliar' && p.endereco && (
+                          <span>
+                            <strong>Endereço:</strong> {p.endereco}
+                          </span>
+                        )}
+                        {p.observacoes && (
+                          <p className="patient-item-obs">{p.observacoes}</p>
+                        )}
+                      </div>
 
-                    <button
-                      type="button"
-                      className="btn patient-item-btn"
-                      onClick={() => iniciarEdicao(p)}
-                    >
-                      Editar / Ver Obs.
-                    </button>
-                  </article>
-                ))}
+                      <div className="actions-group">
+                        <button
+                          type="button"
+                          className="btn patient-item-btn"
+                          onClick={() => iniciarEdicao(p)}
+                        >
+                          Editar / Ver Obs.
+                        </button>
+                        {linkZap && (
+                          <a
+                            href={linkZap}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="btn"
+                            style={{ textDecoration: 'none' }}
+                          >
+                            WhatsApp
+                          </a>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
               </div>
 
               <div className="table-wrap patient-table-desktop">
@@ -750,35 +824,56 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
                     </tr>
                   </thead>
                   <tbody>
-                    {pacientesFiltrados.map((p) => (
-                      <tr key={p.id}>
-                        <td>
-                          <strong>{formatarNomeExibicao(p.nome_completo)}</strong>
-                        </td>
-                        <td>{p.telefone || '—'}</td>
-                        <td>{formatarTipoAtendimento(p.tipo_atendimento)}</td>
-                        <td>{formatarMoeda(p.valor_sessao)}</td>
-                        <td>
-                          <span
-                            className={`badge ${
-                              p.ativo ? 'badge-realizado' : 'badge-cancelado'
-                            }`}
-                          >
-                            {p.ativo ? 'Ativo' : 'Inativo'}
-                          </span>
-                        </td>
-                        <td>{p.observacoes || '—'}</td>
-                        <td>
-                          <button
-                            type="button"
-                            className="btn"
-                            onClick={() => iniciarEdicao(p)}
-                          >
-                            Editar / Ver Obs.
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                    {pacientesFiltrados.map((p) => {
+                      const linkZap = montarLinkWhatsApp(
+                        p.telefone,
+                        p.nome_completo,
+                      );
+                      return (
+                        <tr key={p.id}>
+                          <td>
+                            <strong>
+                              {formatarNomeExibicao(p.nome_completo)}
+                            </strong>
+                          </td>
+                          <td>{p.telefone || '—'}</td>
+                          <td>{formatarTipoAtendimento(p.tipo_atendimento)}</td>
+                          <td>{formatarMoeda(p.valor_sessao)}</td>
+                          <td>
+                            <span
+                              className={`badge ${
+                                p.ativo ? 'badge-realizado' : 'badge-cancelado'
+                              }`}
+                            >
+                              {p.ativo ? 'Ativo' : 'Inativo'}
+                            </span>
+                          </td>
+                          <td>{p.observacoes || '—'}</td>
+                          <td>
+                            <div className="actions-group">
+                              <button
+                                type="button"
+                                className="btn"
+                                onClick={() => iniciarEdicao(p)}
+                              >
+                                Editar / Ver Obs.
+                              </button>
+                              {linkZap && (
+                                <a
+                                  href={linkZap}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="btn"
+                                  style={{ textDecoration: 'none' }}
+                                >
+                                  WhatsApp
+                                </a>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -953,10 +1048,7 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
           ) : pacientesResumo.length === 0 ? (
             <div className="card">Nenhum paciente cadastrado ainda.</div>
           ) : (
-            <div
-              className="card"
-              style={{ padding: `${espacoAureoBase}px` }}
-            >
+            <div className="card" style={{ padding: `${espacoAureoBase}px` }}>
               <div
                 className="card-header-row"
                 style={{
@@ -980,7 +1072,8 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
 
               {resumoFiltrados.length === 0 ? (
                 <p style={{ textAlign: 'center' }}>
-                  Nenhum paciente encontrado para &ldquo;{buscaFinanceiro}&rdquo;.
+                  Nenhum paciente encontrado para &ldquo;{buscaFinanceiro}
+                  &rdquo;.
                 </p>
               ) : isMobile ? (
                 <div style={{ display: 'grid', gap: `${espacoAureoBase}px` }}>
@@ -1150,7 +1243,9 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
                 marginTop: `${espacoAureoMaior}px`,
               }}
             >
-              <h3 style={{ marginTop: 0 }}>Como Funciona o Controle de Sessões</h3>
+              <h3 style={{ marginTop: 0 }}>
+                Como Funciona o Controle de Sessões
+              </h3>
               <p style={{ marginTop: 0, marginBottom: '6px' }}>
                 Use o <strong>Lançamento Rápido</strong> para registrar várias
                 sessões de uma vez ou os botões <strong>+ 1 A Receber</strong> e{' '}
