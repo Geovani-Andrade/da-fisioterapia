@@ -2,10 +2,14 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   atualizarPaciente,
   cadastrarPaciente,
+  listarAtendimentosMes,
   listarPacientes,
+  listarPendenciasFinanceiras,
   listarResumoFinanceiroPacientes,
   quitarProximaSessaoPendente,
   registrarAtendimento,
+  type AtendimentoAgenda,
+  type PendenciaFinanceira,
 } from '../services/clinicaService';
 import type {
   Paciente,
@@ -19,14 +23,6 @@ type FiltroPaciente = 'todos' | 'ativos' | 'domiciliar' | 'saldo';
 
 interface PacientesViewProps {
   modo?: ModoPacientesView;
-}
-
-const BREAKPOINT_MOBILE = 820;
-const PHI = 1.618;
-
-function verificarTelaMobile(): boolean {
-  if (typeof window === 'undefined') return false;
-  return window.innerWidth <= BREAKPOINT_MOBILE;
 }
 
 function formatarMoeda(valor: number): string {
@@ -68,6 +64,36 @@ function montarLinkWhatsApp(
   return `https://wa.me/${digitos}?text=${encodeURIComponent(msg)}`;
 }
 
+function montarLinkWhatsAppCobranca(
+  telefone: string | null | undefined,
+  nome: string,
+  valorAberto: number,
+): string | null {
+  if (!telefone) return null;
+  let digitos = telefone.replace(/\D/g, '');
+  if (digitos.length < 10) return null;
+  if (!digitos.startsWith('55')) digitos = `55${digitos}`;
+  const primeiroNome = formatarNomeExibicao(nome).split(/\s+/)[0];
+  const msg =
+    `Olá, ${primeiroNome}! Tudo bem? Aqui é da DA Fisioterapia. ` +
+    `Passando para lembrar que há ${formatarMoeda(valorAberto)} em aberto ` +
+    `das sessões. Qualquer dúvida me chama por aqui. Obrigado!`;
+  return `https://wa.me/${digitos}?text=${encodeURIComponent(msg)}`;
+}
+
+function formatarMesAno(ano: number, mesIndexZero: number): string {
+  return new Date(ano, mesIndexZero, 1).toLocaleDateString('pt-BR', {
+    month: 'long',
+    year: 'numeric',
+  });
+}
+
+function diasDesde(dataIso: string): number | null {
+  const ms = Date.now() - new Date(dataIso).getTime();
+  if (Number.isNaN(ms) || ms < 0) return null;
+  return Math.floor(ms / (1000 * 60 * 60 * 24));
+}
+
 function normalizarTexto(texto: string): string {
   return texto
     .normalize('NFD')
@@ -92,7 +118,6 @@ function descreverSessoesPaciente(p: ResumoFinanceiroPaciente): string {
 }
 
 export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
-  const [isMobile, setIsMobile] = useState<boolean>(() => verificarTelaMobile());
   const [pacientesResumo, setPacientesResumo] = useState<
     ResumoFinanceiroPaciente[]
   >([]);
@@ -109,6 +134,17 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
 
   const [buscaFinanceiro, setBuscaFinanceiro] = useState('');
   const [acaoFinanceiraId, setAcaoFinanceiraId] = useState<string | null>(null);
+  const [mostrarFormLancamento, setMostrarFormLancamento] = useState(false);
+  const [mesFinanceiro, setMesFinanceiro] = useState(() => {
+    const agora = new Date();
+    return { ano: agora.getFullYear(), mes: agora.getMonth() };
+  });
+  const [atendimentosMes, setAtendimentosMes] = useState<AtendimentoAgenda[]>(
+    [],
+  );
+  const [carregandoMes, setCarregandoMes] = useState(false);
+  const [erroMes, setErroMes] = useState<string | null>(null);
+  const [pendencias, setPendencias] = useState<PendenciaFinanceira[]>([]);
 
   // Lançamento rápido em lote/formulário
   const [pacienteLancamentoId, setPacienteLancamentoId] = useState('');
@@ -141,15 +177,7 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
   const [editAtivo, setEditAtivo] = useState(true);
   const [salvandoEdicao, setSalvandoEdicao] = useState(false);
 
-  useEffect(() => {
-    function handleResize() {
-      setIsMobile(verificarTelaMobile());
-    }
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
-
-  async function carregarDados() {
+  async function carregarDados(): Promise<ResumoFinanceiroPaciente[]> {
     try {
       setCarregando(true);
       setErro(null);
@@ -157,6 +185,10 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
         listarResumoFinanceiroPacientes(),
         listarPacientes(),
       ]);
+      if (modo !== 'cadastro') {
+        // Idade das pendências é complemento: se falhar, a tela segue sem ela.
+        setPendencias(await listarPendenciasFinanceiras().catch(() => []));
+      }
       setPacientesResumo(listaResumo);
       setPacientesCadastro(listaCompleta);
       if (listaResumo.length > 0) {
@@ -166,14 +198,36 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
             : listaResumo[0].id,
         );
       }
+      return listaResumo;
     } catch (err) {
       setErro(
         err instanceof Error ? err.message : 'Erro ao carregar pacientes.',
       );
+      return [];
     } finally {
       setCarregando(false);
     }
   }
+
+  async function carregarMes(ano: number, mes: number) {
+    try {
+      setCarregandoMes(true);
+      setErroMes(null);
+      setAtendimentosMes(await listarAtendimentosMes(ano, mes));
+    } catch (err) {
+      setErroMes(
+        err instanceof Error ? err.message : 'Erro ao carregar o mês.',
+      );
+    } finally {
+      setCarregandoMes(false);
+    }
+  }
+
+  useEffect(() => {
+    if (modo === 'cadastro') return;
+    void carregarMes(mesFinanceiro.ano, mesFinanceiro.mes);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mesFinanceiro, modo]);
 
   useEffect(() => {
     void carregarDados();
@@ -211,17 +265,6 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
     });
   }, [pacientesCadastro, buscaPaciente, filtroPaciente, resumoPorId]);
 
-  const resumoFiltrados = useMemo(() => {
-    const termo = buscaFinanceiro.trim().toLowerCase();
-    if (!termo) return pacientesResumo;
-
-    return pacientesResumo.filter((p) => {
-      const nome = p.nome_completo.toLowerCase();
-      const tipo = formatarTipoAtendimento(p.tipo_atendimento).toLowerCase();
-      return nome.includes(termo) || tipo.includes(termo);
-    });
-  }, [pacientesResumo, buscaFinanceiro]);
-
   const resumoCadastro = useMemo(() => {
     const total = pacientesCadastro.length;
     const ativos = pacientesCadastro.filter((p) => p.ativo).length;
@@ -231,25 +274,88 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
     return { total, ativos, domiciliares };
   }, [pacientesCadastro]);
 
-  const totaisGerais = useMemo(() => {
-    return pacientesResumo.reduce(
-      (acc, p) => {
-        acc.realizadas += Number(p.total_sessoes_realizadas ?? 0);
-        acc.pagas += Number(p.sessoes_pagas ?? 0);
-        acc.aReceberQtd += Number(p.sessoes_a_receber ?? 0);
-        acc.valorAReceber += Number(p.valor_a_receber ?? 0);
-        acc.valorRecebido += Number(p.valor_recebido ?? 0);
-        return acc;
-      },
-      {
-        realizadas: 0,
-        pagas: 0,
-        aReceberQtd: 0,
-        valorAReceber: 0,
-        valorRecebido: 0,
-      },
-    );
+
+  const devedores = useMemo(() => {
+    return pacientesResumo
+      .filter((item) => Number(item.valor_a_receber ?? 0) > 0)
+      .sort(
+        (a, b) =>
+          Number(b.valor_a_receber ?? 0) - Number(a.valor_a_receber ?? 0),
+      );
   }, [pacientesResumo]);
+
+  const pendenciaMaisAntigaPorPaciente = useMemo(() => {
+    const mapa = new Map<string, PendenciaFinanceira>();
+    // pendencias já vêm da mais antiga para a mais nova
+    for (const pendencia of pendencias) {
+      if (!mapa.has(pendencia.paciente_id)) {
+        mapa.set(pendencia.paciente_id, pendencia);
+      }
+    }
+    return mapa;
+  }, [pendencias]);
+
+  const telefonePorPaciente = useMemo(() => {
+    const mapa = new Map<string, string | null>();
+    for (const item of pacientesCadastro) mapa.set(item.id, item.telefone);
+    return mapa;
+  }, [pacientesCadastro]);
+
+  const termoBuscaFinanceiro = normalizarTexto(buscaFinanceiro);
+
+  const resultadosBuscaFinanceiro = useMemo(() => {
+    if (!termoBuscaFinanceiro) return [];
+    const encontrados = pacientesResumo.filter((item) =>
+      normalizarTexto(item.nome_completo).includes(termoBuscaFinanceiro),
+    );
+    return encontrados.sort((a, b) => {
+      const saldoA = Number(a.valor_a_receber ?? 0);
+      const saldoB = Number(b.valor_a_receber ?? 0);
+      if (saldoB !== saldoA) return saldoB - saldoA;
+      return a.nome_completo.localeCompare(b.nome_completo, 'pt-BR');
+    });
+  }, [pacientesResumo, termoBuscaFinanceiro]);
+
+  const totaisMes = useMemo(() => {
+    const agora = Date.now();
+    let recebido = 0;
+    let aReceber = 0;
+    let sessoes = 0;
+    for (const atendimento of atendimentosMes) {
+      if (
+        atendimento.status === 'cancelado' ||
+        atendimento.status === 'faltou'
+      ) {
+        continue;
+      }
+      sessoes += 1;
+      const valor = Number(atendimento.valor ?? 0);
+      if (atendimento.pago) {
+        recebido += valor;
+      } else if (new Date(atendimento.data_hora).getTime() <= agora) {
+        aReceber += valor;
+      }
+    }
+    return { recebido, aReceber, sessoes };
+  }, [atendimentosMes]);
+
+  const ehMesAtual = useMemo(() => {
+    const agora = new Date();
+    return (
+      mesFinanceiro.ano === agora.getFullYear() &&
+      mesFinanceiro.mes === agora.getMonth()
+    );
+  }, [mesFinanceiro]);
+
+  function mudarMesFinanceiro(delta: number) {
+    setMesFinanceiro((atual) => {
+      const data = new Date(atual.ano, atual.mes + delta, 1);
+      const agora = new Date();
+      const limite = new Date(agora.getFullYear(), agora.getMonth(), 1);
+      if (data > limite) return atual;
+      return { ano: data.getFullYear(), mes: data.getMonth() };
+    });
+  }
 
   const pacienteSelecionadoLancamento = useMemo(() => {
     return (
@@ -434,7 +540,9 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
         `${quantidadeLancamento} sessão(ões) ${rotuloTipo} registrada(s) para ${formatarNomeExibicao(pacienteSelecionadoLancamento.nome_completo)}.`,
       );
       setQuantidadeLancamentoTexto('1');
+      setMostrarFormLancamento(false);
       await carregarDados();
+      await carregarMes(mesFinanceiro.ano, mesFinanceiro.mes);
     } catch (err) {
       setErro(
         err instanceof Error ? err.message : 'Erro ao registrar sessões.',
@@ -456,6 +564,7 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
         `Sessão a receber adicionada para ${formatarNomeExibicao(paciente.nome_completo)}.`,
       );
       await carregarDados();
+      await carregarMes(mesFinanceiro.ano, mesFinanceiro.mes);
     } catch (err) {
       setErro(
         err instanceof Error ? err.message : 'Erro ao lançar sessão a receber.',
@@ -465,24 +574,35 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
     }
   }
 
-  async function handleSessaoPaga(paciente: ResumoFinanceiroPaciente) {
+  async function handleReceberSessao(paciente: ResumoFinanceiroPaciente) {
     try {
       setAcaoFinanceiraId(paciente.id);
       setErro(null);
       setMensagemSucesso(null);
 
-      const eraPendente = Number(paciente.sessoes_a_receber ?? 0) > 0;
-      await adicionarSessoes(paciente, 'paga', 1);
+      const resultado = await quitarProximaSessaoPendente(paciente);
+      const nome = formatarNomeExibicao(paciente.nome_completo);
+      const listaAtualizada = await carregarDados();
+      await carregarMes(mesFinanceiro.ano, mesFinanceiro.mes);
 
-      setMensagemSucesso(
-        eraPendente
-          ? `Uma sessão pendente de ${formatarNomeExibicao(paciente.nome_completo)} foi marcada como paga.`
-          : `Sessão paga adicionada para ${formatarNomeExibicao(paciente.nome_completo)}.`,
+      const saldoAgora = Number(
+        listaAtualizada.find((item) => item.id === paciente.id)
+          ?.valor_a_receber ?? 0,
       );
-      await carregarDados();
+      if (resultado === 'quitada') {
+        setMensagemSucesso(
+          saldoAgora > 0
+            ? `Recebido: 1 sessão de ${nome} foi marcada como paga. Saldo em aberto agora: ${formatarMoeda(saldoAgora)}.`
+            : `Recebido: 1 sessão de ${nome} foi marcada como paga. ${nome} ficou em dia.`,
+        );
+      } else {
+        setMensagemSucesso(
+          `Não havia sessão em aberto de ${nome}; registrei 1 sessão paga adiantada.`,
+        );
+      }
     } catch (err) {
       setErro(
-        err instanceof Error ? err.message : 'Erro ao registrar sessão paga.',
+        err instanceof Error ? err.message : 'Erro ao receber sessão.',
       );
     } finally {
       setAcaoFinanceiraId(null);
@@ -492,16 +612,107 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
   const mostrarCadastro = modo === 'cadastro' || modo === 'todos';
   const mostrarFinanceiro = modo === 'financeiro' || modo === 'todos';
 
-  const espacoAureoBase = Math.round(10 * PHI);
-  const espacoAureoMaior = Math.round(16 * PHI);
-  const larguraCentralAureaPct = `${(100 / PHI).toFixed(1)}%`;
-
   const chipsFiltro: Array<{ valor: FiltroPaciente; rotulo: string }> = [
     { valor: 'todos', rotulo: 'Todos' },
     { valor: 'ativos', rotulo: 'Ativos' },
     { valor: 'domiciliar', rotulo: 'Domiciliar' },
     { valor: 'saldo', rotulo: 'Com saldo a receber' },
   ];
+
+
+  function renderCartaoDevedor(p: ResumoFinanceiroPaciente) {
+    const ocupada = acaoFinanceiraId === p.id;
+    const valorAberto = Number(p.valor_a_receber ?? 0);
+    const qtdAberto = Number(p.sessoes_a_receber ?? 0);
+    const maisAntiga = pendenciaMaisAntigaPorPaciente.get(p.id);
+    const dias = maisAntiga ? diasDesde(maisAntiga.data_hora) : null;
+    const linkZap = montarLinkWhatsAppCobranca(
+      p.telefone ?? telefonePorPaciente.get(p.id),
+      p.nome_completo,
+      valorAberto,
+    );
+    return (
+      <article key={p.id} className="fin2-card">
+        <div className="fin2-card-top">
+          <div className="fin2-avatar" aria-hidden="true">
+            {iniciaisPaciente(p.nome_completo)}
+          </div>
+          <div className="fin2-body">
+            <div className="fin2-name-row">
+              <strong className="fin2-name">
+                {formatarNomeExibicao(p.nome_completo)}
+              </strong>
+              <span className="fin2-debt">{formatarMoeda(valorAberto)}</span>
+            </div>
+            <span className="fin2-meta">
+              {qtdAberto} sessão(ões) em aberto
+              {dias !== null &&
+                (dias === 0
+                  ? ' · mais antiga de hoje'
+                  : dias === 1
+                    ? ' · mais antiga há 1 dia'
+                    : ` · mais antiga há ${dias} dias`)}
+            </span>
+            <div className="fin2-actions">
+              <button
+                type="button"
+                className="btn btn-primary fin2-btn"
+                disabled={ocupada}
+                onClick={() => void handleReceberSessao(p)}
+              >
+                {ocupada ? 'Recebendo...' : 'Receber 1 sessão'}
+              </button>
+              {linkZap && (
+                <a
+                  href={linkZap}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="btn fin2-btn"
+                >
+                  WhatsApp
+                </a>
+              )}
+            </div>
+          </div>
+        </div>
+      </article>
+    );
+  }
+
+  function renderCartaoEmDia(p: ResumoFinanceiroPaciente) {
+    const ocupada = acaoFinanceiraId === p.id;
+    return (
+      <article key={p.id} className="fin2-card">
+        <div className="fin2-card-top">
+          <div className="fin2-avatar" aria-hidden="true">
+            {iniciaisPaciente(p.nome_completo)}
+          </div>
+          <div className="fin2-body">
+            <div className="fin2-name-row">
+              <strong className="fin2-name">
+                {formatarNomeExibicao(p.nome_completo)}
+              </strong>
+              <span className="fin2-pill-ok">Em dia</span>
+            </div>
+            <span className="fin2-meta">
+              {formatarTipoAtendimento(p.tipo_atendimento)} ·{' '}
+              {descreverSessoesPaciente(p)}
+            </span>
+            <div className="fin2-actions">
+              <button
+                type="button"
+                className="btn fin2-btn"
+                disabled={ocupada}
+                onClick={() => void handleSessaoAReceber(p)}
+              >
+                {ocupada ? 'Salvando...' : '+1 a receber'}
+              </button>
+            </div>
+          </div>
+        </div>
+      </article>
+    );
+  }
 
   function renderFormularioEdicao() {
     return (
@@ -602,7 +813,7 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
   }
 
   return (
-    <section className={mostrarCadastro ? 'pac2' : undefined}>
+    <section className={mostrarCadastro ? 'pac2' : 'fin2'}>
       {mostrarCadastro ? (
         <div className="pac2-head">
           <div>
@@ -625,13 +836,7 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
             {mostrarFormNovo ? 'Fechar' : '+ Novo'}
           </button>
         </div>
-      ) : (
-        <div className="page-header">
-          <div>
-            <h2>Controle Financeiro</h2>
-          </div>
-        </div>
-      )}
+      ) : null}
 
       {mensagemSucesso && (
         <div className="alert-success" role="status">
@@ -902,382 +1107,220 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
       )}
 
       {mostrarFinanceiro && (
-        <>
-          {!carregando && pacientesResumo.length > 0 && (
-            <>
-              <form
-                onSubmit={handleLancamentoFormulario}
-                className="card"
-                style={{ padding: `${espacoAureoBase}px` }}
-              >
-                <h3 style={{ textAlign: 'center', marginTop: 0 }}>
-                  Lançamento Rápido de Sessões
-                </h3>
-                <div className="form-grid">
-                  <div className="field">
-                    <label htmlFor="fin-paciente">Paciente</label>
-                    <select
-                      id="fin-paciente"
-                      value={pacienteLancamentoId}
-                      onChange={(e) => setPacienteLancamentoId(e.target.value)}
-                    >
-                      {pacientesResumo.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {formatarNomeExibicao(p.nome_completo)} (
-                          {formatarMoeda(p.valor_sessao)})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="field">
-                    <label htmlFor="fin-tipo">Situação da sessão</label>
-                    <select
-                      id="fin-tipo"
-                      value={tipoLancamento}
-                      onChange={(e) =>
-                        setTipoLancamento(
-                          e.target.value as TipoLancamentoSessao,
-                        )
-                      }
-                    >
-                      <option value="a_receber">A Receber (Pendente)</option>
-                      <option value="paga">Sessão Paga</option>
-                    </select>
-                  </div>
-
-                  <div className="field">
-                    <label htmlFor="fin-qtd">Quantidade de sessões</label>
-                    <input
-                      id="fin-qtd"
-                      type="number"
-                      min={1}
-                      max={50}
-                      value={quantidadeLancamentoTexto}
-                      onChange={(e) =>
-                        setQuantidadeLancamentoTexto(e.target.value)
-                      }
-                    />
-                  </div>
-
-                  <div className="field">
-                    <label>Valor estimado do lançamento</label>
-                    <div
-                      style={{
-                        padding: '10px 12px',
-                        borderRadius: '8px',
-                        backgroundColor: 'var(--bg, #f8fafc)',
-                        border: '1px solid var(--border, #e2e8f0)',
-                        fontWeight: 600,
-                        textAlign: 'center',
-                      }}
-                    >
-                      {pacienteSelecionadoLancamento
-                        ? formatarMoeda(
-                            pacienteSelecionadoLancamento.valor_sessao *
-                              quantidadeLancamento,
-                          )
-                        : formatarMoeda(0)}
-                    </div>
-                  </div>
-                </div>
-
-                <div
-                  className="form-submit-row"
-                  style={{ display: 'flex', justifyContent: 'center' }}
-                >
-                  <button
-                    type="submit"
-                    className={`btn ${
-                      tipoLancamento === 'paga' ? 'btn-success' : 'btn-primary'
-                    }`}
-                    style={{
-                      minWidth: isMobile ? larguraCentralAureaPct : '260px',
-                    }}
-                    disabled={
-                      salvandoLancamento || !pacienteSelecionadoLancamento
-                    }
-                  >
-                    {salvandoLancamento
-                      ? 'Registrando...'
-                      : tipoLancamento === 'paga'
-                        ? `Registrar ${quantidadeLancamento} Sessão(ões) Paga(s)`
-                        : `Registrar ${quantidadeLancamento} Sessão(ões) a Receber`}
-                  </button>
-                </div>
-              </form>
-
-              <div
-                className="summary-grid"
-                style={
-                  isMobile
-                    ? {
-                        gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-                        gap: `${espacoAureoBase}px`,
-                      }
-                    : { gap: `${espacoAureoBase}px` }
-                }
-              >
-                <div className="summary-box" style={{ textAlign: 'center' }}>
-                  <span className="summary-label">Sessões Realizadas</span>
-                  <span className="summary-value">
-                    {totaisGerais.realizadas}
-                  </span>
-                </div>
-                <div className="summary-box" style={{ textAlign: 'center' }}>
-                  <span className="summary-label">Sessões Pagas</span>
-                  <span className="summary-value">{totaisGerais.pagas}</span>
-                </div>
-                <div className="summary-box" style={{ textAlign: 'center' }}>
-                  <span className="summary-label">A Receber (Qtd)</span>
-                  <span className="summary-value">
-                    {totaisGerais.aReceberQtd}
-                  </span>
-                </div>
-                <div className="summary-box" style={{ textAlign: 'center' }}>
-                  <span className="summary-label">Valor Recebido</span>
-                  <span className="summary-value">
-                    {formatarMoeda(totaisGerais.valorRecebido)}
-                  </span>
-                </div>
-                <div
-                  className="summary-box"
-                  style={
-                    isMobile
-                      ? {
-                          gridColumn: '1 / -1',
-                          width: larguraCentralAureaPct,
-                          justifySelf: 'center',
-                          textAlign: 'center',
-                        }
-                      : { textAlign: 'center' }
-                  }
-                >
-                  <span className="summary-label">Valor a Receber</span>
-                  <span className="summary-value">
-                    {formatarMoeda(totaisGerais.valorAReceber)}
-                  </span>
-                </div>
-              </div>
-            </>
-          )}
-
-          {carregando ? (
-            <div className="card">Carregando financeiro...</div>
-          ) : pacientesResumo.length === 0 ? (
-            <div className="card">Nenhum paciente cadastrado ainda.</div>
-          ) : (
-            <div className="card" style={{ padding: `${espacoAureoBase}px` }}>
-              <div
-                className="card-header-row"
-                style={{
-                  marginBottom: `${espacoAureoBase}px`,
-                  justifyContent: 'space-between',
-                }}
-              >
-                <h3 style={{ margin: 0 }}>Detalhamento de Sessões</h3>
-                {pacientesResumo.length > 1 && (
-                  <div className="search-box">
-                    <input
-                      type="search"
-                      value={buscaFinanceiro}
-                      onChange={(e) => setBuscaFinanceiro(e.target.value)}
-                      placeholder="Buscar paciente..."
-                      aria-label="Buscar paciente no financeiro"
-                    />
-                  </div>
-                )}
-              </div>
-
-              {resumoFiltrados.length === 0 ? (
-                <p style={{ textAlign: 'center' }}>
-                  Nenhum paciente encontrado para &ldquo;{buscaFinanceiro}
-                  &rdquo;.
+        <div className="fin2-bloco">
+          <div className="fin2-head">
+            <div>
+              <h2>Financeiro</h2>
+              {!carregando && (
+                <p className="fin2-resumo-linha">
+                  {devedores.length === 0
+                    ? 'Ninguém devendo no momento'
+                    : `${devedores.length} paciente(s) com saldo em aberto`}
                 </p>
-              ) : isMobile ? (
-                <div style={{ display: 'grid', gap: `${espacoAureoBase}px` }}>
-                  {resumoFiltrados.map((p) => {
-                    const ocupada = acaoFinanceiraId === p.id;
-                    return (
-                      <article
-                        key={p.id}
-                        style={{
-                          padding: `${espacoAureoBase}px`,
-                          borderRadius: '12px',
-                          border: '1px solid var(--border, #e2e8f0)',
-                          backgroundColor: 'var(--bg, #f8fafc)',
-                        }}
-                      >
-                        <div
-                          style={{
-                            marginBottom: '10px',
-                            textAlign: 'center',
-                          }}
-                        >
-                          <strong
-                            style={{ display: 'block', fontSize: '1rem' }}
-                          >
-                            {formatarNomeExibicao(p.nome_completo)}
-                          </strong>
-                          <span
-                            style={{
-                              fontSize: '0.82rem',
-                              color: 'var(--muted, #64748b)',
-                            }}
-                          >
-                            {formatarTipoAtendimento(p.tipo_atendimento)} •{' '}
-                            {formatarMoeda(p.valor_sessao)} / sessão
-                          </span>
-                        </div>
-
-                        <p
-                          style={{
-                            margin: '0 0 10px',
-                            padding: '8px 10px',
-                            borderRadius: '8px',
-                            backgroundColor: '#ffffff',
-                            border: '1px solid var(--border, #e2e8f0)',
-                            fontSize: '0.85rem',
-                            fontWeight: 500,
-                            textAlign: 'center',
-                          }}
-                        >
-                          {descreverSessoesPaciente(p)}
-                        </p>
-
-                        <div
-                          style={{
-                            display: 'flex',
-                            justifyContent: 'space-around',
-                            gap: '8px',
-                            fontSize: '0.86rem',
-                            marginBottom: `${espacoAureoBase}px`,
-                            flexWrap: 'wrap',
-                          }}
-                        >
-                          <span>
-                            <strong>Recebido:</strong>{' '}
-                            {formatarMoeda(p.valor_recebido)}
-                          </span>
-                          <span>
-                            <strong>A Receber:</strong>{' '}
-                            {formatarMoeda(p.valor_a_receber)}
-                          </span>
-                        </div>
-
-                        <div
-                          style={{
-                            display: 'grid',
-                            gridTemplateColumns: '1fr 1fr',
-                            gap: '10px',
-                          }}
-                        >
-                          <button
-                            type="button"
-                            className="btn"
-                            style={{ width: '100%', margin: 0 }}
-                            disabled={ocupada}
-                            onClick={() => void handleSessaoAReceber(p)}
-                          >
-                            {ocupada ? 'Salvando...' : '+ 1 A Receber'}
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-success"
-                            style={{ width: '100%', margin: 0 }}
-                            disabled={ocupada}
-                            onClick={() => void handleSessaoPaga(p)}
-                          >
-                            {ocupada ? 'Salvando...' : '+ 1 Paga'}
-                          </button>
-                        </div>
-                      </article>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="table-wrap">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Paciente</th>
-                        <th>Tipo</th>
-                        <th>Valor Sessão</th>
-                        <th>Descrição das Sessões</th>
-                        <th>Recebido</th>
-                        <th>A Receber</th>
-                        <th>Ação Rápida</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {resumoFiltrados.map((p) => {
-                        const ocupada = acaoFinanceiraId === p.id;
-                        return (
-                          <tr key={p.id}>
-                            <td>
-                              <strong>
-                                {formatarNomeExibicao(p.nome_completo)}
-                              </strong>
-                            </td>
-                            <td>{formatarTipoAtendimento(p.tipo_atendimento)}</td>
-                            <td>{formatarMoeda(p.valor_sessao)}</td>
-                            <td>{descreverSessoesPaciente(p)}</td>
-                            <td>{formatarMoeda(p.valor_recebido)}</td>
-                            <td>{formatarMoeda(p.valor_a_receber)}</td>
-                            <td>
-                              <div className="actions-group">
-                                <button
-                                  type="button"
-                                  className="btn"
-                                  disabled={ocupada}
-                                  onClick={() => void handleSessaoAReceber(p)}
-                                >
-                                  {ocupada ? 'Salvando...' : '+ 1 A Receber'}
-                                </button>
-                                <button
-                                  type="button"
-                                  className="btn btn-success"
-                                  disabled={ocupada}
-                                  onClick={() => void handleSessaoPaga(p)}
-                                >
-                                  {ocupada ? 'Salvando...' : '+ 1 Paga'}
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
               )}
             </div>
+            <button
+              type="button"
+              className="btn fin2-btn-lancar"
+              onClick={() => setMostrarFormLancamento((atual) => !atual)}
+              disabled={pacientesResumo.length === 0}
+            >
+              {mostrarFormLancamento ? 'Fechar' : '+ Lançar sessões'}
+            </button>
+          </div>
+
+          {mostrarFormLancamento && pacientesResumo.length > 0 && (
+            <form onSubmit={handleLancamentoFormulario} className="card">
+              <h3>Lançamento rápido de sessões</h3>
+              <div className="form-grid">
+                <div className="field">
+                  <label htmlFor="fin-paciente">Paciente</label>
+                  <select
+                    id="fin-paciente"
+                    value={pacienteLancamentoId}
+                    onChange={(e) => setPacienteLancamentoId(e.target.value)}
+                  >
+                    {pacientesResumo.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {formatarNomeExibicao(p.nome_completo)} (
+                        {formatarMoeda(p.valor_sessao)})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="field">
+                  <label htmlFor="fin-tipo">Situação da sessão</label>
+                  <select
+                    id="fin-tipo"
+                    value={tipoLancamento}
+                    onChange={(e) =>
+                      setTipoLancamento(e.target.value as TipoLancamentoSessao)
+                    }
+                  >
+                    <option value="a_receber">A receber (pendente)</option>
+                    <option value="paga">Sessão paga</option>
+                  </select>
+                </div>
+
+                <div className="field">
+                  <label htmlFor="fin-qtd">Quantidade de sessões</label>
+                  <input
+                    id="fin-qtd"
+                    type="number"
+                    min={1}
+                    max={50}
+                    value={quantidadeLancamentoTexto}
+                    onChange={(e) =>
+                      setQuantidadeLancamentoTexto(e.target.value)
+                    }
+                  />
+                </div>
+
+                <div className="field">
+                  <label>Valor estimado do lançamento</label>
+                  <div className="fin2-valor-estimado">
+                    {pacienteSelecionadoLancamento
+                      ? formatarMoeda(
+                          pacienteSelecionadoLancamento.valor_sessao *
+                            quantidadeLancamento,
+                        )
+                      : formatarMoeda(0)}
+                  </div>
+                </div>
+              </div>
+
+              <div className="form-submit-row">
+                <button
+                  type="submit"
+                  className={`btn ${
+                    tipoLancamento === 'paga' ? 'btn-success' : 'btn-primary'
+                  } fin2-btn`}
+                  disabled={salvandoLancamento || !pacienteSelecionadoLancamento}
+                >
+                  {salvandoLancamento
+                    ? 'Registrando...'
+                    : tipoLancamento === 'paga'
+                      ? `Registrar ${quantidadeLancamento} sessão(ões) paga(s)`
+                      : `Registrar ${quantidadeLancamento} sessão(ões) a receber`}
+                </button>
+              </div>
+            </form>
           )}
 
-          {!carregando && pacientesResumo.length > 0 && (
-            <div
-              className="card"
-              style={{
-                padding: `${espacoAureoBase}px`,
-                marginTop: `${espacoAureoMaior}px`,
-              }}
+          <div className="fin2-mesnav">
+            <button
+              type="button"
+              className="fin2-arrow"
+              aria-label="Mês anterior"
+              onClick={() => mudarMesFinanceiro(-1)}
             >
-              <h3 style={{ marginTop: 0 }}>
-                Como Funciona o Controle de Sessões
-              </h3>
-              <p style={{ marginTop: 0, marginBottom: '6px' }}>
-                Use o <strong>Lançamento Rápido</strong> para registrar várias
-                sessões de uma vez ou os botões <strong>+ 1 A Receber</strong> e{' '}
-                <strong>+ 1 Paga</strong> diretamente no paciente.
-              </p>
-              <p style={{ marginBottom: 0, color: 'var(--muted)' }}>
-                Ao clicar em <strong>+ 1 Paga</strong> quando houver sessão
-                pendente, o sistema quita automaticamente a pendência em aberto
-                antes de lançar uma sessão paga extra.
-              </p>
+              ‹
+            </button>
+            <strong className="fin2-mesnome">
+              {formatarMesAno(mesFinanceiro.ano, mesFinanceiro.mes)}
+            </strong>
+            <button
+              type="button"
+              className="fin2-arrow"
+              aria-label="Próximo mês"
+              onClick={() => mudarMesFinanceiro(1)}
+              disabled={ehMesAtual}
+            >
+              ›
+            </button>
+          </div>
+
+          <div className="fin2-strip" aria-busy={carregandoMes}>
+            <div>
+              <b>{carregandoMes ? '…' : formatarMoeda(totaisMes.recebido)}</b>
+              <span>recebido no mês</span>
+            </div>
+            <div className="fin2-strip-mid">
+              <b>{carregandoMes ? '…' : formatarMoeda(totaisMes.aReceber)}</b>
+              <span>a receber</span>
+            </div>
+            <div>
+              <b>{carregandoMes ? '…' : totaisMes.sessoes}</b>
+              <span>sessões no mês</span>
+            </div>
+          </div>
+          <p className="fin2-nota">
+            Valores do mês contados pela data da sessão, sem cancelamentos e
+            faltas.
+          </p>
+          {erroMes && (
+            <div className="alert-error" role="alert">
+              {erroMes}
             </div>
           )}
-        </>
+
+          <div className="fin2-search">
+            <span aria-hidden="true">⌕</span>
+            <input
+              type="search"
+              value={buscaFinanceiro}
+              onChange={(e) => setBuscaFinanceiro(e.target.value)}
+              placeholder="Buscar paciente (ver todos)…"
+              aria-label="Buscar paciente no financeiro"
+            />
+            {buscaFinanceiro && (
+              <button
+                type="button"
+                className="fin2-search-clear"
+                onClick={() => setBuscaFinanceiro('')}
+              >
+                Limpar
+              </button>
+            )}
+          </div>
+
+          {carregando ? (
+            <div className="fin2-empty">
+              <p>Carregando financeiro...</p>
+            </div>
+          ) : pacientesResumo.length === 0 ? (
+            <div className="fin2-empty">
+              <p>Nenhum paciente cadastrado ainda.</p>
+            </div>
+          ) : termoBuscaFinanceiro ? (
+            <>
+              <h3 className="fin2-sec">Resultado da busca</h3>
+              {resultadosBuscaFinanceiro.length === 0 ? (
+                <div className="fin2-empty">
+                  <p>
+                    Nenhum paciente encontrado para “{buscaFinanceiro}”.
+                  </p>
+                </div>
+              ) : (
+                <div className="fin2-list">
+                  {resultadosBuscaFinanceiro.map((p) =>
+                    Number(p.valor_a_receber ?? 0) > 0
+                      ? renderCartaoDevedor(p)
+                      : renderCartaoEmDia(p),
+                  )}
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              <h3 className="fin2-sec">Quem deve</h3>
+              {devedores.length === 0 ? (
+                <div className="fin2-empty">
+                  <p>Ninguém devendo. Tudo em dia por aqui.</p>
+                </div>
+              ) : (
+                <div className="fin2-list">
+                  {devedores.map((p) => renderCartaoDevedor(p))}
+                </div>
+              )}
+              <p className="fin2-nota">
+                Quem está em dia não aparece aqui. Busque pelo nome para ver
+                todos e lançar uma sessão avulsa.
+              </p>
+            </>
+          )}
+        </div>
       )}
     </section>
   );

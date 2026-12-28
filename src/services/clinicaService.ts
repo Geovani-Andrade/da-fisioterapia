@@ -324,6 +324,35 @@ export async function listarAtendimentosMes(
   });
 }
 
+export interface PendenciaFinanceira {
+  paciente_id: string;
+  data_hora: string;
+  valor: number;
+}
+
+/**
+ * Sessões já ocorridas e ainda não pagas (todas, de qualquer mês),
+ * da mais antiga para a mais nova. Usado para mostrar há quantos dias
+ * está em aberto a pendência mais antiga de cada paciente.
+ */
+export async function listarPendenciasFinanceiras(): Promise<
+  PendenciaFinanceira[]
+> {
+  const { data, error } = await supabase
+    .from('atendimentos')
+    .select('paciente_id, data_hora, valor')
+    .eq('pago', false)
+    .neq('status', 'cancelado')
+    .lte('data_hora', new Date().toISOString())
+    .order('data_hora', { ascending: true });
+
+  if (error) {
+    throw new Error(`Erro ao carregar pendências: ${error.message}`);
+  }
+
+  return (data ?? []) as PendenciaFinanceira[];
+}
+
 export async function atualizarStatusAtendimento(
   atendimentoId: string,
   status: StatusAtendimento,
