@@ -1,4 +1,4 @@
-import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import {
   criarPostMural,
@@ -85,6 +85,8 @@ export function MuralView() {
   const [arquivoFoto, setArquivoFoto] = useState<File | null>(null);
   const [previewFoto, setPreviewFoto] = useState<string | null>(null);
   const [publicando, setPublicando] = useState(false);
+  const [formularioAberto, setFormularioAberto] = useState(false);
+  const inputFotoRef = useRef<HTMLInputElement | null>(null);
   const [moderandoId, setModerandoId] = useState<string | null>(null);
 
   const [nomeNews, setNomeNews] = useState('');
@@ -241,7 +243,7 @@ export function MuralView() {
     }
 
     if (!arquivo.type.startsWith('image/')) {
-      setErro('Selecione apenas ficheiros de imagem (JPG, PNG, WEBP).');
+      setErro('Selecione apenas arquivos de imagem (JPG, PNG, WEBP).');
       e.target.value = '';
       setArquivoFoto(null);
       return;
@@ -263,11 +265,8 @@ export function MuralView() {
       URL.revokeObjectURL(previewFoto);
       setPreviewFoto(null);
     }
-    const inputFoto = document.getElementById(
-      'mural-foto-input',
-    ) as HTMLInputElement | null;
-    if (inputFoto) {
-      inputFoto.value = '';
+    if (inputFotoRef.current) {
+      inputFotoRef.current.value = '';
     }
   }
 
@@ -289,14 +288,14 @@ export function MuralView() {
         urlFoto = await uploadFotoMural(arquivoFoto, sessaoAtual.user.id);
       }
 
-      const statusInicial = ehDev ? 'aprovado' : 'pendente';
+      const statusInicial = 'aprovado';
 
       const criado = await criarPostMural({
         titulo: tituloPost.trim() || undefined,
         categoria: categoriaPost,
         mensagem:
           mensagemPost.trim() ||
-          (arquivoFoto ? 'Registo fotográfico da clínica.' : ''),
+          (arquivoFoto ? 'Registro fotográfico da clínica.' : ''),
         imagem_url: urlFoto,
         destaque_importante: destaqueImportante,
         publico_alvo: publicoAlvoPost,
@@ -313,14 +312,9 @@ export function MuralView() {
       });
 
       limparFormularioPost();
-
-      if (ehDev) {
-        setAviso('Publicação adicionada e aprovada no Mural.');
-      } else {
-        setAviso(
-          'Publicação enviada! Ficará pendente até à autorização do desenvolvedor para aparecer aos pacientes.',
-        );
-      }
+      setFormularioAberto(false);
+      setAviso('Publicação adicionada ao Mural.');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
       setErro(
         err instanceof Error ? err.message : 'Erro ao publicar no mural.',
@@ -367,6 +361,7 @@ export function MuralView() {
 
   async function handleExcluirPost(postId: string) {
     if (!ehDev) return;
+    if (!window.confirm('Excluir esta publicação do Mural?')) return;
     if (postId.startsWith('exemplo-')) {
       setPosts((atual) => atual.filter((item) => item.id !== postId));
       return;
@@ -407,13 +402,13 @@ export function MuralView() {
       }
 
       setAviso(
-        `Cadastro guardado com sucesso para ${nomeNews.trim()} (${perfilNews}).`,
+        `Cadastro salvo com sucesso para ${nomeNews.trim()} (${perfilNews}).`,
       );
       setNomeNews('');
       setContatoNews('');
     } catch (err) {
       setErro(
-        err instanceof Error ? err.message : 'Erro ao guardar inscrição.',
+        err instanceof Error ? err.message : 'Erro ao salvar inscrição.',
       );
     } finally {
       setSalvandoNews(false);
@@ -425,7 +420,7 @@ export function MuralView() {
     : [];
 
   const postsVisiveisNoMural = posts.filter((item) => {
-    if (ehDev) return item.status !== 'rejeitado';
+    if (ehDev) return item.status !== 'rejeitado' && item.status !== 'pendente';
 
     if (ehFisioterapeuta && sessaoAtual) {
       return (
@@ -474,9 +469,18 @@ export function MuralView() {
               fontSize: '0.9rem',
             }}
           >
-            Avisos, novidades, registos da clínica e mensagens importantes.
+            Avisos, novidades, registros da clínica e mensagens importantes.
           </p>
         </div>
+        {ehFisioterapeuta && (
+          <button
+            type="button"
+            className="btn btn-primary mur2-nova"
+            onClick={() => setFormularioAberto((aberto) => !aberto)}
+          >
+            {formularioAberto ? 'Fechar' : '+ Nova publicação'}
+          </button>
+        )}
       </div>
 
       {aviso && (
@@ -499,7 +503,7 @@ export function MuralView() {
             background: 'rgba(245, 158, 11, 0.05)',
           }}
         >
-          <h3>Aguardando a sua Autorização ({postsPendentesDev.length})</h3>
+          <h3>Publicações aguardando revisão ({postsPendentesDev.length})</h3>
           <div style={{ display: 'grid', gap: '12px', marginTop: '10px' }}>
             {postsPendentesDev.map((pendente) => (
               <div
@@ -568,7 +572,7 @@ export function MuralView() {
                       void handleAprovarOuRejeitar(pendente.id, 'aprovado')
                     }
                   >
-                    Autorizar no Mural
+                    Publicar no Mural
                   </button>
                   <button
                     type="button"
@@ -595,9 +599,9 @@ export function MuralView() {
         </div>
       )}
 
-      {ehFisioterapeuta && (
-        <div className="card">
-          <h3>Nova Publicação no Mural</h3>
+      {ehFisioterapeuta && formularioAberto && (
+        <div className="card mur2-form-card">
+          <h3>Nova publicação</h3>
           <p
             style={{
               margin: '0 0 14px',
@@ -605,11 +609,14 @@ export function MuralView() {
               color: 'var(--muted)',
             }}
           >
-            {ehDev
-              ? 'Como Dev, as suas publicações entram aprovadas imediatamente no Mural.'
-              : 'Envie textos, fotos, avisos importantes ou recados. O Dev autoriza antes de ir para os pacientes.'}
+            Envie textos, fotos, avisos importantes ou recados. A publicação aparece no Mural na hora.
           </p>
 
+          {erro && (
+            <div className="alert-error" role="alert">
+              {erro}
+            </div>
+          )}
           <form onSubmit={handlePublicarPost} className="form-grid">
             <div className="field">
               <label htmlFor="mural-titulo">Título (opcional)</label>
@@ -652,26 +659,15 @@ export function MuralView() {
               </select>
             </div>
 
-            <div
-              className="field"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                paddingTop: '22px',
-              }}
-            >
-              <input
-                id="mural-importante"
-                type="checkbox"
-                checked={destaqueImportante}
-                onChange={(e) => setDestaqueImportante(e.target.checked)}
-              />
-              <label
-                htmlFor="mural-importante"
-                style={{ margin: 0, cursor: 'pointer', fontWeight: 600 }}
-              >
-                Marcar como Aviso Importante
+            <div className="field">
+              <label className="mur2-check" htmlFor="mural-importante">
+                <input
+                  id="mural-importante"
+                  type="checkbox"
+                  checked={destaqueImportante}
+                  onChange={(e) => setDestaqueImportante(e.target.checked)}
+                />
+                <span>Marcar como aviso importante</span>
               </label>
             </div>
 
@@ -687,9 +683,14 @@ export function MuralView() {
             </div>
 
             <div className="field field-full">
-              <label htmlFor="mural-foto-input">Anexar foto (opcional)</label>
+              <span className="mur2-foto-rotulo">Foto (opcional)</span>
+              <label className="btn mur2-foto-btn" htmlFor="mural-foto-input">
+                {arquivoFoto ? 'Trocar foto' : 'Adicionar foto'}
+              </label>
               <input
                 id="mural-foto-input"
+                ref={inputFotoRef}
+                className="mur2-foto-input"
                 type="file"
                 accept="image/*"
                 onChange={handleSelecionarFoto}
@@ -713,6 +714,9 @@ export function MuralView() {
                       className="btn"
                       onClick={() => {
                         setArquivoFoto(null);
+                        if (inputFotoRef.current) {
+                          inputFotoRef.current.value = '';
+                        }
                         if (previewFoto) {
                           URL.revokeObjectURL(previewFoto);
                           setPreviewFoto(null);
@@ -732,11 +736,7 @@ export function MuralView() {
                 className="btn btn-primary"
                 disabled={publicando}
               >
-                {publicando
-                  ? 'A enviar...'
-                  : ehDev
-                    ? 'Publicar no Mural'
-                    : 'Enviar para Aprovação'}
+                {publicando ? 'Publicando...' : 'Publicar'}
               </button>
             </div>
           </form>
@@ -746,7 +746,7 @@ export function MuralView() {
       <div style={{ display: 'grid', gap: '16px' }}>
         {carregandoMural ? (
           <div className="card">
-            <p style={{ margin: 0 }}>A carregar mural...</p>
+            <p style={{ margin: 0 }}>Carregando mural...</p>
           </div>
         ) : postsOrdenados.length === 0 ? (
           <div className="card">
@@ -889,8 +889,9 @@ export function MuralView() {
         )}
       </div>
 
+      {!ehFisioterapeuta && (
       <div className="card" style={{ marginTop: '16px' }}>
-        <h3>Receber Novidades</h3>
+        <h3>Receber novidades</h3>
         <form onSubmit={handleInscreverNewsletter} className="form-grid">
           <div className="field">
             <label htmlFor="news-nome">Nome</label>
@@ -937,18 +938,21 @@ export function MuralView() {
               className="btn btn-primary"
               disabled={salvandoNews}
             >
-              {salvandoNews ? 'A guardar...' : 'Inscrever'}
+              {salvandoNews ? 'Salvando...' : 'Inscrever'}
             </button>
           </div>
         </form>
+      </div>
+      )}
 
-        {ehDev && (
-          <div style={{ marginTop: '16px' }}>
-            <h4>Inscritos guardados ({inscritos.length})</h4>
+      {ehDev && (
+        <details className="card mur2-inscritos">
+          <summary>Inscritos na newsletter ({inscritos.length})</summary>
+          <div style={{ marginTop: '12px' }}>
             {carregandoInscritos ? (
-              <p>A carregar inscritos...</p>
+              <p>Carregando inscritos...</p>
             ) : inscritos.length === 0 ? (
-              <p>Nenhum inscrito registado ainda.</p>
+              <p>Nenhum inscrito registrado ainda.</p>
             ) : (
               <ul className="day-list">
                 {inscritos.map((item) => (
@@ -963,8 +967,8 @@ export function MuralView() {
               </ul>
             )}
           </div>
-        )}
-      </div>
+        </details>
+      )}
     </section>
   );
 }

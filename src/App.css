@@ -2460,3 +2460,66 @@ tr:last-child td {
 .ped2-card-encerrado {
   opacity: 0.65;
 }
+
+/* Mural novo (mur2) */
+.mur2-nova {
+  width: auto;
+  white-space: nowrap;
+}
+
+.mur2-form-card .alert-error {
+  margin-bottom: 12px;
+}
+
+.mur2-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.mur2-check input {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  accent-color: var(--primary);
+}
+
+.mur2-foto-rotulo {
+  display: block;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 6px;
+}
+
+.mur2-foto-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.mur2-foto-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  overflow: hidden;
+}
+
+.mur2-inscritos {
+  margin-top: 16px;
+}
+
+.mur2-inscritos summary {
+  cursor: pointer;
+  font-weight: 700;
+}
