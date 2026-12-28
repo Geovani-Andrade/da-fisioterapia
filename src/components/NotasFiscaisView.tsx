@@ -1,19 +1,20 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 import {
   criarRascunhoNotaFiscal,
+  listarAtendimentosMes,
   listarNotasFiscais,
   listarPacientes,
+  type AtendimentoAgenda,
 } from '../services/clinicaService';
 import type { NotaFiscal, Paciente } from '../types/clinica';
 
-const PHI = 1.618;
-const BREAKPOINT_MOBILE = 820;
 const CONECTORES_NOME = new Set(['da', 'de', 'do', 'das', 'dos', 'e']);
-
-function verificarTelaMobile(): boolean {
-  if (typeof window === 'undefined') return false;
-  return window.innerWidth <= BREAKPOINT_MOBILE;
-}
 
 function formatarNomeProprio(nome: string): string {
   const limpo = nome.trim().replace(/\s+/g, ' ');
@@ -279,29 +280,70 @@ function abrirDocumentoPreviaNfse(nf: NotaFiscal): boolean {
   return true;
 }
 
+const DESCRICAO_PADRAO =
+  'Atendimento de Fisioterapia (sessão individual de 50 minutos)';
+
+function normalizarTexto(texto: string): string {
+  return texto
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+function iniciaisDoNome(nome: string): string {
+  const partes = formatarNomeProprio(nome).split(' ').filter(Boolean);
+  if (partes.length === 0) return '?';
+  const primeira = partes[0].charAt(0);
+  const ultima = partes.length > 1 ? partes[partes.length - 1].charAt(0) : '';
+  return (primeira + ultima).toUpperCase();
+}
+
+function nomeDoMes(ano: number, mesIndexZero: number): string {
+  return new Date(ano, mesIndexZero, 1).toLocaleDateString('pt-BR', {
+    month: 'long',
+  });
+}
+
+interface ItemFila {
+  pacienteId: string;
+  nome: string;
+  sessoesPagas: number;
+  valorPago: number;
+  valorPrevias: number;
+  diferenca: number;
+}
+
 export function NotasFiscaisView() {
-  const [isMobile, setIsMobile] = useState<boolean>(() => verificarTelaMobile());
   const [pacientes, setPacientes] = useState<Paciente[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
 
+  const [formAberto, setFormAberto] = useState(false);
   const [pacienteNfId, setPacienteNfId] = useState('');
   const [cpfCnpjTomador, setCpfCnpjTomador] = useState('');
   const [valorNfTexto, setValorNfTexto] = useState('');
-  const [descricaoNf, setDescricaoNf] = useState(
-    'Atendimento de Fisioterapia (sessão individual de 50 minutos)',
-  );
+  const [descricaoNf, setDescricaoNf] = useState(DESCRICAO_PADRAO);
   const [notasGeradas, setNotasGeradas] = useState<NotaFiscal[]>([]);
+  const [buscaPrevia, setBuscaPrevia] = useState('');
 
-  useEffect(() => {
-    function handleResize() {
-      setIsMobile(verificarTelaMobile());
-    }
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
+  const hoje = new Date();
+  const [mesRef, setMesRef] = useState({
+    ano: hoje.getFullYear(),
+    mes: hoje.getMonth(),
+  });
+  const [atendimentosMes, setAtendimentosMes] = useState<AtendimentoAgenda[]>(
+    [],
+  );
+  const [carregandoMes, setCarregandoMes] = useState(true);
+  const [erroMes, setErroMes] = useState<string | null>(null);
+
+  const formRef = useRef<HTMLDivElement | null>(null);
+
+  const ehMesAtual =
+    mesRef.ano === hoje.getFullYear() && mesRef.mes === hoje.getMonth();
 
   useEffect(() => {
     async function carregar() {
@@ -319,6 +361,7 @@ export function NotasFiscaisView() {
         if (ativos.length > 0) {
           setPacienteNfId(ativos[0].id);
           setValorNfTexto(String(ativos[0].valor_sessao));
+          setCpfCnpjTomador(cpfDaUltimaPrevia(listaNotas, ativos[0].id));
         }
       } catch (err) {
         setErro(
@@ -332,7 +375,165 @@ export function NotasFiscaisView() {
     }
 
     void carregar();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    let cancelado = false;
+    async function carregarMes() {
+      try {
+        setCarregandoMes(true);
+        setErroMes(null);
+        const lista = await listarAtendimentosMes(mesRef.ano, mesRef.mes);
+        if (!cancelado) setAtendimentosMes(lista);
+      } catch (err) {
+        if (!cancelado) {
+          setAtendimentosMes([]);
+          setErroMes(
+            err instanceof Error
+              ? err.message
+              : 'Erro ao carregar as sessões do mês.',
+          );
+        }
+      } finally {
+        if (!cancelado) setCarregandoMes(false);
+      }
+    }
+    void carregarMes();
+    return () => {
+      cancelado = true;
+    };
+  }, [mesRef]);
+
+  function cpfDaUltimaPrevia(notas: NotaFiscal[], pacienteId: string): string {
+    const doPaciente = notas
+      .filter(
+        (nf) =>
+          nf.paciente_id === pacienteId &&
+          nf.cpf_cnpj_tomador &&
+          nf.cpf_cnpj_tomador !== 'Não informado',
+      )
+      .sort((a, b) => b.created_at.localeCompare(a.created_at));
+    return doPaciente[0]?.cpf_cnpj_tomador ?? '';
+  }
+
+  const previasDoMes = useMemo(
+    () =>
+      notasGeradas.filter((nf) => {
+        const data = new Date(nf.created_at);
+        return (
+          data.getFullYear() === mesRef.ano && data.getMonth() === mesRef.mes
+        );
+      }),
+    [notasGeradas, mesRef],
+  );
+
+  const totaisMes = useMemo(() => {
+    const pagas = atendimentosMes.filter(
+      (a) => a.pago && a.status !== 'cancelado' && a.status !== 'faltou',
+    );
+    const valorPago = pagas.reduce((soma, a) => soma + Number(a.valor || 0), 0);
+    const valorPrevias = previasDoMes.reduce(
+      (soma, nf) => soma + Number(nf.valor || 0),
+      0,
+    );
+    return {
+      valorPago,
+      valorPrevias,
+      aPreparar: Math.max(0, valorPago - valorPrevias),
+    };
+  }, [atendimentosMes, previasDoMes]);
+
+  const fila = useMemo<ItemFila[]>(() => {
+    const porPaciente = new Map<string, ItemFila>();
+
+    for (const a of atendimentosMes) {
+      if (!a.pago || a.status === 'cancelado' || a.status === 'faltou') {
+        continue;
+      }
+      const atual = porPaciente.get(a.paciente_id) ?? {
+        pacienteId: a.paciente_id,
+        nome: a.paciente_nome,
+        sessoesPagas: 0,
+        valorPago: 0,
+        valorPrevias: 0,
+        diferenca: 0,
+      };
+      atual.sessoesPagas += 1;
+      atual.valorPago += Number(a.valor || 0);
+      porPaciente.set(a.paciente_id, atual);
+    }
+
+    for (const nf of previasDoMes) {
+      if (!nf.paciente_id) continue;
+      const atual = porPaciente.get(nf.paciente_id);
+      if (atual) atual.valorPrevias += Number(nf.valor || 0);
+    }
+
+    return [...porPaciente.values()]
+      .map((item) => ({
+        ...item,
+        diferenca: item.valorPago - item.valorPrevias,
+      }))
+      .filter((item) => item.diferenca > 0.009)
+      .sort((a, b) => b.diferenca - a.diferenca);
+  }, [atendimentosMes, previasDoMes]);
+
+  const previasFiltradas = useMemo(() => {
+    const termo = normalizarTexto(buscaPrevia);
+    const ordenadas = [...notasGeradas].sort((a, b) =>
+      b.created_at.localeCompare(a.created_at),
+    );
+    if (!termo) {
+      // Sem busca: só as prévias do mês selecionado.
+      return ordenadas.filter((nf) => {
+        const data = new Date(nf.created_at);
+        return (
+          data.getFullYear() === mesRef.ano && data.getMonth() === mesRef.mes
+        );
+      });
+    }
+    // Com busca: procura em todas, qualquer mês.
+    return ordenadas.filter((nf) =>
+      normalizarTexto(nf.paciente_nome).includes(termo),
+    );
+  }, [notasGeradas, buscaPrevia, mesRef]);
+
+  function mudarMes(delta: number) {
+    setMesRef((atual) => {
+      const data = new Date(atual.ano, atual.mes + delta, 1);
+      const agora = new Date();
+      if (
+        data.getFullYear() > agora.getFullYear() ||
+        (data.getFullYear() === agora.getFullYear() &&
+          data.getMonth() > agora.getMonth())
+      ) {
+        return atual;
+      }
+      return { ano: data.getFullYear(), mes: data.getMonth() };
+    });
+  }
+
+  function abrirFormulario() {
+    setFormAberto(true);
+    requestAnimationFrame(() => {
+      formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+
+  function handlePrepararPrevia(item: ItemFila) {
+    setPacienteNfId(item.pacienteId);
+    setValorNfTexto(item.diferenca.toFixed(2).replace('.', ','));
+    setDescricaoNf(
+      `Atendimentos de fisioterapia — ${item.sessoesPagas} ${
+        item.sessoesPagas === 1 ? 'sessão' : 'sessões'
+      } em ${nomeDoMes(mesRef.ano, mesRef.mes)} de ${mesRef.ano}`,
+    );
+    setCpfCnpjTomador(cpfDaUltimaPrevia(notasGeradas, item.pacienteId));
+    setErro(null);
+    setAviso(null);
+    abrirFormulario();
+  }
 
   function handleTrocarPacienteNf(novoId: string) {
     setPacienteNfId(novoId);
@@ -340,6 +541,7 @@ export function NotasFiscaisView() {
     if (encontrado) {
       setValorNfTexto(String(encontrado.valor_sessao));
     }
+    setCpfCnpjTomador(cpfDaUltimaPrevia(notasGeradas, novoId));
   }
 
   async function handleGerarRascunhoNf(e: FormEvent) {
@@ -367,6 +569,7 @@ export function NotasFiscaisView() {
       });
 
       setNotasGeradas((atual) => [novaNota, ...atual]);
+      setFormAberto(false);
       const abriu = abrirDocumentoPreviaNfse(novaNota);
       setAviso(
         abriu
@@ -398,221 +601,288 @@ export function NotasFiscaisView() {
     );
   }
 
-  const espacoAureoBase = Math.round(10 * PHI); // ~16px
-  const espacoAureoMaior = Math.round(16 * PHI); // ~26px
-  const larguraCentralAureaPct = `${(100 / PHI).toFixed(1)}%`; // ~61.8%
-
   return (
-    <section>
-      <h2>Notas Fiscais de Serviço (NFS-e)</h2>
+    <section className="nf2">
+      <div className="nf2-head">
+        <div>
+          <h2>Notas Fiscais</h2>
+          <p className="nf2-resumo-linha">
+            Prévias de NFS-e para conferência antes da emissão oficial.
+          </p>
+        </div>
+        <button
+          type="button"
+          className="btn nf2-btn-nova"
+          onClick={() => (formAberto ? setFormAberto(false) : abrirFormulario())}
+        >
+          {formAberto ? 'Fechar' : '+ Nova prévia'}
+        </button>
+      </div>
 
       {aviso && (
-        <div
-          className="alert-success"
-          role="status"
-          style={{ textAlign: 'center', marginBottom: `${espacoAureoBase}px` }}
-        >
+        <div className="alert-success" role="status">
           {aviso}
         </div>
       )}
       {erro && (
-        <div
-          className="alert-error"
-          role="alert"
-          style={{ textAlign: 'center', marginBottom: `${espacoAureoBase}px` }}
-        >
+        <div className="alert-error" role="alert">
           {erro}
         </div>
       )}
 
-      <div
-        className="card"
-        style={{
-          padding: `${espacoAureoBase}px`,
-          marginBottom: `${espacoAureoBase}px`,
-        }}
-      >
-        <h3 style={{ marginTop: 0, textAlign: 'center' }}>
-          Preparar Prévia de NFS-e
-        </h3>
-        {carregando ? (
-          <p style={{ textAlign: 'center' }}>Carregando dados...</p>
-        ) : (
-          <form onSubmit={handleGerarRascunhoNf} className="form-grid">
-            <div className="field">
-              <label htmlFor="nf-paciente">Paciente / Tomador</label>
-              <select
-                id="nf-paciente"
-                value={pacienteNfId}
-                onChange={(e) => handleTrocarPacienteNf(e.target.value)}
-              >
-                {pacientes.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {formatarNomeProprio(p.nome_completo)}
-                  </option>
-                ))}
-              </select>
-            </div>
+      {formAberto && (
+        <div className="card nf2-form-card" ref={formRef}>
+          <h3>Preparar Prévia de NFS-e</h3>
+          {carregando ? (
+            <p>Carregando dados...</p>
+          ) : (
+            <form onSubmit={handleGerarRascunhoNf} className="form-grid">
+              <div className="field">
+                <label htmlFor="nf-paciente">Paciente / Tomador</label>
+                <select
+                  id="nf-paciente"
+                  value={pacienteNfId}
+                  onChange={(e) => handleTrocarPacienteNf(e.target.value)}
+                >
+                  {pacientes.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {formatarNomeProprio(p.nome_completo)}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-            <div className="field">
-              <label htmlFor="nf-doc">CPF ou CNPJ do Tomador</label>
-              <input
-                id="nf-doc"
-                type="text"
-                value={cpfCnpjTomador}
-                onChange={(e) => setCpfCnpjTomador(e.target.value)}
-                placeholder="000.000.000-00"
-              />
-            </div>
+              <div className="field">
+                <label htmlFor="nf-doc">CPF ou CNPJ do Tomador</label>
+                <input
+                  id="nf-doc"
+                  type="text"
+                  value={cpfCnpjTomador}
+                  onChange={(e) => setCpfCnpjTomador(e.target.value)}
+                  placeholder="000.000.000-00"
+                />
+              </div>
 
-            <div className="field">
-              <label htmlFor="nf-valor">Valor do Serviço (R$)</label>
-              <input
-                id="nf-valor"
-                type="text"
-                value={valorNfTexto}
-                onChange={(e) => setValorNfTexto(e.target.value)}
-                required
-              />
-            </div>
+              <div className="field">
+                <label htmlFor="nf-valor">Valor do Serviço (R$)</label>
+                <input
+                  id="nf-valor"
+                  type="text"
+                  inputMode="decimal"
+                  value={valorNfTexto}
+                  onChange={(e) => setValorNfTexto(e.target.value)}
+                  required
+                />
+              </div>
 
-            <div className="field field-full">
-              <label htmlFor="nf-descricao">Discriminação do Serviço</label>
-              <input
-                id="nf-descricao"
-                type="text"
-                value={descricaoNf}
-                onChange={(e) => setDescricaoNf(e.target.value)}
-                required
-              />
-            </div>
+              <div className="field field-full">
+                <label htmlFor="nf-descricao">Discriminação do Serviço</label>
+                <input
+                  id="nf-descricao"
+                  type="text"
+                  value={descricaoNf}
+                  onChange={(e) => setDescricaoNf(e.target.value)}
+                  required
+                />
+              </div>
 
-            <div
-              className="field field-full"
-              style={{ display: 'flex', justifyContent: 'center' }}
-            >
-              <button
-                type="submit"
-                className="btn btn-primary"
-                style={{
-                  minWidth: isMobile ? larguraCentralAureaPct : '240px',
-                }}
-                disabled={salvando}
-              >
-                {salvando ? 'Gerando prévia...' : 'Gerar Prévia de NFS-e'}
-              </button>
-            </div>
-          </form>
+              <div className="field field-full nf2-form-actions">
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={salvando}
+                >
+                  {salvando ? 'Gerando prévia...' : 'Gerar Prévia de NFS-e'}
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => setFormAberto(false)}
+                  disabled={salvando}
+                >
+                  Cancelar
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+      )}
+
+      <div className="nf2-mesnav">
+        <button
+          type="button"
+          className="nf2-arrow"
+          aria-label="Mês anterior"
+          onClick={() => mudarMes(-1)}
+        >
+          ‹
+        </button>
+        <strong className="nf2-mesnome">
+          {nomeDoMes(mesRef.ano, mesRef.mes)} de {mesRef.ano}
+        </strong>
+        <button
+          type="button"
+          className="nf2-arrow"
+          aria-label="Próximo mês"
+          onClick={() => mudarMes(1)}
+          disabled={ehMesAtual}
+        >
+          ›
+        </button>
+      </div>
+
+      <div className="nf2-strip">
+        <div>
+          <b>{carregandoMes ? '…' : formatarMoeda(totaisMes.valorPago)}</b>
+          <span>sessões pagas no mês</span>
+        </div>
+        <div className="nf2-strip-mid">
+          <b>{formatarMoeda(totaisMes.valorPrevias)}</b>
+          <span>em prévias geradas</span>
+        </div>
+        <div>
+          <b>{carregandoMes ? '…' : formatarMoeda(totaisMes.aPreparar)}</b>
+          <span>a preparar</span>
+        </div>
+      </div>
+      <p className="nf2-nota">
+        Estimativa pela data da sessão e das prévias geradas no mês — a prévia
+        ainda não fica ligada a cada sessão.
+      </p>
+
+      {erroMes && (
+        <div className="alert-error" role="alert">
+          {erroMes}
+        </div>
+      )}
+
+      <h3 className="nf2-sec">Fila para preparar</h3>
+      {carregando || carregandoMes ? (
+        <div className="nf2-empty">
+          <p>Carregando a fila do mês...</p>
+        </div>
+      ) : fila.length === 0 ? (
+        <div className="nf2-empty">
+          <p>Nada a preparar neste mês.</p>
+        </div>
+      ) : (
+        <div className="nf2-list">
+          {fila.map((item) => (
+            <article key={item.pacienteId} className="nf2-card">
+              <div className="nf2-avatar" aria-hidden="true">
+                {iniciaisDoNome(item.nome)}
+              </div>
+              <div className="nf2-body">
+                <div className="nf2-name">
+                  {formatarNomeProprio(item.nome)} ·{' '}
+                  <span className="nf2-valor">
+                    {formatarMoeda(item.diferenca)}
+                  </span>
+                </div>
+                <div className="nf2-meta">
+                  {item.sessoesPagas}{' '}
+                  {item.sessoesPagas === 1
+                    ? 'sessão paga no mês'
+                    : 'sessões pagas no mês'}{' '}
+                  ·{' '}
+                  {item.valorPrevias > 0
+                    ? `prévia de ${formatarMoeda(item.valorPrevias)} já gerada`
+                    : 'nenhuma prévia ainda'}
+                </div>
+                <div className="nf2-actions">
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => handlePrepararPrevia(item)}
+                  >
+                    Preparar prévia
+                  </button>
+                </div>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+
+      <h3 className="nf2-sec nf2-sec-previas">
+        Prévias salvas
+        {!buscaPrevia.trim() &&
+          ` em ${nomeDoMes(mesRef.ano, mesRef.mes)} (${previasFiltradas.length})`}
+      </h3>
+      <div className="nf2-search">
+        <span aria-hidden="true">⌕</span>
+        <input
+          type="search"
+          value={buscaPrevia}
+          onChange={(e) => setBuscaPrevia(e.target.value)}
+          placeholder="Buscar prévia por nome (todos os meses)..."
+          aria-label="Buscar prévia por nome"
+        />
+        {buscaPrevia && (
+          <button
+            type="button"
+            className="nf2-search-clear"
+            onClick={() => setBuscaPrevia('')}
+          >
+            Limpar
+          </button>
         )}
       </div>
 
-      {!carregando && notasGeradas.length > 0 && (
-        <div
-          className="card"
-          style={{
-            padding: `${espacoAureoBase}px`,
-            marginTop: `${espacoAureoMaior}px`,
-          }}
-        >
-          <h3 style={{ marginTop: 0, textAlign: 'center' }}>
-            Prévias Salvas ({notasGeradas.length})
-          </h3>
-
-          {isMobile ? (
-            <div style={{ display: 'grid', gap: `${espacoAureoBase}px` }}>
-              {notasGeradas.map((nf) => (
-                <article
-                  key={nf.id}
-                  style={{
-                    padding: `${espacoAureoBase}px`,
-                    borderRadius: '12px',
-                    border: '1px solid var(--border, #e2e8f0)',
-                    backgroundColor: 'var(--bg, #f8fafc)',
-                    textAlign: 'center',
-                  }}
-                >
-                  <strong style={{ display: 'block', fontSize: '1rem' }}>
-                    {formatarNomeProprio(nf.paciente_nome)}
-                  </strong>
-                  <span
-                    style={{
-                      display: 'block',
-                      fontSize: '0.84rem',
-                      color: 'var(--muted, #64748b)',
-                      marginTop: '2px',
-                    }}
-                  >
-                    {formatarData(nf.created_at)} • {nf.cpf_cnpj_tomador}
-                  </span>
-                  <p style={{ margin: '10px 0', fontSize: '0.88rem' }}>
-                    {nf.descricao_servico}
-                  </p>
-                  <div
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'center',
-                      alignItems: 'center',
-                      gap: '10px',
-                      marginBottom: '10px',
-                      flexWrap: 'wrap',
-                    }}
-                  >
-                    <strong>{formatarMoeda(nf.valor)}</strong>
-                    <span className="badge badge-pago">Prévia</span>
+      {carregando ? (
+        <div className="nf2-empty">
+          <p>Carregando prévias...</p>
+        </div>
+      ) : previasFiltradas.length === 0 ? (
+        <div className="nf2-empty">
+          <p>
+            {buscaPrevia.trim()
+              ? `Nenhuma prévia encontrada para “${buscaPrevia.trim()}”.`
+              : notasGeradas.length === 0
+                ? 'Nenhuma prévia gerada ainda.'
+                : 'Nenhuma prévia gerada neste mês. Use a busca para ver as de outros meses.'}
+          </p>
+        </div>
+      ) : (
+        <div className="nf2-list">
+          {previasFiltradas.map((nf) => {
+            const data = new Date(nf.created_at);
+            const doMesSelecionado =
+              data.getFullYear() === mesRef.ano &&
+              data.getMonth() === mesRef.mes;
+            return (
+              <article key={nf.id} className="nf2-card">
+                <div className="nf2-avatar" aria-hidden="true">
+                  {iniciaisDoNome(nf.paciente_nome)}
+                </div>
+                <div className="nf2-body">
+                  <div className="nf2-name">
+                    {formatarNomeProprio(nf.paciente_nome)} ·{' '}
+                    {formatarMoeda(nf.valor)}
+                    {!doMesSelecionado && (
+                      <span className="nf2-pill">
+                        {nomeDoMes(data.getFullYear(), data.getMonth())}/
+                        {data.getFullYear()}
+                      </span>
+                    )}
                   </div>
-                  <button
-                    type="button"
-                    className="btn"
-                    style={{ width: larguraCentralAureaPct, margin: 0 }}
-                    onClick={() => handleAbrirRascunho(nf)}
-                  >
-                    Abrir
-                  </button>
-                </article>
-              ))}
-            </div>
-          ) : (
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Data</th>
-                    <th>Paciente</th>
-                    <th>CPF/CNPJ</th>
-                    <th>Serviço</th>
-                    <th>Valor</th>
-                    <th>Tipo</th>
-                    <th>Ação</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {notasGeradas.map((nf) => (
-                    <tr key={nf.id}>
-                      <td>{formatarData(nf.created_at)}</td>
-                      <td>
-                        <strong>{formatarNomeProprio(nf.paciente_nome)}</strong>
-                      </td>
-                      <td>{nf.cpf_cnpj_tomador}</td>
-                      <td>{nf.descricao_servico}</td>
-                      <td>{formatarMoeda(nf.valor)}</td>
-                      <td>
-                        <span className="badge badge-pago">Prévia</span>
-                      </td>
-                      <td>
-                        <button
-                          type="button"
-                          className="btn"
-                          onClick={() => handleAbrirRascunho(nf)}
-                        >
-                          Abrir
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+                  <div className="nf2-meta">
+                    {formatarData(nf.created_at)} · {nf.cpf_cnpj_tomador}
+                  </div>
+                  <p className="nf2-desc">{nf.descricao_servico}</p>
+                  <div className="nf2-actions">
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => handleAbrirRascunho(nf)}
+                    >
+                      Abrir
+                    </button>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
         </div>
       )}
     </section>
