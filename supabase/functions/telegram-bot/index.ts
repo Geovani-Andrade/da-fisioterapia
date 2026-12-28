@@ -112,6 +112,161 @@ export async function montarResumoHojeTexto(): Promise<string> {
   ].join('\n');
 }
 
+function normalizarNomeComparacao(nome: string): string {
+  return nome
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+}
+
+interface ResultadoAprovacaoBot {
+  ok: boolean;
+  mensagem: string;
+  pacienteCriado?: boolean;
+}
+
+// Aprova criando o atendimento de verdade (antes o bot só mudava o status
+// da solicitação e nada entrava na agenda).
+async function aprovarSolicitacaoBot(
+  solicitacao: Record<string, any>,
+): Promise<ResultadoAprovacaoBot> {
+  const inicioBloco = new Date(solicitacao.data_hora);
+  inicioBloco.setMinutes(0, 0, 0);
+  const fimBloco = new Date(inicioBloco.getTime() + 60 * 60 * 1000);
+
+  // Conflito primeiro, para não cadastrar paciente à toa se não der para agendar.
+  const { data: ocupantes } = await supabase
+    .from('atendimentos')
+    .select('id, pacientes(nome_completo)')
+    .gte('data_hora', inicioBloco.toISOString())
+    .lt('data_hora', fimBloco.toISOString())
+    .neq('status', 'cancelado')
+    .limit(1);
+
+  if (ocupantes?.length) {
+    const relacao = ocupantes[0].pacientes;
+    const nomeOcupante = Array.isArray(relacao)
+      ? relacao[0]?.nome_completo ?? 'outro paciente'
+      : relacao?.nome_completo ?? 'outro paciente';
+    const quando = inicioBloco.toLocaleString('pt-BR');
+    return {
+      ok: false,
+      mensagem: `Não aprovei: ${quando} já está ocupado por ${nomeOcupante}. A solicitação continua pendente.`,
+    };
+  }
+
+  let pacienteId: string | null = solicitacao.paciente_id ?? null;
+  let pacienteNome = String(solicitacao.paciente_nome ?? 'Paciente');
+  let valorSessao = 120;
+  let tipoAtendimento: 'clinica' | 'domiciliar' = 'clinica';
+  let pacienteCriado = false;
+
+  if (pacienteId) {
+    const { data: paciente } = await supabase
+      .from('pacientes')
+      .select('id, nome_completo, valor_sessao, tipo_atendimento')
+      .eq('id', pacienteId)
+      .maybeSingle();
+    if (paciente) {
+      pacienteNome = paciente.nome_completo;
+      valorSessao = Number(paciente.valor_sessao ?? 120);
+      tipoAtendimento =
+        paciente.tipo_atendimento === 'domiciliar' ? 'domiciliar' : 'clinica';
+    }
+  } else {
+    const nomeAlvo = normalizarNomeComparacao(pacienteNome);
+    const { data: pacientes } = await supabase
+      .from('pacientes')
+      .select('id, nome_completo, valor_sessao, tipo_atendimento');
+    const encontrados = (pacientes ?? []).filter(
+      (paciente: Record<string, any>) =>
+        normalizarNomeComparacao(String(paciente.nome_completo ?? '')) ===
+        nomeAlvo,
+    );
+
+    if (encontrados.length === 1) {
+      pacienteId = encontrados[0].id;
+      pacienteNome = encontrados[0].nome_completo;
+      valorSessao = Number(encontrados[0].valor_sessao ?? 120);
+      tipoAtendimento =
+        encontrados[0].tipo_atendimento === 'domiciliar'
+          ? 'domiciliar'
+          : 'clinica';
+    } else {
+      const { data: novoPaciente, error: erroPaciente } = await supabase
+        .from('pacientes')
+        .insert({
+          nome_completo: pacienteNome.trim(),
+          telefone: solicitacao.paciente_telefone ?? null,
+          tipo_atendimento: tipoAtendimento,
+          endereco: null,
+          valor_sessao: valorSessao,
+          ativo: true,
+          observacoes:
+            'Cadastrado automaticamente ao aprovar solicitação de horário',
+        })
+        .select('id, nome_completo')
+        .single();
+      if (erroPaciente || !novoPaciente) {
+        return {
+          ok: false,
+          mensagem: `Não consegui cadastrar o paciente: ${erroPaciente?.message ?? 'erro desconhecido'}`,
+        };
+      }
+      pacienteId = novoPaciente.id;
+      pacienteNome = novoPaciente.nome_completo;
+      pacienteCriado = true;
+    }
+  }
+
+  const { error: erroAtendimento } = await supabase
+    .from('atendimentos')
+    .insert({
+      paciente_id: pacienteId,
+      data_hora: inicioBloco.toISOString(),
+      duracao_minutos: 50,
+      tipo_atendimento: tipoAtendimento,
+      status: 'realizado',
+      valor: valorSessao,
+      pago: false,
+      data_pagamento: null,
+      observacoes: 'Agendado via solicitação aprovada no Telegram',
+    });
+
+  if (erroAtendimento) {
+    return {
+      ok: false,
+      mensagem: `Não consegui criar o atendimento: ${erroAtendimento.message}`,
+    };
+  }
+
+  await supabase
+    .from('solicitacoes_agendamento')
+    .update({ status: 'aprovado' })
+    .eq('id', solicitacao.id);
+
+  await supabase
+    .from('solicitacoes_agendamento')
+    .update({ status: 'recusado' })
+    .eq('status', 'pendente')
+    .neq('id', solicitacao.id)
+    .gte('data_hora', inicioBloco.toISOString())
+    .lt('data_hora', fimBloco.toISOString());
+
+  const quando = inicioBloco.toLocaleString('pt-BR');
+  return {
+    ok: true,
+    pacienteCriado,
+    mensagem:
+      `Solicitação aprovada e atendimento criado na agenda.\n${pacienteNome} — ${quando}` +
+      (pacienteCriado
+        ? '\nPaciente cadastrado automaticamente: confira valor da sessão e telefone no sistema.'
+        : ''),
+  };
+}
+
 export async function handleTelegramUpdate(update: Record<string, any>) {
   const updateId = Number(update?.update_id);
   if (Number.isFinite(updateId)) {
@@ -250,23 +405,82 @@ export async function handleTelegramUpdate(update: Record<string, any>) {
 
   if (cb?.data) {
     const [acao, id] = String(cb.data).split(':');
-    const novoStatus = acao === 'ap' ? 'aprovado' : 'recusado';
-    await supabase
-      .from('solicitacoes_agendamento')
-      .update({ status: novoStatus })
-      .eq('id', id);
-    await registrarLog(actorId, `solicitacao_${novoStatus}`, id, {});
+    const chatIdCb = cb.message?.chat?.id;
 
+    const { data: solicitacao } = await supabase
+      .from('solicitacoes_agendamento')
+      .select('*')
+      .eq('id', id)
+      .maybeSingle();
+
+    if (!solicitacao) {
+      await tg('answerCallbackQuery', {
+        callback_query_id: cb.id,
+        text: 'Solicitação não encontrada.',
+      });
+      return;
+    }
+
+    if (solicitacao.status !== 'pendente') {
+      await registrarLog(actorId, 'solicitacao_ja_tratada', id, {
+        status: solicitacao.status,
+      });
+      await tg('answerCallbackQuery', {
+        callback_query_id: cb.id,
+        text: 'Essa solicitação já foi tratada.',
+      });
+      await tg('editMessageReplyMarkup', {
+        chat_id: chatIdCb,
+        message_id: cb.message.message_id,
+        reply_markup: { inline_keyboard: [] },
+      });
+      return;
+    }
+
+    if (acao === 'rec') {
+      await supabase
+        .from('solicitacoes_agendamento')
+        .update({ status: 'recusado' })
+        .eq('id', id)
+        .eq('status', 'pendente');
+      await registrarLog(actorId, 'solicitacao_recusado', id, {});
+      await tg('answerCallbackQuery', {
+        callback_query_id: cb.id,
+        text: 'Solicitação recusada',
+      });
+      await tg('editMessageReplyMarkup', {
+        chat_id: chatIdCb,
+        message_id: cb.message.message_id,
+        reply_markup: { inline_keyboard: [] },
+      });
+      return;
+    }
+
+    const resultado = await aprovarSolicitacaoBot(solicitacao);
+    await registrarLog(
+      actorId,
+      resultado.ok ? 'solicitacao_aprovado' : 'solicitacao_aprovacao_falhou',
+      id,
+      { pacienteCriado: Boolean(resultado.pacienteCriado) },
+    );
+
+    if (chatIdCb) {
+      await tg('sendMessage', { chat_id: chatIdCb, text: resultado.mensagem });
+    }
     await tg('answerCallbackQuery', {
       callback_query_id: cb.id,
-      text: acao === 'ap' ? 'Solicitação aprovada' : 'Solicitação recusada',
+      text: resultado.ok ? 'Solicitação aprovada' : 'Não foi possível aprovar',
     });
 
-    await tg('editMessageReplyMarkup', {
-      chat_id: cb.message.chat.id,
-      message_id: cb.message.message_id,
-      reply_markup: { inline_keyboard: [] },
-    });
+    // Só remove os botões quando aprovou; em conflito/erro a solicitação
+    // segue pendente e pode ser recusada ou aprovada depois.
+    if (resultado.ok) {
+      await tg('editMessageReplyMarkup', {
+        chat_id: chatIdCb,
+        message_id: cb.message.message_id,
+        reply_markup: { inline_keyboard: [] },
+      });
+    }
   }
 }
 

@@ -604,28 +604,79 @@ export async function criarSolicitacaoAgendamento(input: {
   return data as SolicitacaoAgendamento;
 }
 
+export interface ResultadoAprovacaoSolicitacao {
+  pacienteId: string;
+  pacienteNome: string;
+  pacienteCriado: boolean;
+}
+
+function normalizarNomeComparacao(nome: string): string {
+  return nome
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+}
+
 export async function aprovarSolicitacaoAgendamento(
   solicitacao: SolicitacaoAgendamento,
   valorSessao = 120,
   tipoAtendimento: 'clinica' | 'domiciliar' = 'clinica',
-): Promise<void> {
+): Promise<ResultadoAprovacaoSolicitacao> {
   const inicioBloco = new Date(solicitacao.data_hora);
   inicioBloco.setMinutes(0, 0, 0);
   const fimBloco = new Date(inicioBloco.getTime() + 60 * 60 * 1000);
 
-  if (solicitacao.paciente_id) {
-    await registrarAtendimento({
-      paciente_id: solicitacao.paciente_id,
-      data_hora: inicioBloco.toISOString(),
-      duracao_minutos: 50,
-      tipo_atendimento: tipoAtendimento,
-      status: 'realizado',
-      valor: valorSessao,
-      pago: false,
-      data_pagamento: null,
-      observacoes: 'Agendado via solicitação WhatsApp',
-    });
+  // Conflito primeiro, para não cadastrar paciente à toa se não der para agendar.
+  await verificarConflitoHorario(inicioBloco.toISOString());
+
+  // Resolve o paciente: vinculado, encontrado pelo nome ou recém-cadastrado.
+  // Sem isso, aprovar uma solicitação sem paciente_id não agendava nada.
+  let pacienteId = solicitacao.paciente_id;
+  let pacienteNome = solicitacao.paciente_nome;
+  let pacienteCriado = false;
+
+  if (!pacienteId) {
+    const nomeAlvo = normalizarNomeComparacao(solicitacao.paciente_nome);
+    const pacientes = await listarPacientes();
+    const encontrados = pacientes.filter(
+      (paciente) =>
+        normalizarNomeComparacao(paciente.nome_completo) === nomeAlvo,
+    );
+
+    if (encontrados.length === 1) {
+      pacienteId = encontrados[0].id;
+      pacienteNome = encontrados[0].nome_completo;
+    } else {
+      const novoPaciente = await cadastrarPaciente({
+        nome_completo: solicitacao.paciente_nome.trim(),
+        telefone: solicitacao.paciente_telefone?.trim() || null,
+        tipo_atendimento: tipoAtendimento,
+        endereco: null,
+        valor_sessao: valorSessao,
+        ativo: true,
+        observacoes:
+          'Cadastrado automaticamente ao aprovar solicitação de horário',
+      });
+      pacienteId = novoPaciente.id;
+      pacienteNome = novoPaciente.nome_completo;
+      pacienteCriado = true;
+    }
   }
+
+  // Atendimento sempre criado (com checagem de conflito) antes de aprovar.
+  await registrarAtendimento({
+    paciente_id: pacienteId,
+    data_hora: inicioBloco.toISOString(),
+    duracao_minutos: 50,
+    tipo_atendimento: tipoAtendimento,
+    status: 'realizado',
+    valor: valorSessao,
+    pago: false,
+    data_pagamento: null,
+    observacoes: 'Agendado via solicitação de horário aprovada',
+  });
 
   const { error: erroAprovar } = await supabase
     .from('solicitacoes_agendamento')
@@ -649,6 +700,8 @@ export async function aprovarSolicitacaoAgendamento(
       `Erro ao recusar solicitações concorrentes: ${erroRecusarOutros.message}`,
     );
   }
+
+  return { pacienteId, pacienteNome, pacienteCriado };
 }
 
 export async function recusarSolicitacaoAgendamento(

@@ -80,14 +80,17 @@ export function WhatsAppView() {
       setAviso(null);
 
       const paciente = pacientes.find((p) => p.id === s.paciente_id);
-      await aprovarSolicitacaoAgendamento(
+      const resultado = await aprovarSolicitacaoAgendamento(
         s,
         paciente?.valor_sessao ?? 120,
         paciente?.tipo_atendimento ?? 'clinica',
       );
 
       setAviso(
-        `Horário de ${s.paciente_nome} aprovado para ${formatarDataHoraBr(s.data_hora)}. Outras solicitações do mesmo horário foram recusadas automaticamente.`,
+        `Horário de ${resultado.pacienteNome} aprovado para ${formatarDataHoraBr(s.data_hora)} e atendimento criado na agenda. Outras solicitações do mesmo horário foram recusadas automaticamente.` +
+          (resultado.pacienteCriado
+            ? ' O paciente foi cadastrado automaticamente — confira valor da sessão e telefone na tela de Pacientes.'
+            : ''),
       );
       await carregarDados();
     } catch (err) {
