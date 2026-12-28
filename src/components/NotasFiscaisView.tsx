@@ -361,7 +361,9 @@ export function NotasFiscaisView() {
         if (ativos.length > 0) {
           setPacienteNfId(ativos[0].id);
           setValorNfTexto(String(ativos[0].valor_sessao));
-          setCpfCnpjTomador(cpfDaUltimaPrevia(listaNotas, ativos[0].id));
+          setCpfCnpjTomador(
+            ativos[0].cpf_cnpj || cpfDaUltimaPrevia(listaNotas, ativos[0].id),
+          );
         }
       } catch (err) {
         setErro(
@@ -415,6 +417,12 @@ export function NotasFiscaisView() {
       )
       .sort((a, b) => b.created_at.localeCompare(a.created_at));
     return doPaciente[0]?.cpf_cnpj_tomador ?? '';
+  }
+
+  // CPF/CNPJ: primeiro o do cadastro do paciente; se vazio, o da última prévia.
+  function cpfDoPaciente(pacienteId: string): string {
+    const doCadastro = pacientes.find((p) => p.id === pacienteId)?.cpf_cnpj;
+    return doCadastro || cpfDaUltimaPrevia(notasGeradas, pacienteId);
   }
 
   const previasDoMes = useMemo(
@@ -529,7 +537,7 @@ export function NotasFiscaisView() {
         item.sessoesPagas === 1 ? 'sessão' : 'sessões'
       } em ${nomeDoMes(mesRef.ano, mesRef.mes)} de ${mesRef.ano}`,
     );
-    setCpfCnpjTomador(cpfDaUltimaPrevia(notasGeradas, item.pacienteId));
+    setCpfCnpjTomador(cpfDoPaciente(item.pacienteId));
     setErro(null);
     setAviso(null);
     abrirFormulario();
@@ -541,7 +549,7 @@ export function NotasFiscaisView() {
     if (encontrado) {
       setValorNfTexto(String(encontrado.valor_sessao));
     }
-    setCpfCnpjTomador(cpfDaUltimaPrevia(notasGeradas, novoId));
+    setCpfCnpjTomador(cpfDoPaciente(novoId));
   }
 
   async function handleGerarRascunhoNf(e: FormEvent) {

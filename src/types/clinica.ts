@@ -11,6 +11,7 @@ export interface Paciente {
   valor_sessao: number;
   ativo: boolean;
   observacoes: string | null;
+  cpf_cnpj?: string | null;
   criado_em: string;
 }
 
