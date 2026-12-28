@@ -52,6 +52,55 @@ function formatarNomeExibicao(nome: string): string {
     .join(' ');
 }
 
+// CPF/CNPJ: salvo formatado (exibição direta na nota fiscal).
+function formatarCpfCnpj(valor: string): string {
+  const d = valor.replace(/\D/g, '').slice(0, 14);
+  if (d.length <= 11) {
+    return d
+      .replace(/(\d{3})(\d)/, '$1.$2')
+      .replace(/(\d{3})(\d)/, '$1.$2')
+      .replace(/(\d{3})(\d{1,2})$/, '$1-$2');
+  }
+  return d
+    .replace(/(\d{2})(\d)/, '$1.$2')
+    .replace(/(\d{3})(\d)/, '$1.$2')
+    .replace(/(\d{3})(\d)/, '$1/$2')
+    .replace(/(\d{4})(\d{1,2})$/, '$1-$2');
+}
+
+function cpfValido(d: string): boolean {
+  if (d.length !== 11 || /^(\d)\1{10}$/.test(d)) return false;
+  for (const pos of [9, 10]) {
+    let soma = 0;
+    for (let i = 0; i < pos; i++) soma += Number(d[i]) * (pos + 1 - i);
+    const digito = ((soma * 10) % 11) % 10;
+    if (digito !== Number(d[pos])) return false;
+  }
+  return true;
+}
+
+function cnpjValido(d: string): boolean {
+  if (d.length !== 14 || /^(\d)\1{13}$/.test(d)) return false;
+  const pesos = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+  for (const pos of [12, 13]) {
+    let soma = 0;
+    for (let i = 0; i < pos; i++) soma += Number(d[i]) * pesos[13 - pos + i];
+    const resto = soma % 11;
+    const digito = resto < 2 ? 0 : 11 - resto;
+    if (digito !== Number(d[pos])) return false;
+  }
+  return true;
+}
+
+// Retorna o documento formatado, null se vazio, ou undefined se inválido.
+function validarCpfCnpj(valor: string): string | null | undefined {
+  const d = valor.replace(/\D/g, '');
+  if (!d) return null;
+  if (d.length === 11 && cpfValido(d)) return formatarCpfCnpj(d);
+  if (d.length === 14 && cnpjValido(d)) return formatarCpfCnpj(d);
+  return undefined;
+}
+
 function montarLinkWhatsApp(
   telefone: string | null | undefined,
   nome: string,
@@ -157,6 +206,7 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
   // Formulário de novo paciente
   const [nomeCompleto, setNomeCompleto] = useState('');
   const [telefone, setTelefone] = useState('');
+  const [cpfCnpj, setCpfCnpj] = useState('');
   const [tipoAtendimento, setTipoAtendimento] =
     useState<TipoAtendimento>('clinica');
   const [endereco, setEndereco] = useState('');
@@ -170,6 +220,7 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
   );
   const [editNome, setEditNome] = useState('');
   const [editTelefone, setEditTelefone] = useState('');
+  const [editCpfCnpj, setEditCpfCnpj] = useState('');
   const [editTipo, setEditTipo] = useState<TipoAtendimento>('clinica');
   const [editEndereco, setEditEndereco] = useState('');
   const [editValorSessao, setEditValorSessao] = useState('');
@@ -372,6 +423,7 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
     setPacienteEditandoId(paciente.id);
     setEditNome(paciente.nome_completo);
     setEditTelefone(paciente.telefone ?? '');
+    setEditCpfCnpj(paciente.cpf_cnpj ?? '');
     setEditTipo(paciente.tipo_atendimento);
     setEditEndereco(paciente.endereco ?? '');
     setEditValorSessao(String(paciente.valor_sessao));
@@ -400,6 +452,12 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
       return;
     }
 
+    const cpfCnpjValidado = validarCpfCnpj(editCpfCnpj);
+    if (cpfCnpjValidado === undefined) {
+      setErro('CPF/CNPJ inválido. Confira os números ou deixe o campo vazio.');
+      return;
+    }
+
     try {
       setSalvandoEdicao(true);
       setErro(null);
@@ -413,6 +471,7 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
         valor_sessao: valorNumerico,
         ativo: editAtivo,
         observacoes: editObservacoes.trim() || null,
+        cpf_cnpj: cpfCnpjValidado,
       });
 
       setPacienteEditandoId(null);
@@ -438,6 +497,12 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
       return;
     }
 
+    const cpfCnpjValidado = validarCpfCnpj(cpfCnpj);
+    if (cpfCnpjValidado === undefined) {
+      setErro('CPF/CNPJ inválido. Confira os números ou deixe o campo vazio.');
+      return;
+    }
+
     try {
       setSalvando(true);
       setErro(null);
@@ -452,10 +517,12 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
         valor_sessao: valorNumerico,
         ativo: true,
         observacoes: observacoes.trim() || null,
+        cpf_cnpj: cpfCnpjValidado,
       });
 
       setNomeCompleto('');
       setTelefone('');
+      setCpfCnpj('');
       setEndereco('');
       setValorSessao('');
       setObservacoes('');
@@ -739,6 +806,18 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
             />
           </div>
           <div className="field">
+            <label htmlFor="edit-cpf-cnpj">CPF/CNPJ (para nota fiscal)</label>
+            <input
+              id="edit-cpf-cnpj"
+              type="text"
+              inputMode="numeric"
+              autoComplete="off"
+              value={editCpfCnpj}
+              onChange={(e) => setEditCpfCnpj(formatarCpfCnpj(e.target.value))}
+              placeholder="Opcional"
+            />
+          </div>
+          <div className="field">
             <label htmlFor="edit-tipo">Tipo de atendimento</label>
             <select
               id="edit-tipo"
@@ -875,6 +954,20 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
                 value={telefone}
                 onChange={(e) => setTelefone(e.target.value)}
                 placeholder="Ex.: (35) 99999-9999"
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="cpf-cnpj-paciente">
+                CPF/CNPJ (para nota fiscal)
+              </label>
+              <input
+                id="cpf-cnpj-paciente"
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                value={cpfCnpj}
+                onChange={(e) => setCpfCnpj(formatarCpfCnpj(e.target.value))}
+                placeholder="Opcional"
               />
             </div>
             <div className="field">
