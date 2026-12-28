@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { AgendaView } from './components/AgendaView';
 import { LoginView } from './components/LoginView';
@@ -31,6 +32,39 @@ interface PacienteBuscaRapida {
   id: string;
   nome_completo: string;
   telefone?: string | null;
+}
+
+interface ResumoDia {
+  sessoesHoje: number;
+  pendentes: number;
+  previsto: number;
+  proximo: { hora: string; paciente: string; tipo: string } | null;
+  carregando: boolean;
+}
+
+type IconeNome =
+  | 'agenda' | 'pacientes' | 'financeiro' | 'notas' | 'telegram'
+  | 'whatsapp' | 'simulador' | 'mural' | 'inicio' | 'busca';
+
+function IconeMenu({ nome }: { nome: IconeNome }) {
+  const paths: Record<IconeNome, ReactNode> = {
+    agenda: (<><rect x="3" y="5" width="18" height="16" rx="3" /><path d="M8 3v4M16 3v4M3 10h18" /></>),
+    pacientes: (<><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5M16 5a3.5 3.5 0 0 1 0 7M17.5 15.3c2 .6 3.5 2.2 4 4.7" /></>),
+    financeiro: (<><path d="M4 19V5" /><path d="M4 15c3-2 5 1 8-1s5 1 8-1V5c-3 2-5-1-8 1S7 5 4 7" /></>),
+    notas: (<><path d="M6 3h9l4 4v14H6z" /><path d="M15 3v4h4M9 12h6M9 16h6" /></>),
+    telegram: (<path d="M21 4 3 11l6 2 2 6 3-4 5 4z" />),
+    whatsapp: (<path d="M21 12a9 9 0 1 1-4-7.5L21 4l-1 4a9 9 0 0 1 1 4z" />),
+    simulador: (<><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 7h6M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01" /></>),
+    mural: (<><path d="M5 4h14v16H5z" /><path d="M9 8h6M9 12h6" /></>),
+    inicio: (<path d="m3 11 9-8 9 8v9H14v-6H10v6H3z" />),
+    busca: (<><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></>),
+  };
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {paths[nome]}
+    </svg>
+  );
 }
 
 const EMAIL_DEV = 'geovani.95.ga@gmail.com';
@@ -151,6 +185,9 @@ export function App() {
   const [pacientesBusca, setPacientesBusca] = useState<PacienteBuscaRapida[]>([]);
   const [carregandoBusca, setCarregandoBusca] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [resumoDia, setResumoDia] = useState<ResumoDia>({
+    sessoesHoje: 0, pendentes: 0, previsto: 0, proximo: null, carregando: true,
+  });
 
   function mostrarToast(msg: string) {
     setToastMsg(msg);
@@ -328,6 +365,59 @@ export function App() {
   const ehPaciente = estaLogado && perfilEfetivo === 'paciente';
 
   useEffect(() => {
+    if (!ehFisioterapeuta) return;
+    let ativo = true;
+    async function carregarResumoDia() {
+      const agora = new Date();
+      const inicioDia = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate());
+      const fimDia = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() + 1);
+      const [{ data: sessoes }, { count: pendentesCount }] = await Promise.all([
+        supabase
+          .from('atendimentos')
+          .select('id, data_hora, status, valor, tipo_atendimento, pacientes(nome_completo)')
+          .gte('data_hora', inicioDia.toISOString())
+          .lt('data_hora', fimDia.toISOString())
+          .order('data_hora', { ascending: true }),
+        supabase
+          .from('solicitacoes_agendamento')
+          .select('*', { count: 'exact', head: true })
+          .eq('status', 'pendente'),
+      ]);
+      if (!ativo) return;
+      type LinhaResumo = {
+        data_hora: string; status: string; valor: number | null;
+        tipo_atendimento: string | null;
+        pacientes: { nome_completo: string } | { nome_completo: string }[] | null;
+      };
+      const lista = ((sessoes ?? []) as unknown as LinhaResumo[])
+        .filter((item) => item.status !== 'cancelado');
+      const proxima = lista.find(
+        (item) => item.status === 'agendado' && new Date(item.data_hora) >= agora,
+      );
+      const pacienteProximo = Array.isArray(proxima?.pacientes)
+        ? proxima?.pacientes[0]?.nome_completo
+        : proxima?.pacientes?.nome_completo;
+      setResumoDia({
+        sessoesHoje: lista.length,
+        pendentes: pendentesCount ?? 0,
+        previsto: lista.reduce((acc, item) => acc + Number(item.valor ?? 0), 0),
+        proximo: proxima
+          ? {
+              hora: new Date(proxima.data_hora).toLocaleTimeString('pt-BR', {
+                hour: '2-digit', minute: '2-digit',
+              }),
+              paciente: pacienteProximo || 'Paciente',
+              tipo: proxima.tipo_atendimento === 'domiciliar' ? 'Domiciliar' : 'Na clínica',
+            }
+          : null,
+        carregando: false,
+      });
+    }
+    void carregarResumoDia();
+    return () => { ativo = false; };
+  }, [ehFisioterapeuta, abaAtiva]);
+
+  useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         if (!ehFisioterapeuta) return;
@@ -468,13 +558,52 @@ export function App() {
           )}
 
           {ehFisioterapeuta && (
-            <div className="daily-summary-card">
-              <span className="summary-icon" aria-hidden="true">📅</span>
-              <div>
-                <strong>Resumo do Dia</strong>
-                <p>Operação ativa no Telegram</p>
+            <>
+              <div className="home-greeting">
+                <strong>Olá, {primeiroNome}!</strong>
+                <span>
+                  {new Date().toLocaleDateString('pt-BR', {
+                    weekday: 'long', day: 'numeric', month: 'long',
+                  })}
+                </span>
               </div>
-            </div>
+              <button
+                type="button"
+                className="home-search"
+                onClick={() => { setTermoBusca(''); setBuscaAberta(true); }}
+              >
+                <IconeMenu nome="busca" />
+                <span>Buscar paciente…</span>
+              </button>
+              <button
+                type="button"
+                className="daily-summary-card"
+                onClick={() => selecionarAba('agenda')}
+                aria-label="Abrir a agenda de hoje"
+              >
+                <span className="summary-label">Resumo do dia</span>
+                <strong className="summary-next">
+                  {resumoDia.carregando
+                    ? 'Carregando seu dia…'
+                    : resumoDia.proximo
+                      ? `Próximo: ${resumoDia.proximo.hora} · ${resumoDia.proximo.paciente}`
+                      : 'Nenhum atendimento restante hoje'}
+                </strong>
+                {resumoDia.proximo && (
+                  <span className="summary-next-sub">{resumoDia.proximo.tipo}</span>
+                )}
+                <span className="summary-stats">
+                  <span><b>{resumoDia.sessoesHoje}</b>sessões hoje</span>
+                  <span><b>{resumoDia.pendentes}</b>solicitações pendentes</span>
+                  <span>
+                    <b>{resumoDia.previsto.toLocaleString('pt-BR', {
+                      style: 'currency', currency: 'BRL', maximumFractionDigits: 0,
+                    })}</b>
+                    previsto no dia
+                  </span>
+                </span>
+              </button>
+            </>
           )}
 
           {ehPaciente && (
@@ -517,86 +646,27 @@ export function App() {
           <nav className="tabs-nav" aria-label="Navegação principal">
             {mostrarMenuPublicoOuFisio && (
               <>
-                <button
-                  type="button"
-                  className={`tab-btn menu-card ${abaAtiva === 'cadastro' ? 'active' : ''}`}
-                  onClick={() => selecionarAba('cadastro')}
-                  disabled={!isMobile && abaAtiva === 'cadastro'}
-                >
-                  <span className="menu-card-icon">👥</span>
-                  <span className="menu-card-title">Cadastro</span>
-                  <span className="menu-card-desc">Pacientes, Prontuários &amp; Equipe</span>
-                </button>
-                <button
-                  type="button"
-                  className={`tab-btn menu-card ${abaAtiva === 'agenda' ? 'active' : ''}`}
-                  onClick={() => selecionarAba('agenda')}
-                  disabled={!isMobile && abaAtiva === 'agenda'}
-                >
-                  <span className="menu-card-icon">🗓️</span>
-                  <span className="menu-card-title">Agenda / Calendário</span>
-                  <span className="menu-card-desc">Consultas, Horários &amp; Plantões</span>
-                </button>
-                <button
-                  type="button"
-                  className={`tab-btn menu-card ${abaAtiva === 'financeiro' ? 'active' : ''}`}
-                  onClick={() => selecionarAba('financeiro')}
-                  disabled={!isMobile && abaAtiva === 'financeiro'}
-                >
-                  <span className="menu-card-icon">💲</span>
-                  <span className="menu-card-title">Controle Financeiro</span>
-                  <span className="menu-card-desc">Fluxo de Caixa &amp; Resumos</span>
-                </button>
-                <button
-                  type="button"
-                  className={`tab-btn menu-card ${abaAtiva === 'tributario' ? 'active' : ''}`}
-                  onClick={() => selecionarAba('tributario')}
-                  disabled={!isMobile && abaAtiva === 'tributario'}
-                >
-                  <span className="menu-card-icon">🧮</span>
-                  <span className="menu-card-title">Simulador PF x PJ</span>
-                  <span className="menu-card-desc">Comparativo Tributário</span>
-                </button>
-              </>
-            )}
+                <span className="menu-section">Dia a dia</span>
+                {([
+                  { aba: 'agenda', icone: 'agenda', titulo: 'Agenda', desc: 'Consultas, horários e plantões' },
+                  { aba: 'cadastro', icone: 'pacientes', titulo: 'Pacientes', desc: 'Prontuários e equipe' },
+                  { aba: 'financeiro', icone: 'financeiro', titulo: 'Financeiro', desc: 'Fluxo de caixa e resumos' },
+                  { aba: 'notas_fiscais', icone: 'notas', titulo: 'Notas Fiscais', desc: 'Emissão e gestão de NFS-e' },
+                ] as const).map((item) => (
+                  <button
+                    key={item.aba}
+                    type="button"
+                    className={`tab-btn menu-card ${abaAtiva === item.aba ? 'active' : ''}`}
+                    onClick={() => selecionarAba(item.aba)}
+                    disabled={!isMobile && abaAtiva === item.aba}
+                  >
+                    <span className="menu-card-icon"><IconeMenu nome={item.icone} /></span>
+                    <span className="menu-card-title">{item.titulo}</span>
+                    <span className="menu-card-desc">{item.desc}</span>
+                  </button>
+                ))}
 
-            {ehPaciente && (
-              <button
-                type="button"
-                className={`tab-btn menu-card ${abaAtiva === 'agenda' ? 'active' : ''}`}
-                onClick={() => selecionarAba('agenda')}
-                disabled={!isMobile && abaAtiva === 'agenda'}
-              >
-                <span className="menu-card-icon">🗓️</span>
-                <span className="menu-card-title">Minha Agenda</span>
-                <span className="menu-card-desc">Meus horários &amp; consultas</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              className={`tab-btn menu-card ${abaAtiva === 'mural' ? 'active' : ''}`}
-              onClick={() => selecionarAba('mural')}
-              disabled={!isMobile && abaAtiva === 'mural'}
-            >
-              <span className="menu-card-icon">📌</span>
-              <span className="menu-card-title">Mural</span>
-              <span className="menu-card-desc">Notícias, Avisos &amp; Fotos</span>
-            </button>
-
-            {mostrarMenuPublicoOuFisio && (
-              <>
-                <button
-                  type="button"
-                  className={`tab-btn menu-card ${abaAtiva === 'notas_fiscais' ? 'active' : ''}`}
-                  onClick={() => selecionarAba('notas_fiscais')}
-                  disabled={!isMobile && abaAtiva === 'notas_fiscais'}
-                >
-                  <span className="menu-card-icon">🧾</span>
-                  <span className="menu-card-title">Notas Fiscais</span>
-                  <span className="menu-card-desc">Emissão &amp; Gestão de NF-e</span>
-                </button>
-
+                <span className="menu-section">Comunicação</span>
                 <a
                   href={TELEGRAM_BOT_URL}
                   target="_blank"
@@ -604,22 +674,71 @@ export function App() {
                   className="tab-btn menu-card menu-card-wide"
                   style={{ textDecoration: 'none' }}
                 >
-                  <span className="menu-card-icon">🤖</span>
-                  <div>
-                    <span className="menu-card-title">Telegram (@dafisioterapia_bot)</span>
-                    <span className="menu-card-desc">Agenda, comandos, confirmações &amp; avisos</span>
-                  </div>
+                  <span className="menu-card-icon"><IconeMenu nome="telegram" /></span>
+                  <span className="menu-card-texts">
+                    <span className="menu-card-title">Telegram</span>
+                    <span className="menu-card-desc">Comandos, confirmações e avisos</span>
+                  </span>
+                  {ehFisioterapeuta && resumoDia.pendentes > 0 && (
+                    <span className="menu-badge">{resumoDia.pendentes} pendente{resumoDia.pendentes > 1 ? 's' : ''}</span>
+                  )}
                 </a>
-
                 <button
                   type="button"
-                  className={`tab-btn menu-card ${abaAtiva === 'whatsapp' ? 'active' : ''}`}
+                  className={`tab-btn menu-card menu-card-wide ${abaAtiva === 'whatsapp' ? 'active' : ''}`}
                   onClick={() => selecionarAba('whatsapp')}
                   disabled={!isMobile && abaAtiva === 'whatsapp'}
                 >
-                  <span className="menu-card-icon">💬</span>
-                  <span className="menu-card-title">WhatsApp (Social)</span>
-                  <span className="menu-card-desc">Conversas informais &amp; recados</span>
+                  <span className="menu-card-icon"><IconeMenu nome="whatsapp" /></span>
+                  <span className="menu-card-texts">
+                    <span className="menu-card-title">WhatsApp</span>
+                    <span className="menu-card-desc">Conversas informais e recados</span>
+                  </span>
+                </button>
+
+                <span className="menu-section">Gestão</span>
+                {([
+                  { aba: 'tributario', icone: 'simulador', titulo: 'Simulador PF x PJ', desc: 'Comparativo tributário' },
+                  { aba: 'mural', icone: 'mural', titulo: 'Mural', desc: 'Notícias, avisos e fotos' },
+                ] as const).map((item) => (
+                  <button
+                    key={item.aba}
+                    type="button"
+                    className={`tab-btn menu-card menu-card-wide ${abaAtiva === item.aba ? 'active' : ''}`}
+                    onClick={() => selecionarAba(item.aba)}
+                    disabled={!isMobile && abaAtiva === item.aba}
+                  >
+                    <span className="menu-card-icon"><IconeMenu nome={item.icone} /></span>
+                    <span className="menu-card-texts">
+                      <span className="menu-card-title">{item.titulo}</span>
+                      <span className="menu-card-desc">{item.desc}</span>
+                    </span>
+                  </button>
+                ))}
+              </>
+            )}
+
+            {ehPaciente && (
+              <>
+                <button
+                  type="button"
+                  className={`tab-btn menu-card ${abaAtiva === 'agenda' ? 'active' : ''}`}
+                  onClick={() => selecionarAba('agenda')}
+                  disabled={!isMobile && abaAtiva === 'agenda'}
+                >
+                  <span className="menu-card-icon"><IconeMenu nome="agenda" /></span>
+                  <span className="menu-card-title">Minha Agenda</span>
+                  <span className="menu-card-desc">Meus horários e consultas</span>
+                </button>
+                <button
+                  type="button"
+                  className={`tab-btn menu-card ${abaAtiva === 'mural' ? 'active' : ''}`}
+                  onClick={() => selecionarAba('mural')}
+                  disabled={!isMobile && abaAtiva === 'mural'}
+                >
+                  <span className="menu-card-icon"><IconeMenu nome="mural" /></span>
+                  <span className="menu-card-title">Mural</span>
+                  <span className="menu-card-desc">Notícias, avisos e fotos</span>
                 </button>
               </>
             )}
@@ -727,6 +846,27 @@ export function App() {
             </>
           )}
         </main>
+      )}
+
+      {isMobile && ehFisioterapeuta && (
+        <nav className="bottom-nav" aria-label="Navegação rápida">
+          <button type="button" className={exibindoMenuMobile ? 'on' : ''}
+            onClick={() => atualizarMenuMobile(true)}>
+            <IconeMenu nome="inicio" /><span>Início</span>
+          </button>
+          <button type="button" className={!exibindoMenuMobile && abaAtiva === 'agenda' ? 'on' : ''}
+            onClick={() => selecionarAba('agenda')}>
+            <IconeMenu nome="agenda" /><span>Agenda</span>
+          </button>
+          <button type="button" className={!exibindoMenuMobile && abaAtiva === 'cadastro' ? 'on' : ''}
+            onClick={() => selecionarAba('cadastro')}>
+            <IconeMenu nome="pacientes" /><span>Pacientes</span>
+          </button>
+          <button type="button" className={!exibindoMenuMobile && abaAtiva === 'financeiro' ? 'on' : ''}
+            onClick={() => selecionarAba('financeiro')}>
+            <IconeMenu nome="financeiro" /><span>Financeiro</span>
+          </button>
+        </nav>
       )}
 
       {buscaAberta && ehFisioterapeuta && (
