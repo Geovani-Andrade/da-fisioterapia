@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { AgendaView } from './components/AgendaView';
 import { LoginView } from './components/LoginView';
+import { MinhaNotaView } from './components/MinhaNotaView';
 import { MuralView } from './components/MuralView';
 import { NotasFiscaisView } from './components/NotasFiscaisView';
 import { PacientesView } from './components/PacientesView';
@@ -18,6 +19,7 @@ type AbaAtiva =
   | 'mural'
   | 'whatsapp'
   | 'notas_fiscais'
+  | 'minha_nota'
   | 'login';
 
 type TipoPerfilUsuario = 'paciente' | 'fisioterapeuta' | 'dev';
@@ -37,6 +39,7 @@ interface PacienteBuscaRapida {
 interface ResumoDia {
   sessoesHoje: number;
   pendentes: number;
+  pedidosNotaPendentes: number;
   previsto: number;
   proximo: { hora: string; paciente: string; tipo: string } | null;
   carregando: boolean;
@@ -80,6 +83,7 @@ const TITULOS_ABAS: Record<AbaAtiva, string> = {
   mural: 'Mural da Clínica',
   whatsapp: 'WhatsApp (Social)',
   notas_fiscais: 'Notas Fiscais',
+  minha_nota: 'Nota Fiscal',
   login: 'Entrar',
 };
 
@@ -91,6 +95,7 @@ const TODAS_ABAS: AbaAtiva[] = [
   'mural',
   'whatsapp',
   'notas_fiscais',
+  'minha_nota',
   'login',
 ];
 
@@ -103,7 +108,7 @@ const ABAS_FISIOTERAPEUTA: AbaAtiva[] = [
   'notas_fiscais',
 ];
 
-const ABAS_PACIENTE: AbaAtiva[] = ['agenda', 'mural'];
+const ABAS_PACIENTE: AbaAtiva[] = ['agenda', 'minha_nota', 'mural'];
 const BREAKPOINT_MOBILE = 820;
 
 function verificarTelaMobile(): boolean {
@@ -186,7 +191,7 @@ export function App() {
   const [carregandoBusca, setCarregandoBusca] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [resumoDia, setResumoDia] = useState<ResumoDia>({
-    sessoesHoje: 0, pendentes: 0, previsto: 0, proximo: null, carregando: true,
+    sessoesHoje: 0, pendentes: 0, pedidosNotaPendentes: 0, previsto: 0, proximo: null, carregando: true,
   });
 
   function mostrarToast(msg: string) {
@@ -371,7 +376,7 @@ export function App() {
       const agora = new Date();
       const inicioDia = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate());
       const fimDia = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() + 1);
-      const [{ data: sessoes }, { count: pendentesCount }] = await Promise.all([
+      const [{ data: sessoes }, { count: pendentesCount }, pedidosNota] = await Promise.all([
         supabase
           .from('atendimentos')
           .select('id, data_hora, status, valor, tipo_atendimento, pacientes(nome_completo)')
@@ -380,6 +385,10 @@ export function App() {
           .order('data_hora', { ascending: true }),
         supabase
           .from('solicitacoes_agendamento')
+          .select('*', { count: 'exact', head: true })
+          .eq('status', 'pendente'),
+        supabase
+          .from('pedidos_nota_fiscal')
           .select('*', { count: 'exact', head: true })
           .eq('status', 'pendente'),
       ]);
@@ -400,6 +409,7 @@ export function App() {
       setResumoDia({
         sessoesHoje: lista.length,
         pendentes: pendentesCount ?? 0,
+        pedidosNotaPendentes: pedidosNota.error ? 0 : pedidosNota.count ?? 0,
         previsto: lista.reduce((acc, item) => acc + Number(item.valor ?? 0), 0),
         proximo: proxima
           ? {
@@ -663,6 +673,11 @@ export function App() {
                     <span className="menu-card-icon"><IconeMenu nome={item.icone} /></span>
                     <span className="menu-card-title">{item.titulo}</span>
                     <span className="menu-card-desc">{item.desc}</span>
+                    {item.aba === 'notas_fiscais' && ehFisioterapeuta && resumoDia.pedidosNotaPendentes > 0 && (
+                      <span className="menu-badge">
+                        {resumoDia.pedidosNotaPendentes} pedido{resumoDia.pedidosNotaPendentes > 1 ? 's' : ''} de nota
+                      </span>
+                    )}
                   </button>
                 ))}
 
@@ -729,6 +744,16 @@ export function App() {
                   <span className="menu-card-icon"><IconeMenu nome="agenda" /></span>
                   <span className="menu-card-title">Minha Agenda</span>
                   <span className="menu-card-desc">Meus horários e consultas</span>
+                </button>
+                <button
+                  type="button"
+                  className={`tab-btn menu-card ${abaAtiva === 'minha_nota' ? 'active' : ''}`}
+                  onClick={() => selecionarAba('minha_nota')}
+                  disabled={!isMobile && abaAtiva === 'minha_nota'}
+                >
+                  <span className="menu-card-icon"><IconeMenu nome="notas" /></span>
+                  <span className="menu-card-title">Nota Fiscal</span>
+                  <span className="menu-card-desc">Pedir a nota das minhas sessões</span>
                 </button>
                 <button
                   type="button"
@@ -843,6 +868,9 @@ export function App() {
               {abaAtiva === 'mural' && <MuralView />}
               {abaAtiva === 'whatsapp' && ehFisioterapeuta && <WhatsAppView />}
               {abaAtiva === 'notas_fiscais' && ehFisioterapeuta && <NotasFiscaisView />}
+              {abaAtiva === 'minha_nota' && ehPaciente && (
+                <MinhaNotaView nomePacienteLogado={nomePerfil || ''} />
+              )}
             </>
           )}
         </main>
