@@ -745,3 +745,119 @@ export async function recusarSolicitacaoAgendamento(
     throw new Error(`Erro ao recusar solicitação: ${error.message}`);
   }
 }
+// ---------------------------------------------------------------------------
+// Pedidos de nota fiscal feitos pelo paciente (Fase A)
+// Tabela: public.pedidos_nota_fiscal (ver supabase/sql/pedidos_nota_fiscal.sql)
+// ---------------------------------------------------------------------------
+
+export type StatusPedidoNota =
+  | 'pendente'
+  | 'enviado_contador'
+  | 'emitida'
+  | 'recusado';
+
+export interface PedidoNotaFiscal {
+  id: string;
+  solicitante_id: string;
+  paciente_id: string | null;
+  paciente_nome: string;
+  cpf_cnpj: string;
+  endereco: string | null;
+  /** Primeiro dia do mês de referência, 'YYYY-MM-DD'. */
+  mes_referencia: string;
+  quantidade_sessoes: number | null;
+  valor: number | null;
+  status: StatusPedidoNota;
+  observacao: string | null;
+  criado_em: string;
+  atualizado_em: string;
+}
+
+export async function criarPedidoNotaFiscal(input: {
+  paciente_nome: string;
+  cpf_cnpj: string;
+  endereco: string;
+  /** Primeiro dia do mês de referência, 'YYYY-MM-DD'. */
+  mes_referencia: string;
+}): Promise<PedidoNotaFiscal> {
+  // solicitante_id vem do default auth.uid() da tabela (RLS confere).
+  const { data, error } = await supabase
+    .from('pedidos_nota_fiscal')
+    .insert({
+      paciente_nome: input.paciente_nome.trim(),
+      cpf_cnpj: input.cpf_cnpj.trim(),
+      endereco: input.endereco.trim() || null,
+      mes_referencia: input.mes_referencia,
+      status: 'pendente',
+    })
+    .select()
+    .single();
+
+  if (error) {
+    // 23505 = unique_violation: já existe pedido pendente deste mês.
+    if (error.code === '23505') {
+      throw new Error(
+        'Você já tem um pedido de nota pendente para este mês. ' +
+          'Aguarde o andamento dele em "Meus pedidos" antes de pedir de novo.',
+      );
+    }
+    throw new Error(`Erro ao enviar pedido de nota fiscal: ${error.message}`);
+  }
+
+  return data as PedidoNotaFiscal;
+}
+
+/** Pedidos do paciente logado (a RLS limita aos próprios). */
+export async function listarMeusPedidosNota(): Promise<PedidoNotaFiscal[]> {
+  const { data, error } = await supabase
+    .from('pedidos_nota_fiscal')
+    .select('*')
+    .order('criado_em', { ascending: false });
+
+  if (error) {
+    throw new Error(`Erro ao carregar seus pedidos: ${error.message}`);
+  }
+
+  return (data ?? []) as PedidoNotaFiscal[];
+}
+
+/** Todos os pedidos (equipe), do mais novo para o mais antigo. */
+export async function listarPedidosNota(): Promise<PedidoNotaFiscal[]> {
+  const { data, error } = await supabase
+    .from('pedidos_nota_fiscal')
+    .select('*')
+    .order('criado_em', { ascending: false });
+
+  if (error) {
+    throw new Error(`Erro ao carregar pedidos de nota: ${error.message}`);
+  }
+
+  return (data ?? []) as PedidoNotaFiscal[];
+}
+
+export async function atualizarPedidoNota(
+  pedidoId: string,
+  campos: Partial<
+    Pick<
+      PedidoNotaFiscal,
+      | 'paciente_id'
+      | 'quantidade_sessoes'
+      | 'valor'
+      | 'status'
+      | 'observacao'
+    >
+  >,
+): Promise<PedidoNotaFiscal> {
+  const { data, error } = await supabase
+    .from('pedidos_nota_fiscal')
+    .update({ ...campos, atualizado_em: new Date().toISOString() })
+    .eq('id', pedidoId)
+    .select()
+    .single();
+
+  if (error) {
+    throw new Error(`Erro ao atualizar pedido de nota: ${error.message}`);
+  }
+
+  return data as PedidoNotaFiscal;
+}

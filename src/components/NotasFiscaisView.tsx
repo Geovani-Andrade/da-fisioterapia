@@ -6,12 +6,17 @@ import {
   type FormEvent,
 } from 'react';
 import {
+  atualizarPedidoNota,
   criarRascunhoNotaFiscal,
   listarAtendimentosMes,
   listarNotasFiscais,
   listarPacientes,
+  listarPedidosNota,
   type AtendimentoAgenda,
+  type PedidoNotaFiscal,
+  type StatusPedidoNota,
 } from '../services/clinicaService';
+import { documentosIguais } from '../utils/documento';
 import type { NotaFiscal, Paciente } from '../types/clinica';
 
 const CONECTORES_NOME = new Set(['da', 'de', 'do', 'das', 'dos', 'e']);
@@ -305,6 +310,39 @@ function nomeDoMes(ano: number, mesIndexZero: number): string {
   });
 }
 
+const WHATSAPP_CONTADOR = '553534224164'; // Primazia Contabilidade Digital
+
+const ROTULO_STATUS_PEDIDO: Record<StatusPedidoNota, string> = {
+  pendente: 'Pendente',
+  enviado_contador: 'Enviado ao contador',
+  emitida: 'Emitida',
+  recusado: 'Recusado',
+};
+
+function normalizarNomeComparacao(nome: string): string {
+  return nome
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+}
+
+function rotuloMesReferenciaPedido(mesReferencia: string): string {
+  const [ano, mes] = mesReferencia.split('-').map(Number);
+  if (!ano || !mes) return mesReferencia;
+  return `${nomeDoMes(ano, mes - 1)} de ${ano}`;
+}
+
+interface ConferenciaPedido {
+  paciente: Paciente | null;
+  sessoesPagas: number;
+  valor: number;
+  avisos: string[];
+  calculando: boolean;
+  podeSelecionar: boolean;
+}
+
 interface ItemFila {
   pacienteId: string;
   nome: string;
@@ -340,6 +378,18 @@ export function NotasFiscaisView() {
   const [carregandoMes, setCarregandoMes] = useState(true);
   const [erroMes, setErroMes] = useState<string | null>(null);
 
+  const [todosPacientes, setTodosPacientes] = useState<Paciente[]>([]);
+  const [pedidos, setPedidos] = useState<PedidoNotaFiscal[]>([]);
+  const [carregandoPedidos, setCarregandoPedidos] = useState(true);
+  const [erroPedidos, setErroPedidos] = useState<string | null>(null);
+  const [pedidosSelecionados, setPedidosSelecionados] = useState<Set<string>>(
+    new Set(),
+  );
+  const [processandoPedidos, setProcessandoPedidos] = useState(false);
+  const [atendimentosPedidos, setAtendimentosPedidos] = useState<
+    Record<string, AtendimentoAgenda[]>
+  >({});
+
   const formRef = useRef<HTMLDivElement | null>(null);
 
   const ehMesAtual =
@@ -355,6 +405,7 @@ export function NotasFiscaisView() {
         ]);
 
         const ativos = listaPacientes.filter((p) => p.ativo);
+        setTodosPacientes(listaPacientes);
         setPacientes(ativos);
         setNotasGeradas(listaNotas);
 
@@ -373,6 +424,18 @@ export function NotasFiscaisView() {
         );
       } finally {
         setCarregando(false);
+      }
+
+      try {
+        setPedidos(await listarPedidosNota());
+      } catch (err) {
+        setErroPedidos(
+          err instanceof Error
+            ? err.message
+            : 'Erro ao carregar pedidos de nota dos pacientes.',
+        );
+      } finally {
+        setCarregandoPedidos(false);
       }
     }
 
@@ -609,6 +672,243 @@ export function NotasFiscaisView() {
     );
   }
 
+  // Sessões dos meses de referência dos pedidos em aberto, para conferir valor.
+  useEffect(() => {
+    const mesesNecessarios = [
+      ...new Set(
+        pedidos
+          .filter((p) => p.status === 'pendente' || p.status === 'enviado_contador')
+          .map((p) => p.mes_referencia.slice(0, 7)),
+      ),
+    ].filter((chave) => !(chave in atendimentosPedidos));
+    if (mesesNecessarios.length === 0) return;
+
+    let cancelado = false;
+    async function carregarMesesPedidos() {
+      const entradas = await Promise.all(
+        mesesNecessarios.map(async (chave) => {
+          const [ano, mes] = chave.split('-').map(Number);
+          try {
+            return [chave, await listarAtendimentosMes(ano, mes - 1)] as const;
+          } catch {
+            return [chave, [] as AtendimentoAgenda[]] as const;
+          }
+        }),
+      );
+      if (!cancelado) {
+        setAtendimentosPedidos((atual) => ({
+          ...atual,
+          ...Object.fromEntries(entradas),
+        }));
+      }
+    }
+    void carregarMesesPedidos();
+    return () => {
+      cancelado = true;
+    };
+    // atendimentosPedidos fora das dependências de propósito: só busca mês novo.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pedidos]);
+
+  const conferencias = useMemo(() => {
+    const mapa = new Map<string, ConferenciaPedido>();
+    for (const pedido of pedidos) {
+      const avisos: string[] = [];
+      let paciente: Paciente | null = null;
+
+      if (pedido.paciente_id) {
+        paciente =
+          todosPacientes.find((p) => p.id === pedido.paciente_id) ?? null;
+        if (!paciente) avisos.push('Paciente vinculado não encontrado no cadastro.');
+      } else {
+        const alvo = normalizarNomeComparacao(pedido.paciente_nome);
+        const encontrados = todosPacientes.filter(
+          (p) => normalizarNomeComparacao(p.nome_completo) === alvo,
+        );
+        if (encontrados.length === 1) {
+          paciente = encontrados[0];
+        } else if (encontrados.length > 1) {
+          avisos.push(
+            `Há ${encontrados.length} pacientes com esse nome no cadastro (homônimos). Confira manualmente antes de enviar.`,
+          );
+        } else {
+          avisos.push('Nome não encontrado no cadastro de pacientes.');
+        }
+      }
+
+      if (
+        paciente?.cpf_cnpj &&
+        !documentosIguais(paciente.cpf_cnpj, pedido.cpf_cnpj)
+      ) {
+        avisos.push('CPF/CNPJ do pedido difere do cadastro do paciente.');
+      }
+      if (!pedido.endereco?.trim() && !paciente?.endereco?.trim()) {
+        avisos.push('Sem endereço informado para a nota.');
+      }
+
+      const chaveMes = pedido.mes_referencia.slice(0, 7);
+      const atendimentosDoMes = atendimentosPedidos[chaveMes];
+      const calculando =
+        (pedido.status === 'pendente' || pedido.status === 'enviado_contador') &&
+        atendimentosDoMes === undefined;
+
+      let sessoesPagas = pedido.quantidade_sessoes ?? 0;
+      let valor = Number(pedido.valor ?? 0);
+      if (paciente && atendimentosDoMes) {
+        const pagas = atendimentosDoMes.filter(
+          (a) =>
+            a.paciente_id === paciente.id &&
+            a.pago &&
+            a.status !== 'cancelado' &&
+            a.status !== 'faltou',
+        );
+        sessoesPagas = pagas.length;
+        valor = pagas.reduce((soma, a) => soma + Number(a.valor || 0), 0);
+        if (pedido.status === 'pendente' && sessoesPagas === 0) {
+          avisos.push(
+            `Sem sessões pagas em ${rotuloMesReferenciaPedido(pedido.mes_referencia)}.`,
+          );
+        }
+      }
+
+      mapa.set(pedido.id, {
+        paciente,
+        sessoesPagas,
+        valor,
+        avisos,
+        calculando,
+        podeSelecionar:
+          pedido.status === 'pendente' &&
+          Boolean(paciente) &&
+          !calculando &&
+          valor > 0,
+      });
+    }
+    return mapa;
+  }, [pedidos, todosPacientes, atendimentosPedidos]);
+
+  const pedidosEmAberto = pedidos.filter(
+    (p) => p.status === 'pendente' || p.status === 'enviado_contador',
+  );
+  const pedidosRecentes = pedidos
+    .filter((p) => p.status === 'emitida' || p.status === 'recusado')
+    .slice(0, 6);
+  const totalPedidosPendentes = pedidos.filter(
+    (p) => p.status === 'pendente',
+  ).length;
+
+  function alternarSelecaoPedido(pedidoId: string, selecionar: boolean) {
+    setPedidosSelecionados((atual) => {
+      const proximo = new Set(atual);
+      if (selecionar) proximo.add(pedidoId);
+      else proximo.delete(pedidoId);
+      return proximo;
+    });
+  }
+
+  async function handleEnviarSelecionadosContador() {
+    const selecionados = pedidosEmAberto.filter(
+      (p) =>
+        pedidosSelecionados.has(p.id) && conferencias.get(p.id)?.podeSelecionar,
+    );
+    if (selecionados.length === 0) return;
+
+    const blocos = selecionados.map((pedido) => {
+      const conf = conferencias.get(pedido.id);
+      const nome = formatarNomeProprio(
+        conf?.paciente?.nome_completo ?? pedido.paciente_nome,
+      );
+      const endereco =
+        pedido.endereco?.trim() || conf?.paciente?.endereco?.trim() || 'Não informado';
+      return [
+        `CPF: ${pedido.cpf_cnpj}`,
+        `Nome completo: ${nome}`,
+        `Endereço completo: ${endereco}`,
+        `Descrição: ${conf?.sessoesPagas ?? 0} atendimentos fisioterapêuticos = ${formatarMoeda(conf?.valor ?? 0)}`,
+      ].join('\n');
+    });
+    const mensagem =
+      'Olá! Vocês emitem essas notas fiscais para mim, por favor?\n\n' +
+      blocos.join('\n\n');
+    const link = `https://wa.me/${WHATSAPP_CONTADOR}?text=${encodeURIComponent(mensagem)}`;
+
+    // Abre primeiro (dentro do clique, sem bloqueio de pop-up); só marca
+    // como enviado se a conversa realmente abriu.
+    const janela = window.open(link, '_blank');
+    if (!janela) {
+      setErro(
+        'O navegador bloqueou a abertura do WhatsApp. Permita pop-ups e tente de novo — nenhum pedido foi marcado como enviado.',
+      );
+      return;
+    }
+
+    setErro(null);
+    setAviso(null);
+    setProcessandoPedidos(true);
+    const atualizados: PedidoNotaFiscal[] = [];
+    let falhas = 0;
+    for (const pedido of selecionados) {
+      const conf = conferencias.get(pedido.id);
+      try {
+        atualizados.push(
+          await atualizarPedidoNota(pedido.id, {
+            paciente_id: conf?.paciente?.id ?? pedido.paciente_id,
+            quantidade_sessoes: conf?.sessoesPagas ?? null,
+            valor: conf?.valor ?? null,
+            status: 'enviado_contador',
+          }),
+        );
+      } catch {
+        falhas += 1;
+      }
+    }
+    if (atualizados.length > 0) {
+      const porId = new Map(atualizados.map((p) => [p.id, p]));
+      setPedidos((atual) => atual.map((p) => porId.get(p.id) ?? p));
+      setPedidosSelecionados((atual) => {
+        const proximo = new Set(atual);
+        for (const p of atualizados) proximo.delete(p.id);
+        return proximo;
+      });
+    }
+    setProcessandoPedidos(false);
+    if (falhas > 0) {
+      setErro(
+        `A mensagem ao contador foi aberta, mas ${falhas} pedido(s) não puderam ser marcados como enviados no sistema. Confira a lista e marque manualmente se já enviou.`,
+      );
+    } else {
+      setAviso(
+        `${atualizados.length} pedido(s) marcados como enviados ao contador. Confira a mensagem no WhatsApp e toque em enviar.`,
+      );
+    }
+  }
+
+  async function handleMudarStatusPedido(
+    pedido: PedidoNotaFiscal,
+    status: StatusPedidoNota,
+  ) {
+    try {
+      setProcessandoPedidos(true);
+      setErro(null);
+      const atualizado = await atualizarPedidoNota(pedido.id, { status });
+      setPedidos((atual) =>
+        atual.map((p) => (p.id === atualizado.id ? atualizado : p)),
+      );
+      alternarSelecaoPedido(pedido.id, false);
+      setAviso(
+        status === 'emitida'
+          ? `Nota de ${formatarNomeProprio(pedido.paciente_nome)} marcada como emitida.`
+          : `Pedido de ${formatarNomeProprio(pedido.paciente_nome)} recusado.`,
+      );
+    } catch (err) {
+      setErro(
+        err instanceof Error ? err.message : 'Erro ao atualizar o pedido.',
+      );
+    } finally {
+      setProcessandoPedidos(false);
+    }
+  }
+
   return (
     <section className="nf2">
       <div className="nf2-head">
@@ -636,6 +936,170 @@ export function NotasFiscaisView() {
         <div className="alert-error" role="alert">
           {erro}
         </div>
+      )}
+
+      <h3 className="nf2-sec ped2-sec">
+        Pedidos dos pacientes
+        {totalPedidosPendentes > 0 && (
+          <span className="ped2-badge">{totalPedidosPendentes}</span>
+        )}
+      </h3>
+      {erroPedidos ? (
+        <div className="alert-error" role="alert">
+          {erroPedidos}
+        </div>
+      ) : carregandoPedidos ? (
+        <div className="nf2-empty">
+          <p>Carregando pedidos dos pacientes...</p>
+        </div>
+      ) : pedidosEmAberto.length === 0 ? (
+        <div className="nf2-empty">
+          <p>Nenhum pedido de nota em aberto.</p>
+        </div>
+      ) : (
+        <>
+          <div className="nf2-list">
+            {pedidosEmAberto.map((pedido) => {
+              const conf = conferencias.get(pedido.id);
+              return (
+                <article key={pedido.id} className="nf2-card ped2-card">
+                  <div className="nf2-avatar" aria-hidden="true">
+                    {iniciaisDoNome(pedido.paciente_nome)}
+                  </div>
+                  <div className="nf2-body">
+                    <div className="nf2-name">
+                      {formatarNomeProprio(pedido.paciente_nome)}
+                      <span className={`ped2-pill ped2-pill-${pedido.status}`}>
+                        {ROTULO_STATUS_PEDIDO[pedido.status]}
+                      </span>
+                    </div>
+                    <div className="nf2-meta">
+                      {rotuloMesReferenciaPedido(pedido.mes_referencia)} ·{' '}
+                      {pedido.cpf_cnpj}
+                    </div>
+                    <div className="nf2-meta">
+                      {pedido.endereco?.trim() ||
+                        conf?.paciente?.endereco?.trim() ||
+                        'Endereço não informado'}
+                    </div>
+                    <div className="ped2-calculo">
+                      {conf?.calculando
+                        ? 'Conferindo sessões pagas do mês...'
+                        : conf?.paciente
+                          ? `${conf.sessoesPagas} ${
+                              conf.sessoesPagas === 1
+                                ? 'sessão paga'
+                                : 'sessões pagas'
+                            } no mês · ${formatarMoeda(conf.valor)}`
+                          : 'Valor a conferir manualmente'}
+                    </div>
+                    {conf && conf.avisos.length > 0 && (
+                      <ul className="ped2-avisos">
+                        {conf.avisos.map((avisoPedido) => (
+                          <li key={avisoPedido}>⚠ {avisoPedido}</li>
+                        ))}
+                      </ul>
+                    )}
+                    <div className="nf2-actions ped2-actions">
+                      {pedido.status === 'pendente' && (
+                        <>
+                          <label
+                            className={`ped2-select${
+                              conf?.podeSelecionar ? '' : ' ped2-select-off'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={pedidosSelecionados.has(pedido.id)}
+                              disabled={!conf?.podeSelecionar || processandoPedidos}
+                              onChange={(e) =>
+                                alternarSelecaoPedido(pedido.id, e.target.checked)
+                              }
+                            />
+                            Conferido, enviar ao contador
+                          </label>
+                          <button
+                            type="button"
+                            className="btn"
+                            disabled={processandoPedidos}
+                            onClick={() =>
+                              void handleMudarStatusPedido(pedido, 'recusado')
+                            }
+                          >
+                            Recusar
+                          </button>
+                        </>
+                      )}
+                      {pedido.status === 'enviado_contador' && (
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          disabled={processandoPedidos}
+                          onClick={() =>
+                            void handleMudarStatusPedido(pedido, 'emitida')
+                          }
+                        >
+                          Marcar emitida
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+          <div className="ped2-enviar">
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={pedidosSelecionados.size === 0 || processandoPedidos}
+              onClick={() => void handleEnviarSelecionadosContador()}
+            >
+              {processandoPedidos
+                ? 'Registrando envio...'
+                : `Enviar selecionados ao contador${
+                    pedidosSelecionados.size > 0
+                      ? ` (${pedidosSelecionados.size})`
+                      : ''
+                  }`}
+            </button>
+            <p className="ped2-enviar-nota">
+              Abre o WhatsApp da Primazia com a mensagem pronta, um bloco por
+              paciente. Você confere e toca em enviar.
+            </p>
+          </div>
+        </>
+      )}
+
+      {pedidosRecentes.length > 0 && (
+        <>
+          <h4 className="ped2-recentes-titulo">Pedidos recentes</h4>
+          <div className="nf2-list">
+            {pedidosRecentes.map((pedido) => (
+              <article
+                key={pedido.id}
+                className="nf2-card ped2-card ped2-card-encerrado"
+              >
+                <div className="nf2-avatar" aria-hidden="true">
+                  {iniciaisDoNome(pedido.paciente_nome)}
+                </div>
+                <div className="nf2-body">
+                  <div className="nf2-name">
+                    {formatarNomeProprio(pedido.paciente_nome)}
+                    <span className={`ped2-pill ped2-pill-${pedido.status}`}>
+                      {ROTULO_STATUS_PEDIDO[pedido.status]}
+                    </span>
+                  </div>
+                  <div className="nf2-meta">
+                    {rotuloMesReferenciaPedido(pedido.mes_referencia)}
+                    {pedido.valor != null &&
+                      ` · ${formatarMoeda(Number(pedido.valor))}`}
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        </>
       )}
 
       {formAberto && (

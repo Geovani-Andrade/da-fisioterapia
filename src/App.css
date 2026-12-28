@@ -2220,3 +2220,243 @@ tr:last-child td {
 .nf2-empty p {
   margin: 0;
 }
+
+/* =========================================================
+   MINHA NOTA (mn2-*) — paciente pede a própria nota fiscal
+   ========================================================= */
+.mn2 .btn-primary {
+  width: auto;
+}
+
+.mn2-head h2 {
+  margin: 0;
+}
+
+.mn2-resumo-linha {
+  margin: 4px 0 14px;
+  font-size: 0.86rem;
+  color: var(--muted);
+}
+
+.mn2-form-card {
+  margin-bottom: 18px;
+}
+
+.mn2-form-card h3 {
+  margin-top: 0;
+}
+
+.mn2-form-actions .btn {
+  min-height: 44px;
+  padding: 10px 18px;
+  font-weight: 700;
+}
+
+.mn2-aviso-pendente {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.mn2-sec {
+  margin: 0 0 10px;
+  font-size: 1rem;
+}
+
+.mn2-list {
+  display: grid;
+  gap: 10px;
+}
+
+.mn2-card {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
+  padding: 14px;
+}
+
+.mn2-body {
+  min-width: 0;
+}
+
+.mn2-name {
+  font-weight: 700;
+}
+
+.mn2-meta {
+  font-size: 0.82rem;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.mn2-pill {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  vertical-align: 1px;
+  background-color: var(--surface-warm);
+  color: var(--muted);
+}
+
+.mn2-pill-pendente {
+  background-color: var(--accent-soft);
+  color: var(--accent);
+}
+
+.mn2-pill-enviado_contador {
+  background-color: var(--primary-soft);
+  color: var(--primary-hover);
+}
+
+.mn2-pill-emitida {
+  background-color: var(--primary-soft);
+  color: var(--success);
+}
+
+.mn2-pill-recusado {
+  color: var(--danger);
+}
+
+.mn2-empty {
+  background-color: var(--surface);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  padding: 18px 14px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.mn2-empty p {
+  margin: 0;
+}
+
+/* =========================================================
+   PEDIDOS DOS PACIENTES (ped2-*) — fila na tela de Notas
+   ========================================================= */
+.ped2-sec {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.ped2-badge {
+  background: var(--accent);
+  color: #fff;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 750;
+  padding: 2px 9px;
+}
+
+.ped2-pill {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  vertical-align: 1px;
+  background-color: var(--surface-warm);
+  color: var(--muted);
+}
+
+.ped2-pill-pendente {
+  background-color: var(--accent-soft);
+  color: var(--accent);
+}
+
+.ped2-pill-enviado_contador {
+  background-color: var(--primary-soft);
+  color: var(--primary-hover);
+}
+
+.ped2-pill-emitida {
+  background-color: var(--primary-soft);
+  color: var(--success);
+}
+
+.ped2-pill-recusado {
+  color: var(--danger);
+}
+
+.ped2-calculo {
+  margin-top: 6px;
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+
+.ped2-avisos {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.82rem;
+  color: var(--danger);
+}
+
+.ped2-avisos li {
+  margin-top: 2px;
+}
+
+.ped2-actions {
+  align-items: center;
+  margin-top: 10px;
+}
+
+.ped2-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 0.88rem;
+  cursor: pointer;
+  background-color: var(--surface);
+}
+
+.ped2-select input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--primary);
+}
+
+.ped2-select-off {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ped2-enviar {
+  margin: 12px 0 20px;
+}
+
+.ped2-enviar .btn {
+  min-height: 48px;
+  padding: 12px 20px;
+  font-weight: 700;
+}
+
+.ped2-enviar-nota {
+  margin: 6px 0 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.ped2-recentes-titulo {
+  margin: 0 0 10px;
+  font-size: 0.92rem;
+  color: var(--muted);
+}
+
+.ped2-card-encerrado {
+  opacity: 0.65;
+}
