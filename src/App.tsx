@@ -109,7 +109,7 @@ const ABAS_FISIOTERAPEUTA: AbaAtiva[] = [
 ];
 
 const ABAS_PACIENTE: AbaAtiva[] = ['agenda', 'minha_nota', 'mural'];
-const ABAS_COM_BUSCA: AbaAtiva[] = ['agenda', 'cadastro', 'financeiro', 'notas_fiscais'];
+const ABAS_COM_BUSCA: AbaAtiva[] = ['agenda', 'cadastro', 'financeiro'];
 const ABAS_COM_TELEGRAM: AbaAtiva[] = ['agenda', 'whatsapp'];
 const ABAS_COM_TITULO_PROPRIO: AbaAtiva[] = [
   'agenda',

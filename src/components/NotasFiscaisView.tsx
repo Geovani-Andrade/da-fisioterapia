@@ -304,6 +304,19 @@ function iniciaisDoNome(nome: string): string {
   return (primeira + ultima).toUpperCase();
 }
 
+// Só para exibição no cartão da prévia: mantém apenas os 2 últimos dígitos.
+// O documento completo continua dentro da prévia aberta.
+function mascararDocumento(documento: string | null | undefined): string {
+  const texto = documento?.trim();
+  if (!texto || texto === 'Não informado') return 'Não informado';
+  const digitos = texto.replace(/\D/g, '');
+  if (digitos.length < 2) return '•••';
+  const ultimos = digitos.slice(-2);
+  if (digitos.length === 14) return `••.•••.•••/••••-${ultimos}`;
+  if (digitos.length === 11) return `•••.•••.•••-${ultimos}`;
+  return `•••-${ultimos}`;
+}
+
 function nomeDoMes(ano: number, mesIndexZero: number): string {
   return new Date(ano, mesIndexZero, 1).toLocaleDateString('pt-BR', {
     month: 'long',
@@ -796,6 +809,10 @@ export function NotasFiscaisView() {
   const totalPedidosPendentes = pedidos.filter(
     (p) => p.status === 'pendente',
   ).length;
+  const qtdPedidosSelecionados = pedidosEmAberto.filter(
+    (p) =>
+      pedidosSelecionados.has(p.id) && conferencias.get(p.id)?.podeSelecionar,
+  ).length;
 
   function alternarSelecaoPedido(pedidoId: string, selecionar: boolean) {
     setPedidosSelecionados((atual) => {
@@ -915,7 +932,7 @@ export function NotasFiscaisView() {
         <div>
           <h2>Notas Fiscais</h2>
           <p className="nf2-resumo-linha">
-            Prévias de NFS-e para conferência antes da emissão oficial.
+            Pedidos, fila e prévias do mês.
           </p>
         </div>
         <button
@@ -949,13 +966,11 @@ export function NotasFiscaisView() {
           {erroPedidos}
         </div>
       ) : carregandoPedidos ? (
-        <div className="nf2-empty">
-          <p>Carregando pedidos dos pacientes...</p>
-        </div>
+        <p className="nf2-linha-vazia">Carregando pedidos dos pacientes...</p>
       ) : pedidosEmAberto.length === 0 ? (
-        <div className="nf2-empty">
-          <p>Nenhum pedido de nota em aberto.</p>
-        </div>
+        <p className="nf2-linha-vazia">
+          Nenhum pedido de paciente em aberto.
+        </p>
       ) : (
         <>
           <div className="nf2-list">
@@ -1048,28 +1063,31 @@ export function NotasFiscaisView() {
               );
             })}
           </div>
-          <div className="ped2-enviar">
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={pedidosSelecionados.size === 0 || processandoPedidos}
-              onClick={() => void handleEnviarSelecionadosContador()}
-            >
-              {processandoPedidos
-                ? 'Registrando envio...'
-                : `Enviar selecionados ao contador${
-                    pedidosSelecionados.size > 0
-                      ? ` (${pedidosSelecionados.size})`
-                      : ''
-                  }`}
-            </button>
-            <p className="ped2-enviar-nota">
-              Abre o WhatsApp da Primazia com a mensagem pronta, um bloco por
-              paciente. Você confere e toca em enviar.
-            </p>
-          </div>
         </>
       )}
+
+      {/* Botão sempre visível: ensina o fluxo mesmo sem pedidos. */}
+      <div className="ped2-enviar">
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={qtdPedidosSelecionados === 0 || processandoPedidos}
+          onClick={() => void handleEnviarSelecionadosContador()}
+        >
+          {processandoPedidos
+            ? 'Registrando envio...'
+            : qtdPedidosSelecionados > 0
+              ? `Enviar ${qtdPedidosSelecionados} ${
+                  qtdPedidosSelecionados === 1 ? 'pedido' : 'pedidos'
+                } à Primazia`
+              : 'Enviar à Primazia no WhatsApp'}
+        </button>
+        <p className="ped2-enviar-nota">
+          {qtdPedidosSelecionados > 0
+            ? 'Abre o WhatsApp da Primazia com a mensagem pronta, um bloco por paciente. Você confere e toca em enviar.'
+            : 'Selecione pedidos conferidos para enviar.'}
+        </p>
+      </div>
 
       {pedidosRecentes.length > 0 && (
         <>
@@ -1180,6 +1198,7 @@ export function NotasFiscaisView() {
         </div>
       )}
 
+      <div className="nf2-mes-card">
       <div className="nf2-mesnav">
         <button
           type="button"
@@ -1206,11 +1225,11 @@ export function NotasFiscaisView() {
       <div className="nf2-strip">
         <div>
           <b>{carregandoMes ? '…' : formatarMoeda(totaisMes.valorPago)}</b>
-          <span>sessões pagas no mês</span>
+          <span>sessões pagas</span>
         </div>
         <div className="nf2-strip-mid">
           <b>{formatarMoeda(totaisMes.valorPrevias)}</b>
-          <span>em prévias geradas</span>
+          <span>em prévias</span>
         </div>
         <div>
           <b>{carregandoMes ? '…' : formatarMoeda(totaisMes.aPreparar)}</b>
@@ -1218,9 +1237,9 @@ export function NotasFiscaisView() {
         </div>
       </div>
       <p className="nf2-nota">
-        Estimativa pela data da sessão e das prévias geradas no mês — a prévia
-        ainda não fica ligada a cada sessão.
+        Estimativa pela data da sessão e das prévias do mês.
       </p>
+      </div>
 
       {erroMes && (
         <div className="alert-error" role="alert">
@@ -1228,16 +1247,15 @@ export function NotasFiscaisView() {
         </div>
       )}
 
-      <h3 className="nf2-sec">Fila para preparar</h3>
       {carregando || carregandoMes ? (
-        <div className="nf2-empty">
-          <p>Carregando a fila do mês...</p>
-        </div>
+        <p className="nf2-linha-vazia">Carregando a fila do mês...</p>
       ) : fila.length === 0 ? (
-        <div className="nf2-empty">
-          <p>Nada a preparar neste mês.</p>
-        </div>
+        <p className="nf2-linha-vazia">
+          Fila para preparar: nada neste mês.
+        </p>
       ) : (
+        <>
+        <h3 className="nf2-sec">Fila para preparar</h3>
         <div className="nf2-list">
           {fila.map((item) => (
             <article key={item.pacienteId} className="nf2-card">
@@ -1274,6 +1292,7 @@ export function NotasFiscaisView() {
             </article>
           ))}
         </div>
+        </>
       )}
 
       <h3 className="nf2-sec nf2-sec-previas">
@@ -1323,7 +1342,7 @@ export function NotasFiscaisView() {
               data.getFullYear() === mesRef.ano &&
               data.getMonth() === mesRef.mes;
             return (
-              <article key={nf.id} className="nf2-card">
+              <article key={nf.id} className="nf2-card nf2-card-previa">
                 <div className="nf2-avatar" aria-hidden="true">
                   {iniciaisDoNome(nf.paciente_nome)}
                 </div>
@@ -1338,20 +1357,18 @@ export function NotasFiscaisView() {
                       </span>
                     )}
                   </div>
-                  <div className="nf2-meta">
-                    {formatarData(nf.created_at)} · {nf.cpf_cnpj_tomador}
-                  </div>
-                  <p className="nf2-desc">{nf.descricao_servico}</p>
-                  <div className="nf2-actions">
-                    <button
-                      type="button"
-                      className="btn"
-                      onClick={() => handleAbrirRascunho(nf)}
-                    >
-                      Abrir
-                    </button>
+                  <div className="nf2-meta nf2-meta-previa">
+                    {formatarData(nf.created_at)} ·{' '}
+                    {mascararDocumento(nf.cpf_cnpj_tomador)}
                   </div>
                 </div>
+                <button
+                  type="button"
+                  className="btn nf2-btn-abrir"
+                  onClick={() => handleAbrirRascunho(nf)}
+                >
+                  Abrir
+                </button>
               </article>
             );
           })}
