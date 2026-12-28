@@ -2002,12 +2002,21 @@ tr:last-child td {
   min-height: 44px;
 }
 
+.nf2-mes-card {
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
+  padding: 10px 14px 12px;
+  margin: 14px 0;
+}
+
 .nf2-mesnav {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin: 14px 0 12px;
+  margin: 0;
 }
 
 .nf2-arrow {
@@ -2043,11 +2052,7 @@ tr:last-child td {
 .nf2-strip {
   display: grid;
   grid-template-columns: 1fr 1fr 1fr;
-  background-color: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-card);
-  padding: 14px 6px;
+  padding: 12px 0 2px;
   text-align: center;
 }
 
@@ -2067,10 +2072,40 @@ tr:last-child td {
 }
 
 .nf2-nota {
-  font-size: 0.78rem;
+  font-size: 0.72rem;
   color: var(--muted);
   text-align: center;
-  margin: 8px 0 14px;
+  margin: 6px 0 0;
+}
+
+/* Seção vazia em uma linha discreta, sem caixa */
+.nf2-linha-vazia {
+  margin: 0 0 14px;
+  font-size: 0.86rem;
+  color: var(--muted);
+}
+
+/* Prévia salva compacta: uma linha + Abrir ao lado */
+.nf2-card-previa {
+  align-items: center;
+  padding: 10px 12px;
+}
+
+.nf2-card-previa .nf2-avatar {
+  width: 38px;
+  height: 38px;
+  font-size: 0.85rem;
+}
+
+.nf2-meta-previa {
+  margin: 2px 0 0;
+}
+
+.nf2-btn-abrir {
+  min-height: 44px;
+  padding: 8px 16px;
+  font-weight: 700;
+  flex-shrink: 0;
 }
 
 .nf2-sec {
@@ -2436,7 +2471,7 @@ tr:last-child td {
 }
 
 .ped2-enviar {
-  margin: 12px 0 20px;
+  margin: 0 0 18px;
 }
 
 .ped2-enviar .btn {
