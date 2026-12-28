@@ -109,6 +109,18 @@ const ABAS_FISIOTERAPEUTA: AbaAtiva[] = [
 ];
 
 const ABAS_PACIENTE: AbaAtiva[] = ['agenda', 'minha_nota', 'mural'];
+const ABAS_COM_BUSCA: AbaAtiva[] = ['agenda', 'cadastro', 'financeiro', 'notas_fiscais'];
+const ABAS_COM_TELEGRAM: AbaAtiva[] = ['agenda', 'whatsapp'];
+const ABAS_COM_TITULO_PROPRIO: AbaAtiva[] = [
+  'agenda',
+  'cadastro',
+  'financeiro',
+  'notas_fiscais',
+  'whatsapp',
+  'tributario',
+  'mural',
+  'minha_nota',
+];
 const BREAKPOINT_MOBILE = 820;
 
 function verificarTelaMobile(): boolean {
@@ -812,35 +824,43 @@ export function App() {
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
               {isMobile && (
                 <button type="button" className="btn" onClick={() => atualizarMenuMobile(true)}>
-                  ← Voltar ao menu
+                  ← Voltar
                 </button>
               )}
-              <strong style={{ fontSize: '1rem' }}>{TITULOS_ABAS[abaAtiva]}</strong>
+              {!(isMobile && ABAS_COM_TITULO_PROPRIO.includes(abaAtiva)) && (
+                <strong style={{ fontSize: '1rem' }}>{TITULOS_ABAS[abaAtiva]}</strong>
+              )}
             </div>
 
-            {ehFisioterapeuta && (
-              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => {
-                    setTermoBusca('');
-                    setBuscaAberta(true);
-                  }}
-                >
-                  Buscar paciente
-                </button>
-                <a
-                  href={TELEGRAM_BOT_URL}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="btn btn-primary"
-                  style={{ textDecoration: 'none', width: 'auto' }}
-                >
-                  Telegram Bot
-                </a>
-              </div>
-            )}
+            {ehFisioterapeuta &&
+              (ABAS_COM_BUSCA.includes(abaAtiva) ||
+                ABAS_COM_TELEGRAM.includes(abaAtiva)) && (
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  {ABAS_COM_BUSCA.includes(abaAtiva) && (
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => {
+                        setTermoBusca('');
+                        setBuscaAberta(true);
+                      }}
+                    >
+                      Buscar paciente
+                    </button>
+                  )}
+                  {ABAS_COM_TELEGRAM.includes(abaAtiva) && (
+                    <a
+                      href={TELEGRAM_BOT_URL}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="btn btn-primary"
+                      style={{ textDecoration: 'none', width: 'auto' }}
+                    >
+                      Telegram Bot
+                    </a>
+                  )}
+                </div>
+              )}
           </div>
 
           {carregandoSessao ? (

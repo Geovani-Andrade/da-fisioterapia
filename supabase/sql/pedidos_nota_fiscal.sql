@@ -38,27 +38,38 @@ create policy "paciente ve os proprios pedidos"
   to authenticated
   using (auth.uid() = solicitante_id);
 
+-- Função auxiliar: a trava consulta "perfis" por dentro, sem precisar
+-- abrir a tabela perfis para todo mundo (security definer).
+create or replace function public.eh_equipe()
+returns boolean
+language sql
+security definer
+set search_path = public
+stable
+as $$
+  select exists (
+    select 1 from public.perfis p
+    where p.id = auth.uid()
+      and p.tipo_perfil in ('fisioterapeuta','dev')
+  );
+$$;
+
+revoke all on function public.eh_equipe() from public;
+grant execute on function public.eh_equipe() to authenticated;
+
 drop policy if exists "equipe ve todos os pedidos" on public.pedidos_nota_fiscal;
 create policy "equipe ve todos os pedidos"
   on public.pedidos_nota_fiscal for select
   to authenticated
-  using (exists (
-    select 1 from public.perfis p
-    where p.id = auth.uid()
-      and p.tipo_perfil in ('fisioterapeuta','dev')
-  ));
+  using (public.eh_equipe());
 
 drop policy if exists "equipe atualiza pedidos" on public.pedidos_nota_fiscal;
 create policy "equipe atualiza pedidos"
   on public.pedidos_nota_fiscal for update
   to authenticated
-  using (exists (
-    select 1 from public.perfis p
-    where p.id = auth.uid()
-      and p.tipo_perfil in ('fisioterapeuta','dev')
-  ))
-  with check (exists (
-    select 1 from public.perfis p
-    where p.id = auth.uid()
-      and p.tipo_perfil in ('fisioterapeuta','dev')
-  ));
+  using (public.eh_equipe())
+  with check (public.eh_equipe());
+
+-- Permissões de acesso à tabela (as policies acima decidem QUAIS linhas)
+grant select, insert, update on public.pedidos_nota_fiscal to authenticated;
+grant all on public.pedidos_nota_fiscal to service_role;
