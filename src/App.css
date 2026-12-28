@@ -1685,3 +1685,268 @@ tr:last-child td {
   padding: 10px 20px;
   font-weight: 700;
 }
+
+/* =========================================================
+   FINANCEIRO NOVO (fin2-*) — visão do mês e quem deve
+   ========================================================= */
+.fin2 .btn-primary {
+  width: auto;
+}
+
+.fin2-bloco {
+  margin-top: 8px;
+}
+
+.fin2-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.fin2-head h2 {
+  margin: 0;
+}
+
+.fin2-resumo-linha {
+  margin: 4px 0 0;
+  font-size: 0.86rem;
+  color: var(--muted);
+}
+
+.fin2-btn-lancar {
+  min-height: 44px;
+  padding: 10px 18px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.fin2-valor-estimado {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background-color: var(--bg);
+  border: 1px solid var(--border);
+  font-weight: 600;
+  text-align: center;
+}
+
+.fin2-mesnav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 14px 0 12px;
+}
+
+.fin2-arrow {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background-color: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.fin2-arrow:hover:not(:disabled) {
+  border-color: var(--primary);
+  color: var(--primary-hover);
+}
+
+.fin2-arrow:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.fin2-mesnome {
+  font-size: 1.05rem;
+  text-transform: capitalize;
+  text-align: center;
+}
+
+.fin2-strip {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
+  padding: 14px 6px;
+  text-align: center;
+}
+
+.fin2-strip b {
+  display: block;
+  font-size: 1.05rem;
+}
+
+.fin2-strip span {
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.fin2-strip-mid {
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+}
+
+.fin2-nota {
+  font-size: 0.78rem;
+  color: var(--muted);
+  text-align: center;
+  margin: 8px 0 14px;
+}
+
+.fin2-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  box-shadow: var(--shadow-card);
+  padding: 4px 16px;
+  margin-bottom: 14px;
+  color: var(--muted);
+}
+
+.fin2-search input {
+  border: none;
+  background: transparent;
+  font: inherit;
+  color: var(--text);
+  width: 100%;
+  min-height: 44px;
+  outline: none;
+}
+
+.fin2-search-clear {
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--primary-hover);
+  min-height: 44px;
+  padding: 0 4px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.fin2-sec {
+  margin: 0 0 10px;
+  font-size: 1rem;
+}
+
+.fin2-list {
+  display: grid;
+  gap: 10px;
+}
+
+@media (min-width: 821px) {
+  .fin2-list {
+    grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+    align-items: start;
+  }
+}
+
+.fin2-card {
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
+  padding: 14px;
+}
+
+.fin2-card-top {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.fin2-avatar {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background-color: var(--primary-soft);
+  color: var(--primary-hover);
+  border: 1px solid rgba(91, 124, 101, 0.22);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.fin2-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.fin2-name-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fin2-name {
+  font-size: 1rem;
+}
+
+.fin2-debt {
+  color: #9a5a2e;
+  font-weight: 800;
+}
+
+.fin2-pill-ok {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background-color: #e3f0e7;
+  color: var(--success);
+}
+
+.fin2-meta {
+  display: block;
+  font-size: 0.84rem;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.fin2-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.fin2-btn {
+  min-height: 44px;
+  padding: 10px 16px;
+  font-weight: 700;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.fin2-empty {
+  text-align: center;
+  color: var(--muted);
+  background-color: var(--surface);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  padding: 26px 18px;
+  margin-bottom: 14px;
+}
+
+.fin2-empty p {
+  margin: 0;
+}
