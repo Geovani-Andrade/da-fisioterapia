@@ -1435,3 +1435,253 @@ tr:last-child td {
     padding: 12px;
   }
 }
+
+/* =========================================================
+   PACIENTES NOVO (pac2-*) — tela de pacientes reorganizada
+   ========================================================= */
+.pac2 .btn-primary {
+  width: auto;
+}
+
+.pac2-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.pac2-head h2 {
+  margin: 0;
+}
+
+.pac2-resumo-linha {
+  margin: 4px 0 0;
+  font-size: 0.86rem;
+  color: var(--muted);
+}
+
+.pac2-btn-novo {
+  min-height: 44px;
+  padding: 10px 18px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.pac2-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  box-shadow: var(--shadow-card);
+  padding: 4px 16px;
+  margin-bottom: 10px;
+  color: var(--muted);
+}
+
+.pac2-search input {
+  border: none;
+  background: transparent;
+  font: inherit;
+  color: var(--text);
+  width: 100%;
+  min-height: 44px;
+  outline: none;
+}
+
+.pac2-chips {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.pac2-chip {
+  border: 1px solid var(--border);
+  background-color: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.86rem;
+  font-weight: 600;
+  min-height: 44px;
+  border-radius: 999px;
+  padding: 9px 15px;
+  cursor: pointer;
+}
+
+.pac2-chip.on {
+  background-color: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+  font-weight: 750;
+}
+
+.pac2-list {
+  display: grid;
+  gap: 10px;
+}
+
+@media (min-width: 821px) {
+  .pac2-list {
+    grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+    align-items: start;
+  }
+}
+
+.pac2-card {
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
+  padding: 14px;
+}
+
+.pac2-card.inativo {
+  opacity: 0.62;
+}
+
+.pac2-card-top {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.pac2-avatar {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background-color: var(--primary-soft);
+  color: var(--primary-hover);
+  border: 1px solid rgba(91, 124, 101, 0.22);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.pac2-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.pac2-name-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pac2-name {
+  font-size: 1rem;
+}
+
+.pac2-pill {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.pac2-pill-debt {
+  background-color: var(--accent-soft);
+  color: #9a5a2e;
+}
+
+.pac2-pill-ok {
+  background-color: #e3f0e7;
+  color: var(--success);
+}
+
+.pac2-pill-off {
+  background-color: var(--surface-warm);
+  color: var(--muted);
+}
+
+.pac2-meta {
+  display: block;
+  font-size: 0.84rem;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.pac2-obs {
+  margin: 8px 0 0;
+  font-size: 0.86rem;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.pac2-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.pac2-btn {
+  min-height: 44px;
+  padding: 10px 16px;
+  font-weight: 700;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.pac2-edit-form {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.pac2-edit-form h4 {
+  margin: 0 0 12px;
+}
+
+.pac2-edit-form .btn {
+  min-height: 44px;
+}
+
+.pac2-duplicado {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background-color: var(--accent-soft);
+  border: 1px solid var(--accent);
+}
+
+.pac2-duplicado p {
+  margin: 0 0 10px;
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.pac2-duplicado .btn {
+  min-height: 44px;
+}
+
+.pac2-empty {
+  text-align: center;
+  color: var(--muted);
+  background-color: var(--surface);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  padding: 26px 18px;
+  margin-bottom: 14px;
+}
+
+.pac2-empty p {
+  margin: 0 0 14px;
+}
+
+.pac2-empty .btn {
+  min-height: 44px;
+  padding: 10px 20px;
+  font-weight: 700;
+}

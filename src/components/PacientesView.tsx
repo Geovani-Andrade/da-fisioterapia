@@ -15,8 +15,7 @@ import type {
 
 type ModoPacientesView = 'cadastro' | 'financeiro' | 'todos';
 type TipoLancamentoSessao = 'a_receber' | 'paga';
-type FiltroStatusPaciente = 'todos' | 'ativos' | 'inativos';
-type FiltroTipoPaciente = 'todos' | TipoAtendimento;
+type FiltroPaciente = 'todos' | 'ativos' | 'domiciliar' | 'saldo';
 
 interface PacientesViewProps {
   modo?: ModoPacientesView;
@@ -69,6 +68,22 @@ function montarLinkWhatsApp(
   return `https://wa.me/${digitos}?text=${encodeURIComponent(msg)}`;
 }
 
+function normalizarTexto(texto: string): string {
+  return texto
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+}
+
+function iniciaisPaciente(nome: string): string {
+  const partes = formatarNomeExibicao(nome).split(/\s+/).filter(Boolean);
+  if (partes.length === 0) return '?';
+  if (partes.length === 1) return partes[0].slice(0, 2).toUpperCase();
+  return (partes[0][0] + partes[partes.length - 1][0]).toUpperCase();
+}
+
 function descreverSessoesPaciente(p: ResumoFinanceiroPaciente): string {
   const realizadas = Number(p.total_sessoes_realizadas ?? 0);
   const pagas = Number(p.sessoes_pagas ?? 0);
@@ -87,9 +102,10 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
   const [mensagemSucesso, setMensagemSucesso] = useState<string | null>(null);
 
   const [buscaPaciente, setBuscaPaciente] = useState('');
-  const [filtroStatus, setFiltroStatus] =
-    useState<FiltroStatusPaciente>('todos');
-  const [filtroTipo, setFiltroTipo] = useState<FiltroTipoPaciente>('todos');
+  const [filtroPaciente, setFiltroPaciente] =
+    useState<FiltroPaciente>('todos');
+  const [mostrarFormNovo, setMostrarFormNovo] = useState(false);
+  const [avisoDuplicado, setAvisoDuplicado] = useState<string | null>(null);
 
   const [buscaFinanceiro, setBuscaFinanceiro] = useState('');
   const [acaoFinanceiraId, setAcaoFinanceiraId] = useState<string | null>(null);
@@ -163,25 +179,37 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
     void carregarDados();
   }, []);
 
+  const resumoPorId = useMemo(() => {
+    const mapa = new Map<string, ResumoFinanceiroPaciente>();
+    for (const item of pacientesResumo) mapa.set(item.id, item);
+    return mapa;
+  }, [pacientesResumo]);
+
   const pacientesFiltrados = useMemo(() => {
-    const termo = buscaPaciente.trim().toLowerCase();
+    const termo = normalizarTexto(buscaPaciente);
+    const termoDigitos = buscaPaciente.replace(/\D/g, '');
 
     return pacientesCadastro.filter((p) => {
-      if (filtroStatus === 'ativos' && !p.ativo) return false;
-      if (filtroStatus === 'inativos' && p.ativo) return false;
-      if (filtroTipo !== 'todos' && p.tipo_atendimento !== filtroTipo) {
+      if (filtroPaciente === 'ativos' && !p.ativo) return false;
+      if (filtroPaciente === 'domiciliar' && p.tipo_atendimento !== 'domiciliar') {
         return false;
       }
+      if (filtroPaciente === 'saldo') {
+        const saldo = Number(resumoPorId.get(p.id)?.valor_a_receber ?? 0);
+        if (!(saldo > 0)) return false;
+      }
 
-      if (!termo) return true;
-      const nome = p.nome_completo.toLowerCase();
-      const tel = (p.telefone ?? '').toLowerCase();
-      const tipo = formatarTipoAtendimento(p.tipo_atendimento).toLowerCase();
-      return (
-        nome.includes(termo) || tel.includes(termo) || tipo.includes(termo)
-      );
+      if (!termo && !termoDigitos) return true;
+      if (termo && normalizarTexto(p.nome_completo).includes(termo)) {
+        return true;
+      }
+      if (termoDigitos) {
+        const telDigitos = (p.telefone ?? '').replace(/\D/g, '');
+        if (telDigitos.includes(termoDigitos)) return true;
+      }
+      return false;
     });
-  }, [pacientesCadastro, buscaPaciente, filtroStatus, filtroTipo]);
+  }, [pacientesCadastro, buscaPaciente, filtroPaciente, resumoPorId]);
 
   const resumoFiltrados = useMemo(() => {
     const termo = buscaFinanceiro.trim().toLowerCase();
@@ -293,9 +321,7 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
     }
   }
 
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-
+  async function executarCadastro() {
     const valorNumerico = Number(valorSessao.replace(',', '.'));
     if (
       !nomeCompleto.trim() ||
@@ -327,6 +353,8 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
       setEndereco('');
       setValorSessao('');
       setObservacoes('');
+      setAvisoDuplicado(null);
+      setMostrarFormNovo(false);
       setMensagemSucesso('Paciente cadastrado com sucesso.');
 
       await carregarDados();
@@ -337,6 +365,26 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
     } finally {
       setSalvando(false);
     }
+  }
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+
+    const nomeNormalizado = normalizarTexto(nomeCompleto);
+    const existente = nomeNormalizado
+      ? pacientesCadastro.find(
+          (p) => normalizarTexto(p.nome_completo) === nomeNormalizado,
+        )
+      : undefined;
+
+    if (existente) {
+      setErro(null);
+      setMensagemSucesso(null);
+      setAvisoDuplicado(formatarNomeExibicao(existente.nome_completo));
+      return;
+    }
+
+    await executarCadastro();
   }
 
   async function adicionarSessoes(
@@ -448,237 +496,141 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
   const espacoAureoMaior = Math.round(16 * PHI);
   const larguraCentralAureaPct = `${(100 / PHI).toFixed(1)}%`;
 
+  const chipsFiltro: Array<{ valor: FiltroPaciente; rotulo: string }> = [
+    { valor: 'todos', rotulo: 'Todos' },
+    { valor: 'ativos', rotulo: 'Ativos' },
+    { valor: 'domiciliar', rotulo: 'Domiciliar' },
+    { valor: 'saldo', rotulo: 'Com saldo a receber' },
+  ];
+
+  function renderFormularioEdicao() {
+    return (
+      <form onSubmit={handleSalvarEdicao} className="pac2-edit-form">
+        <h4>Editando: {editNome}</h4>
+        <div className="form-grid">
+          <div className="field">
+            <label htmlFor="edit-nome">Nome completo</label>
+            <input
+              id="edit-nome"
+              type="text"
+              value={editNome}
+              onChange={(e) => setEditNome(e.target.value)}
+              required
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="edit-telefone">Telefone</label>
+            <input
+              id="edit-telefone"
+              type="text"
+              value={editTelefone}
+              onChange={(e) => setEditTelefone(e.target.value)}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="edit-tipo">Tipo de atendimento</label>
+            <select
+              id="edit-tipo"
+              value={editTipo}
+              onChange={(e) => setEditTipo(e.target.value as TipoAtendimento)}
+            >
+              <option value="clinica">Clínica</option>
+              <option value="domiciliar">Domiciliar</option>
+            </select>
+          </div>
+          {editTipo === 'domiciliar' && (
+            <div className="field">
+              <label htmlFor="edit-endereco">Endereço</label>
+              <input
+                id="edit-endereco"
+                type="text"
+                value={editEndereco}
+                onChange={(e) => setEditEndereco(e.target.value)}
+              />
+            </div>
+          )}
+          <div className="field">
+            <label htmlFor="edit-valor">Valor da sessão (R$)</label>
+            <input
+              id="edit-valor"
+              type="text"
+              inputMode="decimal"
+              value={editValorSessao}
+              onChange={(e) => setEditValorSessao(e.target.value)}
+              required
+            />
+          </div>
+          <div className="field field-checkbox">
+            <label>
+              <input
+                type="checkbox"
+                checked={editAtivo}
+                onChange={(e) => setEditAtivo(e.target.checked)}
+              />
+              Paciente ativo
+            </label>
+          </div>
+          <div className="field field-full">
+            <label htmlFor="edit-observacoes">Observações clínicas</label>
+            <textarea
+              id="edit-observacoes"
+              value={editObservacoes}
+              onChange={(e) => setEditObservacoes(e.target.value)}
+              rows={4}
+            />
+          </div>
+        </div>
+        <div className="actions-group" style={{ marginTop: '14px' }}>
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={salvandoEdicao}
+          >
+            {salvandoEdicao ? 'Salvando...' : 'Salvar Alterações'}
+          </button>
+          <button
+            type="button"
+            className="btn"
+            onClick={cancelarEdicao}
+            disabled={salvandoEdicao}
+          >
+            Cancelar
+          </button>
+        </div>
+      </form>
+    );
+  }
+
   return (
-    <section>
-      <div className="page-header">
-        <div>
-          <h2>
-            {modo === 'cadastro'
-              ? 'Cadastro de Pacientes'
-              : modo === 'financeiro'
-                ? 'Controle Financeiro'
-                : 'Pacientes e Resumo Financeiro'}
-          </h2>
-          {mostrarCadastro && (
-            <p className="page-subtitle">
-              Cadastre pacientes, acompanhe atendimentos domiciliares ou na
-              clínica e consulte observações.
-            </p>
-          )}
+    <section className={mostrarCadastro ? 'pac2' : undefined}>
+      {mostrarCadastro ? (
+        <div className="pac2-head">
+          <div>
+            <h2>Pacientes</h2>
+            {!carregando && (
+              <p className="pac2-resumo-linha">
+                {resumoCadastro.total} paciente(s) · {resumoCadastro.ativos}{' '}
+                ativo(s) · {resumoCadastro.domiciliares} domiciliar(es)
+              </p>
+            )}
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary pac2-btn-novo"
+            onClick={() => {
+              setMostrarFormNovo((atual) => !atual);
+              setAvisoDuplicado(null);
+            }}
+          >
+            {mostrarFormNovo ? 'Fechar' : '+ Novo'}
+          </button>
         </div>
-      </div>
-
-      {mostrarCadastro && !carregando && (
-        <div className="summary-grid">
-          <div className="summary-box">
-            <span className="summary-label">Total Cadastrados</span>
-            <span className="summary-value">{resumoCadastro.total}</span>
-          </div>
-          <div className="summary-box">
-            <span className="summary-label">Pacientes Ativos</span>
-            <span className="summary-value">{resumoCadastro.ativos}</span>
-          </div>
-          <div className="summary-box">
-            <span className="summary-label">Atendimento Domiciliar</span>
-            <span className="summary-value">{resumoCadastro.domiciliares}</span>
+      ) : (
+        <div className="page-header">
+          <div>
+            <h2>Controle Financeiro</h2>
           </div>
         </div>
-      )}
-
-      {mostrarCadastro && (
-        <>
-          <form onSubmit={handleSubmit} className="card">
-            <h3>Novo Paciente</h3>
-            <div className="form-grid">
-              <div className="field">
-                <label htmlFor="nome-paciente">Nome completo</label>
-                <input
-                  id="nome-paciente"
-                  type="text"
-                  value={nomeCompleto}
-                  onChange={(e) => setNomeCompleto(e.target.value)}
-                  placeholder="Ex.: Maria Clara Silva"
-                  required
-                />
-              </div>
-
-              <div className="field">
-                <label htmlFor="telefone-paciente">Telefone</label>
-                <input
-                  id="telefone-paciente"
-                  type="text"
-                  value={telefone}
-                  onChange={(e) => setTelefone(e.target.value)}
-                  placeholder="Ex.: (35) 99999-9999"
-                />
-              </div>
-
-              <div className="field">
-                <label htmlFor="tipo-atendimento">Tipo de atendimento</label>
-                <select
-                  id="tipo-atendimento"
-                  value={tipoAtendimento}
-                  onChange={(e) =>
-                    setTipoAtendimento(e.target.value as TipoAtendimento)
-                  }
-                >
-                  <option value="clinica">Clínica</option>
-                  <option value="domiciliar">Domiciliar</option>
-                </select>
-              </div>
-
-              {tipoAtendimento === 'domiciliar' && (
-                <div className="field">
-                  <label htmlFor="endereco-paciente">Endereço</label>
-                  <input
-                    id="endereco-paciente"
-                    type="text"
-                    value={endereco}
-                    onChange={(e) => setEndereco(e.target.value)}
-                    placeholder="Rua, número e bairro"
-                  />
-                </div>
-              )}
-
-              <div className="field">
-                <label htmlFor="valor-sessao">Valor da sessão (R$)</label>
-                <input
-                  id="valor-sessao"
-                  type="text"
-                  value={valorSessao}
-                  onChange={(e) => setValorSessao(e.target.value)}
-                  placeholder="Ex.: 120 ou 120,00"
-                  required
-                />
-              </div>
-
-              <div className="field field-full">
-                <label htmlFor="observacoes-paciente">Observações</label>
-                <textarea
-                  id="observacoes-paciente"
-                  value={observacoes}
-                  onChange={(e) => setObservacoes(e.target.value)}
-                  placeholder="Detalhes clínicos, histórico, restrições, queixas, evolução..."
-                  rows={3}
-                />
-              </div>
-            </div>
-
-            <div className="form-submit-row">
-              <button
-                type="submit"
-                className="btn btn-primary"
-                disabled={salvando}
-              >
-                {salvando ? 'Salvando...' : 'Cadastrar Paciente'}
-              </button>
-            </div>
-          </form>
-
-          {pacienteEditandoId && (
-            <form onSubmit={handleSalvarEdicao} className="card card-highlight">
-              <h3>Editando: {editNome}</h3>
-              <div className="form-grid">
-                <div className="field">
-                  <label htmlFor="edit-nome">Nome completo</label>
-                  <input
-                    id="edit-nome"
-                    type="text"
-                    value={editNome}
-                    onChange={(e) => setEditNome(e.target.value)}
-                    required
-                  />
-                </div>
-
-                <div className="field">
-                  <label htmlFor="edit-telefone">Telefone</label>
-                  <input
-                    id="edit-telefone"
-                    type="text"
-                    value={editTelefone}
-                    onChange={(e) => setEditTelefone(e.target.value)}
-                  />
-                </div>
-
-                <div className="field">
-                  <label htmlFor="edit-tipo">Tipo de atendimento</label>
-                  <select
-                    id="edit-tipo"
-                    value={editTipo}
-                    onChange={(e) =>
-                      setEditTipo(e.target.value as TipoAtendimento)
-                    }
-                  >
-                    <option value="clinica">Clínica</option>
-                    <option value="domiciliar">Domiciliar</option>
-                  </select>
-                </div>
-
-                {editTipo === 'domiciliar' && (
-                  <div className="field">
-                    <label htmlFor="edit-endereco">Endereço</label>
-                    <input
-                      id="edit-endereco"
-                      type="text"
-                      value={editEndereco}
-                      onChange={(e) => setEditEndereco(e.target.value)}
-                    />
-                  </div>
-                )}
-
-                <div className="field">
-                  <label htmlFor="edit-valor">Valor da sessão (R$)</label>
-                  <input
-                    id="edit-valor"
-                    type="text"
-                    value={editValorSessao}
-                    onChange={(e) => setEditValorSessao(e.target.value)}
-                    required
-                  />
-                </div>
-
-                <div className="field field-checkbox">
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={editAtivo}
-                      onChange={(e) => setEditAtivo(e.target.checked)}
-                    />
-                    Paciente ativo
-                  </label>
-                </div>
-
-                <div className="field field-full">
-                  <label htmlFor="edit-observacoes">Observações clínicas</label>
-                  <textarea
-                    id="edit-observacoes"
-                    value={editObservacoes}
-                    onChange={(e) => setEditObservacoes(e.target.value)}
-                    rows={4}
-                  />
-                </div>
-              </div>
-
-              <div className="actions-group" style={{ marginTop: '14px' }}>
-                <button
-                  type="submit"
-                  className="btn btn-primary"
-                  disabled={salvandoEdicao}
-                >
-                  {salvandoEdicao ? 'Salvando...' : 'Salvar Alterações'}
-                </button>
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={cancelarEdicao}
-                  disabled={salvandoEdicao}
-                >
-                  Cancelar
-                </button>
-              </div>
-            </form>
-          )}
-        </>
       )}
 
       {mensagemSucesso && (
@@ -692,194 +644,261 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
         </div>
       )}
 
-      {mostrarCadastro && (
-        <div className="card">
-          <div className="card-header-row">
-            <h3>Pacientes Cadastrados</h3>
-            {pacientesCadastro.length > 0 && (
-              <div
-                className="actions-group"
-                style={{ flexWrap: 'wrap', gap: '8px' }}
+      {mostrarCadastro && mostrarFormNovo && (
+        <form onSubmit={handleSubmit} className="card">
+          <h3>Novo Paciente</h3>
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor="nome-paciente">Nome completo</label>
+              <input
+                id="nome-paciente"
+                type="text"
+                value={nomeCompleto}
+                onChange={(e) => {
+                  setNomeCompleto(e.target.value);
+                  setAvisoDuplicado(null);
+                }}
+                placeholder="Ex.: Maria Clara Silva"
+                required
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="telefone-paciente">Telefone</label>
+              <input
+                id="telefone-paciente"
+                type="tel"
+                value={telefone}
+                onChange={(e) => setTelefone(e.target.value)}
+                placeholder="Ex.: (35) 99999-9999"
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="tipo-atendimento">Tipo de atendimento</label>
+              <select
+                id="tipo-atendimento"
+                value={tipoAtendimento}
+                onChange={(e) =>
+                  setTipoAtendimento(e.target.value as TipoAtendimento)
+                }
               >
-                <select
-                  aria-label="Filtrar por status"
-                  value={filtroStatus}
-                  onChange={(e) =>
-                    setFiltroStatus(e.target.value as FiltroStatusPaciente)
-                  }
-                >
-                  <option value="todos">Status: Todos</option>
-                  <option value="ativos">Ativos</option>
-                  <option value="inativos">Inativos</option>
-                </select>
-                <select
-                  aria-label="Filtrar por tipo de atendimento"
-                  value={filtroTipo}
-                  onChange={(e) =>
-                    setFiltroTipo(e.target.value as FiltroTipoPaciente)
-                  }
-                >
-                  <option value="todos">Tipo: Todos</option>
-                  <option value="clinica">Clínica</option>
-                  <option value="domiciliar">Domiciliar</option>
-                </select>
-                <div className="search-box">
-                  <input
-                    type="search"
-                    value={buscaPaciente}
-                    onChange={(e) => setBuscaPaciente(e.target.value)}
-                    placeholder="Buscar por nome, telefone ou tipo..."
-                    aria-label="Buscar paciente"
-                  />
-                </div>
+                <option value="clinica">Clínica</option>
+                <option value="domiciliar">Domiciliar</option>
+              </select>
+            </div>
+            {tipoAtendimento === 'domiciliar' && (
+              <div className="field">
+                <label htmlFor="endereco-paciente">Endereço</label>
+                <input
+                  id="endereco-paciente"
+                  type="text"
+                  value={endereco}
+                  onChange={(e) => setEndereco(e.target.value)}
+                  placeholder="Rua, número e bairro"
+                />
               </div>
             )}
+            <div className="field">
+              <label htmlFor="valor-sessao">Valor da sessão (R$)</label>
+              <input
+                id="valor-sessao"
+                type="text"
+                inputMode="decimal"
+                value={valorSessao}
+                onChange={(e) => setValorSessao(e.target.value)}
+                placeholder="Ex.: 120 ou 120,00"
+                required
+              />
+            </div>
+            <div className="field field-full">
+              <label htmlFor="observacoes-paciente">Observações</label>
+              <textarea
+                id="observacoes-paciente"
+                value={observacoes}
+                onChange={(e) => setObservacoes(e.target.value)}
+                placeholder="Detalhes clínicos, histórico, restrições, queixas, evolução..."
+                rows={3}
+              />
+            </div>
+          </div>
+
+          {avisoDuplicado && (
+            <div className="pac2-duplicado" role="alert">
+              <p>
+                Já existe um paciente chamado{' '}
+                <strong>{avisoDuplicado}</strong>. Se for a mesma pessoa, use
+                o cadastro que já existe. Se for outra pessoa, toque em
+                Cadastrar mesmo assim.
+              </p>
+              <div className="actions-group">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={salvando}
+                  onClick={() => void executarCadastro()}
+                >
+                  {salvando ? 'Salvando...' : 'Cadastrar mesmo assim'}
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={salvando}
+                  onClick={() => setAvisoDuplicado(null)}
+                >
+                  Voltar
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="form-submit-row">
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={salvando}
+            >
+              {salvando ? 'Salvando...' : 'Cadastrar Paciente'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {mostrarCadastro && (
+        <>
+          <div className="pac2-search">
+            <span aria-hidden="true">⌕</span>
+            <input
+              type="search"
+              value={buscaPaciente}
+              onChange={(e) => setBuscaPaciente(e.target.value)}
+              placeholder="Buscar por nome ou telefone…"
+              aria-label="Buscar paciente"
+            />
+          </div>
+
+          <div className="pac2-chips" role="group" aria-label="Filtrar pacientes">
+            {chipsFiltro.map((chip) => (
+              <button
+                key={chip.valor}
+                type="button"
+                className={`pac2-chip ${filtroPaciente === chip.valor ? 'on' : ''}`}
+                aria-pressed={filtroPaciente === chip.valor}
+                onClick={() => setFiltroPaciente(chip.valor)}
+              >
+                {chip.rotulo}
+              </button>
+            ))}
           </div>
 
           {carregando ? (
             <p>Carregando pacientes...</p>
           ) : pacientesCadastro.length === 0 ? (
-            <p>Nenhum paciente cadastrado ainda.</p>
+            <div className="pac2-empty">
+              <p>Nenhum paciente cadastrado ainda.</p>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => setMostrarFormNovo(true)}
+              >
+                + Cadastrar o primeiro paciente
+              </button>
+            </div>
           ) : pacientesFiltrados.length === 0 ? (
-            <p>
-              Nenhum paciente encontrado com os filtros atuais
-              {buscaPaciente ? ` (“${buscaPaciente}”)` : ''}.
-            </p>
+            <div className="pac2-empty">
+              <p>
+                Nenhum paciente encontrado
+                {buscaPaciente ? ` para “${buscaPaciente}”` : ''} neste
+                filtro.
+              </p>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setBuscaPaciente('');
+                  setFiltroPaciente('todos');
+                }}
+              >
+                Limpar busca e filtros
+              </button>
+            </div>
           ) : (
-            <>
-              <div className="patient-cards-mobile">
-                {pacientesFiltrados.map((p) => {
-                  const linkZap = montarLinkWhatsApp(p.telefone, p.nome_completo);
-                  return (
-                    <article key={p.id} className="patient-item-card">
-                      <div className="patient-item-top">
-                        <div>
-                          <strong className="patient-item-name">
+            <div className="pac2-list">
+              {pacientesFiltrados.map((p) => {
+                const linkZap = montarLinkWhatsApp(p.telefone, p.nome_completo);
+                const saldo = Number(
+                  resumoPorId.get(p.id)?.valor_a_receber ?? 0,
+                );
+                const editando = pacienteEditandoId === p.id;
+                return (
+                  <article
+                    key={p.id}
+                    className={`pac2-card ${p.ativo ? '' : 'inativo'}`}
+                  >
+                    <div className="pac2-card-top">
+                      <div className="pac2-avatar" aria-hidden="true">
+                        {iniciaisPaciente(p.nome_completo)}
+                      </div>
+                      <div className="pac2-body">
+                        <div className="pac2-name-row">
+                          <strong className="pac2-name">
                             {formatarNomeExibicao(p.nome_completo)}
                           </strong>
-                          <span className="patient-item-meta">
-                            {formatarTipoAtendimento(p.tipo_atendimento)} •{' '}
-                            {p.telefone || 'Sem telefone'}
-                          </span>
+                          {!p.ativo ? (
+                            <span className="pac2-pill pac2-pill-off">
+                              Inativo
+                            </span>
+                          ) : saldo > 0 ? (
+                            <span className="pac2-pill pac2-pill-debt">
+                              {formatarMoeda(saldo)} a receber
+                            </span>
+                          ) : (
+                            <span className="pac2-pill pac2-pill-ok">
+                              Em dia
+                            </span>
+                          )}
                         </div>
-                        <span
-                          className={`badge ${
-                            p.ativo ? 'badge-realizado' : 'badge-cancelado'
-                          }`}
-                        >
-                          {p.ativo ? 'Ativo' : 'Inativo'}
-                        </span>
-                      </div>
-
-                      <div className="patient-item-details">
-                        <span>
-                          <strong>Sessão:</strong> {formatarMoeda(p.valor_sessao)}
+                        <span className="pac2-meta">
+                          {formatarTipoAtendimento(p.tipo_atendimento)} ·{' '}
+                          {p.telefone || 'sem telefone'} · sessão{' '}
+                          {formatarMoeda(p.valor_sessao)}
                         </span>
                         {p.tipo_atendimento === 'domiciliar' && p.endereco && (
-                          <span>
-                            <strong>Endereço:</strong> {p.endereco}
+                          <span className="pac2-meta pac2-endereco">
+                            {p.endereco}
                           </span>
                         )}
-                        {p.observacoes && (
-                          <p className="patient-item-obs">{p.observacoes}</p>
+                        {p.observacoes && !editando && (
+                          <p className="pac2-obs">{p.observacoes}</p>
                         )}
-                      </div>
-
-                      <div className="actions-group">
-                        <button
-                          type="button"
-                          className="btn patient-item-btn"
-                          onClick={() => iniciarEdicao(p)}
-                        >
-                          Editar / Ver Obs.
-                        </button>
-                        {linkZap && (
-                          <a
-                            href={linkZap}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="btn"
-                            style={{ textDecoration: 'none' }}
-                          >
-                            WhatsApp
-                          </a>
-                        )}
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-
-              <div className="table-wrap patient-table-desktop">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Paciente</th>
-                      <th>Telefone</th>
-                      <th>Tipo</th>
-                      <th>Valor Sessão</th>
-                      <th>Status</th>
-                      <th>Observações</th>
-                      <th>Ação</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {pacientesFiltrados.map((p) => {
-                      const linkZap = montarLinkWhatsApp(
-                        p.telefone,
-                        p.nome_completo,
-                      );
-                      return (
-                        <tr key={p.id}>
-                          <td>
-                            <strong>
-                              {formatarNomeExibicao(p.nome_completo)}
-                            </strong>
-                          </td>
-                          <td>{p.telefone || '—'}</td>
-                          <td>{formatarTipoAtendimento(p.tipo_atendimento)}</td>
-                          <td>{formatarMoeda(p.valor_sessao)}</td>
-                          <td>
-                            <span
-                              className={`badge ${
-                                p.ativo ? 'badge-realizado' : 'badge-cancelado'
-                              }`}
+                        <div className="pac2-actions">
+                          {linkZap && (
+                            <a
+                              href={linkZap}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="btn btn-primary pac2-btn"
                             >
-                              {p.ativo ? 'Ativo' : 'Inativo'}
-                            </span>
-                          </td>
-                          <td>{p.observacoes || '—'}</td>
-                          <td>
-                            <div className="actions-group">
-                              <button
-                                type="button"
-                                className="btn"
-                                onClick={() => iniciarEdicao(p)}
-                              >
-                                Editar / Ver Obs.
-                              </button>
-                              {linkZap && (
-                                <a
-                                  href={linkZap}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="btn"
-                                  style={{ textDecoration: 'none' }}
-                                >
-                                  WhatsApp
-                                </a>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </>
+                              WhatsApp
+                            </a>
+                          )}
+                          <button
+                            type="button"
+                            className="btn pac2-btn"
+                            onClick={() =>
+                              editando ? cancelarEdicao() : iniciarEdicao(p)
+                            }
+                          >
+                            {editando ? 'Fechar edição' : 'Editar'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                    {editando && renderFormularioEdicao()}
+                  </article>
+                );
+              })}
+            </div>
           )}
-        </div>
+        </>
       )}
 
       {mostrarFinanceiro && (
