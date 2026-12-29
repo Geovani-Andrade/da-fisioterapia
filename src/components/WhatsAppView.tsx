@@ -8,8 +8,6 @@ import {
 } from '../services/clinicaService';
 import type { Paciente } from '../types/clinica';
 
-const WHATSAPP_CLINICA_PADRAO = '35998549075';
-
 function limparTelefoneParaWhatsApp(telefone: string | null): string | null {
   if (!telefone) return null;
   const apenasDigitos = telefone.replace(/\D/g, '');
@@ -21,9 +19,9 @@ function limparTelefoneParaWhatsApp(telefone: string | null): string | null {
 
 function formatarDataHoraBr(iso: string): string {
   return new Date(iso).toLocaleString('pt-BR', {
+    weekday: 'short',
     day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
+    month: 'short',
     hour: '2-digit',
     minute: '2-digit',
   });
@@ -37,9 +35,6 @@ export function WhatsAppView() {
   const [erro, setErro] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
 
-  const [lembretePacienteAtivo, setLembretePacienteAtivo] = useState(true);
-  const [avisoAgendaFisioAtivo, setAvisoAgendaFisioAtivo] = useState(true);
-  const [whatsappFisio, setWhatsappFisio] = useState(WHATSAPP_CLINICA_PADRAO);
   const [pacienteWhatsId, setPacienteWhatsId] = useState('');
   const [dataHoraSessaoTexto, setDataHoraSessaoTexto] = useState(
     'amanhã às 14:00',
@@ -120,8 +115,13 @@ export function WhatsAppView() {
     }
   }
 
+  const pacienteSelecionado = pacientes.find((p) => p.id === pacienteWhatsId);
+  const mensagemConfirmacao = pacienteSelecionado
+    ? `Olá, ${pacienteSelecionado.nome_completo}! Passando para confirmar sua sessão de fisioterapia na DA Fisioterapia (${dataHoraSessaoTexto}). Qualquer imprevisto, nos avise por aqui.`
+    : '';
+
   function abrirWhatsAppPaciente() {
-    const paciente = pacientes.find((p) => p.id === pacienteWhatsId);
+    const paciente = pacienteSelecionado;
     if (!paciente) {
       setErro('Selecione um paciente para enviar a mensagem.');
       return;
@@ -136,14 +136,16 @@ export function WhatsAppView() {
     }
 
     setErro(null);
-    const mensagem = `Olá, ${paciente.nome_completo}! Passando para confirmar sua sessão de fisioterapia na DA Fisioterapia (${dataHoraSessaoTexto}). Qualquer imprevisto, nos avise por aqui.`;
-    const url = `https://wa.me/${numero}?text=${encodeURIComponent(mensagem)}`;
+    const url = `https://wa.me/${numero}?text=${encodeURIComponent(mensagemConfirmacao)}`;
     window.open(url, '_blank', 'noopener,noreferrer');
   }
 
   return (
-    <section>
-      <h2>WhatsApp (Pacientes e Agenda das Fisios)</h2>
+    <section className="wpp2">
+      <h2 className="wpp2-titulo">WhatsApp</h2>
+      <p className="wpp2-subtitulo">
+        Solicitações de horário e confirmações com pacientes.
+      </p>
 
       {aviso && (
         <div className="alert-success" role="status">
@@ -156,117 +158,55 @@ export function WhatsAppView() {
         </div>
       )}
 
-      <div className="card" style={{ marginBottom: '16px' }}>
-        <h3>Solicitações de Horário Pendentes ({solicitacoes.length})</h3>
-        {carregando ? (
-          <p>Carregando solicitações...</p>
-        ) : solicitacoes.length === 0 ? (
-          <p>Nenhuma solicitação pendente no momento.</p>
-        ) : (
-          <ul className="day-list">
-            {solicitacoes.map((s) => (
-              <li
-                key={s.id}
-                className="day-list-item"
-                style={{
-                  flexWrap: 'wrap',
-                  gap: '8px',
-                  justifyContent: 'space-between',
-                }}
-              >
-                <div className="day-list-info">
-                  <strong>{formatarDataHoraBr(s.data_hora)}</strong>
-                  <span>{s.paciente_nome}</span>
-                  {s.paciente_telefone && <span>({s.paciente_telefone})</span>}
-                </div>
-                <div className="actions-group">
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    disabled={processandoId === s.id}
-                    onClick={() => void handleAprovar(s)}
-                  >
-                    {processandoId === s.id ? 'Salvando...' : 'Aprovar'}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-danger"
-                    disabled={processandoId === s.id}
-                    onClick={() => void handleRecusar(s)}
-                  >
-                    Recusar
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-
-      <div className="card">
-        <h3>Automação e Avisos</h3>
-
-        <div className="form-grid" style={{ marginBottom: '14px' }}>
-          <div className="field field-checkbox">
-            <label>
-              <input
-                type="checkbox"
-                checked={lembretePacienteAtivo}
-                onChange={(e) => setLembretePacienteAtivo(e.target.checked)}
-              />
-              Lembrete automático 24h antes para pacientes
-            </label>
-          </div>
-
-          <div className="field field-checkbox">
-            <label>
-              <input
-                type="checkbox"
-                checked={avisoAgendaFisioAtivo}
-                onChange={(e) => setAvisoAgendaFisioAtivo(e.target.checked)}
-              />
-              Resumo diário e alterações de agenda para as fisios
-            </label>
-          </div>
-
-          <div className="field">
-            <label htmlFor="whats-fisio">WhatsApp da Clínica / Fisio</label>
-            <input
-              id="whats-fisio"
-              type="text"
-              value={whatsappFisio}
-              onChange={(e) => setWhatsappFisio(e.target.value)}
-              placeholder="35998549075"
-            />
-          </div>
-
-          <div className="field">
-            <button
-              type="button"
-              className="btn"
-              onClick={() =>
-                setAviso(
-                  `Regras de WhatsApp salvas para o número ${whatsappFisio || WHATSAPP_CLINICA_PADRAO}.`,
-                )
-              }
-            >
-              Salvar Regras de Aviso
-            </button>
-          </div>
+      <h3 className="wpp2-secao">
+        Solicitações pendentes
+        {solicitacoes.length > 0 && ` (${solicitacoes.length})`}
+      </h3>
+      {carregando ? (
+        <p className="wpp2-linha-vazia">Carregando solicitações...</p>
+      ) : solicitacoes.length === 0 ? (
+        <p className="wpp2-linha-vazia">Nenhuma solicitação pendente.</p>
+      ) : (
+        <div className="wpp2-lista">
+          {solicitacoes.map((s) => (
+            <div key={s.id} className="card wpp2-card">
+              <div className="wpp2-card-info">
+                <strong>{formatarDataHoraBr(s.data_hora)}</strong>
+                <span>
+                  {s.paciente_nome}
+                  {s.paciente_telefone && ` · ${s.paciente_telefone}`}
+                </span>
+              </div>
+              <div className="actions-group wpp2-acoes">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={processandoId === s.id}
+                  onClick={() => void handleAprovar(s)}
+                >
+                  {processandoId === s.id ? 'Salvando...' : 'Aprovar'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  disabled={processandoId === s.id}
+                  onClick={() => void handleRecusar(s)}
+                >
+                  Recusar
+                </button>
+              </div>
+            </div>
+          ))}
         </div>
+      )}
 
-        <hr
-          style={{
-            border: 0,
-            borderTop: '1px solid var(--border)',
-            margin: '14px 0',
-          }}
-        />
-
-        <h4>Disparo Rápido de Confirmação (1 clique)</h4>
-        {carregando ? (
-          <p>Carregando pacientes...</p>
-        ) : (
+      <h3 className="wpp2-secao">Confirmar sessão com paciente</h3>
+      {carregando ? (
+        <p className="wpp2-linha-vazia">Carregando pacientes...</p>
+      ) : pacientes.length === 0 ? (
+        <p className="wpp2-linha-vazia">Nenhum paciente ativo cadastrado.</p>
+      ) : (
+        <div className="card wpp2-card wpp2-confirmar">
           <div className="form-grid">
             <div className="field">
               <label htmlFor="whats-paciente">Paciente</label>
@@ -284,7 +224,7 @@ export function WhatsAppView() {
             </div>
 
             <div className="field">
-              <label htmlFor="whats-horario">Dia / Horário da sessão</label>
+              <label htmlFor="whats-horario">Quando</label>
               <input
                 id="whats-horario"
                 type="text"
@@ -293,19 +233,26 @@ export function WhatsAppView() {
                 placeholder="Ex.: quinta-feira às 15:00"
               />
             </div>
-
-            <div className="field">
-              <button
-                type="button"
-                className="btn btn-success"
-                onClick={abrirWhatsAppPaciente}
-              >
-                Abrir WhatsApp com Mensagem
-              </button>
-            </div>
           </div>
-        )}
-      </div>
+
+          {mensagemConfirmacao && (
+            <p className="wpp2-previa">“{mensagemConfirmacao}”</p>
+          )}
+
+          <button
+            type="button"
+            className="btn btn-success wpp2-abrir"
+            onClick={abrirWhatsAppPaciente}
+          >
+            Abrir WhatsApp com a mensagem
+          </button>
+        </div>
+      )}
+
+      <p className="wpp2-em-breve">
+        Lembretes automáticos pelo WhatsApp: em breve, após o domínio próprio
+        da clínica.
+      </p>
     </section>
   );
 }

@@ -10,6 +10,7 @@ import { PacientesView } from './components/PacientesView';
 import { SimuladorTributarioView } from './components/SimuladorTributarioView';
 import { WhatsAppView } from './components/WhatsAppView';
 import { supabase } from './services/supabase';
+import { urlWhatsAppGeovani } from './utils/contato';
 
 type AbaAtiva =
   | 'cadastro'
@@ -81,7 +82,7 @@ const TITULOS_ABAS: Record<AbaAtiva, string> = {
   agenda: 'Agenda / Calendário',
   tributario: 'Simulador PF x PJ',
   mural: 'Mural da Clínica',
-  whatsapp: 'WhatsApp (Social)',
+  whatsapp: 'WhatsApp',
   notas_fiscais: 'Notas Fiscais',
   minha_nota: 'Nota Fiscal',
   login: 'Entrar',
@@ -662,6 +663,17 @@ export function App() {
                   Nenhuma fisioterapeuta vinculada ao seu cadastro ainda.
                 </p>
               )}
+              <div style={{ marginTop: '10px' }}>
+                <a
+                  href={urlWhatsAppGeovani()}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="btn"
+                  style={{ textDecoration: 'none', width: 'auto' }}
+                >
+                  Horários, agenda e valores — falar com Geovani
+                </a>
+              </div>
             </div>
           )}
 
@@ -719,8 +731,11 @@ export function App() {
                   <span className="menu-card-icon"><IconeMenu nome="whatsapp" /></span>
                   <span className="menu-card-texts">
                     <span className="menu-card-title">WhatsApp</span>
-                    <span className="menu-card-desc">Conversas informais e recados</span>
+                    <span className="menu-card-desc">Solicitações e confirmações</span>
                   </span>
+                  {ehFisioterapeuta && resumoDia.pendentes > 0 && (
+                    <span className="menu-badge">{resumoDia.pendentes} pendente{resumoDia.pendentes > 1 ? 's' : ''}</span>
+                  )}
                 </button>
 
                 <span className="menu-section">Gestão</span>
@@ -802,6 +817,15 @@ export function App() {
               Suporte técnico / Dev:{' '}
               <a href={`mailto:${EMAIL_DEV}`} style={{ color: 'inherit' }}>
                 {EMAIL_DEV}
+              </a>
+              {' · '}
+              <a
+                href={urlWhatsAppGeovani()}
+                target="_blank"
+                rel="noreferrer"
+                style={{ color: 'inherit' }}
+              >
+                WhatsApp do Geovani
               </a>
             </p>
           </div>
