@@ -93,6 +93,16 @@ export function LoginView({ onAcessarPublico }: LoginViewProps) {
         return;
       }
 
+      if (tipoPerfil === 'fisioterapeuta' && !crefito.trim()) {
+        setErro('Informe o CREFITO para criar a conta de fisioterapeuta.');
+        return;
+      }
+
+      if (tipoPerfil === 'fisioterapeuta' && !telefone.trim()) {
+        setErro('Informe o telefone/WhatsApp para criar a conta de fisioterapeuta.');
+        return;
+      }
+
       if (senha.length < 6) {
         setErro('A senha deve ter pelo menos 6 caracteres.');
         return;
@@ -142,6 +152,10 @@ export function LoginView({ onAcessarPublico }: LoginViewProps) {
           telefone: telefone.trim() || null,
           fisioterapeuta_id:
             tipoPerfil === 'paciente' ? fisioterapeutaId || null : null,
+          // Fisio nasce pendente e só entra após aprovação do gestor;
+          // o banco também força isso (trigger), aqui é explícito.
+          status_aprovacao:
+            tipoPerfil === 'fisioterapeuta' ? 'pendente' : 'aprovado',
         });
 
         if (tipoPerfil === 'paciente' && fisioSelecionada) {
@@ -156,7 +170,15 @@ export function LoginView({ onAcessarPublico }: LoginViewProps) {
         }
       }
 
-      if (!data.session) {
+      if (tipoPerfil === 'fisioterapeuta') {
+        setAvisoSucesso(
+          data.session
+            ? 'Cadastro recebido! Você entra após a aprovação da DA Fisioterapia.'
+            : 'Cadastro recebido! Verifique seu e-mail para confirmar a conta. Você entra após a aprovação da DA Fisioterapia.',
+        );
+        setModo('login');
+        setSenha('');
+      } else if (!data.session) {
         setAvisoSucesso(
           'Conta criada com sucesso! Verifique seu e-mail para confirmar o cadastro e depois faça login.',
         );
@@ -358,6 +380,7 @@ export function LoginView({ onAcessarPublico }: LoginViewProps) {
                     value={crefito}
                     onChange={(e) => setCrefito(e.target.value)}
                     placeholder="CREFITO"
+                    required
                   />
                 </div>
               )}
@@ -369,7 +392,12 @@ export function LoginView({ onAcessarPublico }: LoginViewProps) {
                   type="tel"
                   value={telefone}
                   onChange={(e) => setTelefone(e.target.value)}
-                  placeholder="Telefone"
+                  placeholder={
+                    tipoPerfil === 'fisioterapeuta'
+                      ? 'Telefone/WhatsApp'
+                      : 'Telefone'
+                  }
+                  required={tipoPerfil === 'fisioterapeuta'}
                 />
               </div>
             </>

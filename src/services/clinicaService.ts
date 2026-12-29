@@ -151,15 +151,17 @@ export interface FisioterapeutaOpcao {
 // cadastro do próprio paciente). A tabela perfis não é legível por inteiro
 // para authenticated/anon, então o caminho principal é a função estreita
 // listar_fisioterapeutas() no banco (security definer, só id/nome/telefone).
-// Se a função ainda não existir no Supabase ou voltar vazia, cai para a
-// consulta direta em perfis. Se tudo falhar, retorna lista vazia sem
+// Se a função ainda não existir no Supabase (erro), cai para a consulta
+// direta em perfis filtrando só aprovadas. Lista vazia da função é resposta
+// válida (nenhuma fisio aprovada) e não cai para a reserva. Se tudo
+// falhar, retorna lista vazia sem
 // derrubar a tela — o campo fica só com "Sem fisio".
 export async function listarFisioterapeutas(): Promise<FisioterapeutaOpcao[]> {
   const { data: viaRpc, error: erroRpc } = await supabase.rpc(
     'listar_fisioterapeutas',
   );
 
-  if (!erroRpc && viaRpc && viaRpc.length > 0) {
+  if (!erroRpc && viaRpc) {
     return viaRpc.map(
       (fisio: {
         id: string;
@@ -178,6 +180,7 @@ export async function listarFisioterapeutas(): Promise<FisioterapeutaOpcao[]> {
     .from('perfis')
     .select('id, nome_completo, telefone, crefito')
     .eq('tipo_perfil', 'fisioterapeuta')
+    .eq('status_aprovacao', 'aprovado')
     .order('nome_completo', { ascending: true });
 
   if (error) {
@@ -191,6 +194,52 @@ export async function listarFisioterapeutas(): Promise<FisioterapeutaOpcao[]> {
     telefone: fisio.telefone ?? null,
     crefito: fisio.crefito ?? null,
   }));
+}
+
+export interface FisioPendente {
+  id: string;
+  nome: string;
+  email: string | null;
+  telefone: string | null;
+  crefito: string | null;
+}
+
+// Fila de aprovação: só o dev (gestor) enxerga, garantido no banco pela
+// função listar_fisios_pendentes() (security definer + eh_dev()).
+export async function listarFisiosPendentes(): Promise<FisioPendente[]> {
+  const { data, error } = await supabase.rpc('listar_fisios_pendentes');
+  if (error) {
+    throw new Error(`Não foi possível carregar a fila: ${error.message}`);
+  }
+  return (data ?? []).map(
+    (fisio: {
+      id: string;
+      nome_completo: string;
+      email: string | null;
+      telefone: string | null;
+      crefito: string | null;
+    }) => ({
+      id: fisio.id,
+      nome: fisio.nome_completo,
+      email: fisio.email ?? null,
+      telefone: fisio.telefone ?? null,
+      crefito: fisio.crefito ?? null,
+    }),
+  );
+}
+
+export async function decidirFisio(
+  id: string,
+  decisao: 'aprovado' | 'recusado',
+): Promise<boolean> {
+  const { data, error } = await supabase.rpc('decidir_fisio', {
+    p_id: id,
+    p_decisao: decisao,
+  });
+  if (error) {
+    throw new Error(`Não foi possível registrar a decisão: ${error.message}`);
+  }
+  return data === true;
 }
 
 export async function listarResumoFinanceiroPacientes(): Promise<
