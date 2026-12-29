@@ -964,7 +964,7 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
         <div className="pac2-head">
           <div>
             <h2>Pacientes</h2>
-            {!carregando && (
+            {!carregando && !mostrarFormNovo && (
               <p className="pac2-resumo-linha">
                 {resumoCadastro.total} paciente(s) · {resumoCadastro.ativos}{' '}
                 ativo(s) · {resumoCadastro.domiciliares} domiciliar(es)
@@ -1144,7 +1144,7 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
         </form>
       )}
 
-      {mostrarCadastro && (
+      {mostrarCadastro && !mostrarFormNovo && (
         <>
           <div className="pac2-search">
             <span aria-hidden="true">⌕</span>

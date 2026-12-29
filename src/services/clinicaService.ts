@@ -144,16 +144,39 @@ export interface FisioterapeutaOpcao {
   id: string;
   nome: string;
   telefone: string | null;
+  crefito?: string | null;
 }
 
-// Lista as fisioterapeutas da plataforma para a equipe vincular ao paciente.
-// Mesma consulta que o cadastro do paciente já fazia no LoginView. Se a
-// leitura de perfis falhar (permissão), retorna lista vazia sem derrubar a
-// tela — o campo fica só com "Sem fisio" até resolvermos no banco.
+// Lista as fisioterapeutas da plataforma para vincular ao paciente (equipe e
+// cadastro do próprio paciente). A tabela perfis não é legível por inteiro
+// para authenticated/anon, então o caminho principal é a função estreita
+// listar_fisioterapeutas() no banco (security definer, só id/nome/telefone).
+// Se a função ainda não existir no Supabase ou voltar vazia, cai para a
+// consulta direta em perfis. Se tudo falhar, retorna lista vazia sem
+// derrubar a tela — o campo fica só com "Sem fisio".
 export async function listarFisioterapeutas(): Promise<FisioterapeutaOpcao[]> {
+  const { data: viaRpc, error: erroRpc } = await supabase.rpc(
+    'listar_fisioterapeutas',
+  );
+
+  if (!erroRpc && viaRpc && viaRpc.length > 0) {
+    return viaRpc.map(
+      (fisio: {
+        id: string;
+        nome_completo: string;
+        telefone: string | null;
+      }) => ({
+        id: fisio.id,
+        nome: fisio.nome_completo,
+        telefone: fisio.telefone ?? null,
+        crefito: null,
+      }),
+    );
+  }
+
   const { data, error } = await supabase
     .from('perfis')
-    .select('id, nome_completo, telefone')
+    .select('id, nome_completo, telefone, crefito')
     .eq('tipo_perfil', 'fisioterapeuta')
     .order('nome_completo', { ascending: true });
 
@@ -166,6 +189,7 @@ export async function listarFisioterapeutas(): Promise<FisioterapeutaOpcao[]> {
     id: fisio.id,
     nome: fisio.nome_completo,
     telefone: fisio.telefone ?? null,
+    crefito: fisio.crefito ?? null,
   }));
 }
 
