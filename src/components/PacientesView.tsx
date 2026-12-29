@@ -964,7 +964,7 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
         <div className="pac2-head">
           <div>
             <h2>Pacientes</h2>
-            {!carregando && !mostrarFormNovo && (
+            {!carregando && !mostrarFormNovo && pacientesCadastro.length > 0 && (
               <p className="pac2-resumo-linha">
                 {resumoCadastro.total} paciente(s) · {resumoCadastro.ativos}{' '}
                 ativo(s) · {resumoCadastro.domiciliares} domiciliar(es)
@@ -1146,6 +1146,10 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
 
       {mostrarCadastro && !mostrarFormNovo && (
         <>
+          {(carregando ||
+            pacientesCadastro.length > 0 ||
+            buscaPaciente.trim()) && (
+            <>
           <div className="pac2-search">
             <span aria-hidden="true">⌕</span>
             <input
@@ -1170,20 +1174,16 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
               </button>
             ))}
           </div>
+            </>
+          )}
 
           {carregando ? (
             <p>Carregando pacientes...</p>
           ) : pacientesCadastro.length === 0 ? (
-            <div className="pac2-empty">
-              <p>Nenhum paciente cadastrado ainda.</p>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => setMostrarFormNovo(true)}
-              >
-                + Cadastrar o primeiro paciente
-              </button>
-            </div>
+            <p className="pac2-resumo-linha">
+              Nenhum paciente cadastrado ainda. Toque em + Novo para
+              cadastrar.
+            </p>
           ) : pacientesFiltrados.length === 0 ? (
             <div className="pac2-empty">
               <p>
