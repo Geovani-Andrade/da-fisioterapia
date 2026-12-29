@@ -663,17 +663,6 @@ export function App() {
                   Nenhuma fisioterapeuta vinculada ao seu cadastro ainda.
                 </p>
               )}
-              <div style={{ marginTop: '10px' }}>
-                <a
-                  href={urlWhatsAppGeovani()}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="btn"
-                  style={{ textDecoration: 'none', width: 'auto' }}
-                >
-                  Horários, agenda e valores — falar com Geovani
-                </a>
-              </div>
             </div>
           )}
 
@@ -814,18 +803,18 @@ export function App() {
               </button>
             )}
             <p style={{ margin: '12px 0 0', fontSize: '0.75rem', color: 'var(--muted)', textAlign: 'center' }}>
-              Suporte técnico / Dev:{' '}
-              <a href={`mailto:${EMAIL_DEV}`} style={{ color: 'inherit' }}>
-                {EMAIL_DEV}
-              </a>
-              {' · '}
+              Suporte da plataforma —{' '}
               <a
                 href={urlWhatsAppGeovani()}
                 target="_blank"
                 rel="noreferrer"
                 style={{ color: 'inherit' }}
               >
-                WhatsApp do Geovani
+                falar com Geovani
+              </a>
+              {' · '}
+              <a href={`mailto:${EMAIL_DEV}`} style={{ color: 'inherit' }}>
+                {EMAIL_DEV}
               </a>
             </p>
           </div>
