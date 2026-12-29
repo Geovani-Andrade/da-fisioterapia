@@ -2640,3 +2640,153 @@ tr:last-child td {
   color: var(--muted);
   font-size: 0.85rem;
 }
+
+/* Página de entrada pública — Viver Melhor (mobile-first, uma coluna) */
+.lp2 {
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 8px 4px 32px;
+  text-align: center;
+}
+.lp2-logo-wrap {
+  width: min(380px, 92vw);
+  margin: 0 auto 18px;
+  padding-top: 10px;
+}
+.lp2-logo-simbolo {
+  width: min(210px, 58vw);
+  height: auto;
+  display: block;
+  margin: 0 auto -8px;
+  overflow: visible;
+}
+.lp2-logo-nome {
+  color: #0b5a72;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: clamp(2.55rem, 12vw, 3.8rem);
+  font-style: italic;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.035em;
+}
+.lp2-logo-subtitulo {
+  margin-top: 9px;
+  color: #15917b;
+  font-size: clamp(0.78rem, 3.6vw, 1rem);
+  font-weight: 700;
+  letter-spacing: 0.48em;
+  text-indent: 0.48em;
+}
+.lp2-frase {
+  margin: 10px 0 6px;
+  font-size: 1.45rem;
+  line-height: 1.25;
+  color: #0b4f6c;
+}
+.lp2-sub {
+  margin: 0 auto 20px;
+  max-width: 400px;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+.lp2-acoes {
+  display: grid;
+  gap: 10px;
+  max-width: 420px;
+  margin: 0 auto;
+}
+.lp2-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 56px;
+  padding: 14px 18px;
+  border-radius: 14px;
+  border: 1.5px solid #15917b;
+  background: #fff;
+  color: #0b4f6c;
+  font-size: 1.05rem;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+.lp2-btn-principal {
+  background: linear-gradient(135deg, #15917b, #0b6e8c);
+  border-color: transparent;
+  color: #fff;
+}
+.lp2-titulo-fisios {
+  margin: 30px 0 12px;
+  font-size: 1.15rem;
+  color: #0b4f6c;
+  text-align: left;
+}
+.lp2-vazio {
+  color: var(--muted);
+  font-size: 0.92rem;
+  text-align: left;
+}
+.lp2-fisios {
+  display: grid;
+  gap: 10px;
+}
+.lp2-fisio-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: #fff;
+  text-align: left;
+  flex-wrap: wrap;
+}
+.lp2-avatar {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #15917b, #0b6e8c);
+  color: #fff;
+  font-weight: 800;
+  font-size: 1.05rem;
+}
+.lp2-fisio-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 140px;
+}
+.lp2-fisio-info span {
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+.lp2-fisio-btn {
+  min-height: 48px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: none;
+  background: #15917b;
+  color: #fff;
+  font-weight: 700;
+  cursor: pointer;
+}
+.lp2-entrar {
+  margin: 22px 0 0;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+.lp2-link {
+  border: none;
+  background: none;
+  padding: 4px 2px;
+  color: #0b6e8c;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  text-decoration: underline;
+}

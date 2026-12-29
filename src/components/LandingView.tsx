@@ -1,0 +1,229 @@
+import { useEffect, useState } from 'react';
+import {
+  listarFisioterapeutas,
+  type FisioterapeutaOpcao,
+} from '../services/clinicaService';
+import { urlWhatsAppGeovani } from '../utils/contato';
+
+interface LandingViewProps {
+  estaLogado: boolean;
+  onSouPaciente: (fisioterapeutaId?: string) => void;
+  onSouFisioterapeuta: () => void;
+  onEntrar: () => void;
+  onMural: () => void;
+  onVoltarSistema: () => void;
+}
+
+function iniciais(nome: string): string {
+  const partes = nome.trim().split(/\s+/).filter(Boolean);
+  if (partes.length === 0) return 'F';
+  const primeira = partes[0].charAt(0);
+  const ultima = partes.length > 1 ? partes[partes.length - 1].charAt(0) : '';
+  return (primeira + ultima).toUpperCase();
+}
+
+function formatarNome(nome: string): string {
+  return nome
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .map((parte) =>
+      ['de', 'da', 'do', 'das', 'dos', 'e'].includes(parte)
+        ? parte
+        : parte.charAt(0).toUpperCase() + parte.slice(1),
+    )
+    .join(' ');
+}
+
+// Página de entrada pública (só para quem chega deslogado; logado pode
+// visitar pelo menu). Não muda o sistema de quem já usa: agenda, pacientes
+// e o resto continuam exatamente como estavam.
+export function LandingView({
+  estaLogado,
+  onSouPaciente,
+  onSouFisioterapeuta,
+  onEntrar,
+  onMural,
+  onVoltarSistema,
+}: LandingViewProps) {
+  const [fisios, setFisios] = useState<FisioterapeutaOpcao[]>([]);
+  const [carregando, setCarregando] = useState(true);
+
+  useEffect(() => {
+    let ativo = true;
+    listarFisioterapeutas()
+      .then((lista) => {
+        if (ativo) setFisios(lista);
+      })
+      .catch(() => {
+        if (ativo) setFisios([]);
+      })
+      .finally(() => {
+        if (ativo) setCarregando(false);
+      });
+    return () => {
+      ativo = false;
+    };
+  }, []);
+
+  return (
+    <section className="lp2">
+      <div
+        className="lp2-logo-wrap"
+        role="img"
+        aria-label="Viver Melhor Fisioterapia"
+      >
+        <svg
+          className="lp2-logo-simbolo"
+          viewBox="0 0 220 170"
+          aria-hidden="true"
+          focusable="false"
+        >
+          <defs>
+            <linearGradient id="lp2-folha-esquerda" x1="0" y1="1" x2="1" y2="0">
+              <stop offset="0%" stopColor="#0b6e8c" />
+              <stop offset="100%" stopColor="#20b486" />
+            </linearGradient>
+            <linearGradient id="lp2-folha-direita" x1="0" y1="1" x2="1" y2="0">
+              <stop offset="0%" stopColor="#087f8c" />
+              <stop offset="100%" stopColor="#15917b" />
+            </linearGradient>
+          </defs>
+          <path
+            d="M43 121C27 67 61 18 119 9"
+            fill="none"
+            stroke="#15917b"
+            strokeLinecap="round"
+            strokeWidth="7"
+            opacity="0.32"
+          />
+          <path
+            d="M106 149C57 135 35 86 48 27C83 48 103 89 106 149Z"
+            fill="url(#lp2-folha-esquerda)"
+          />
+          <path
+            d="M111 151C146 134 171 97 175 40C140 61 117 99 111 151Z"
+            fill="url(#lp2-folha-direita)"
+          />
+          <path
+            d="M99 137C82 108 68 76 57 42M120 140C137 111 154 79 167 51"
+            fill="none"
+            stroke="#ffffff"
+            strokeLinecap="round"
+            strokeWidth="3"
+            opacity="0.38"
+          />
+          <circle cx="128" cy="34" r="13" fill="#0b4f6c" />
+          <path
+            d="M124 54C105 78 97 108 105 145"
+            fill="none"
+            stroke="#ffffff"
+            strokeLinecap="round"
+            strokeWidth="13"
+          />
+          <path
+            d="M121 63C141 49 155 32 160 13M105 145C124 130 145 128 167 138"
+            fill="none"
+            stroke="#ffffff"
+            strokeLinecap="round"
+            strokeWidth="10"
+          />
+        </svg>
+        <div className="lp2-logo-nome">Viver Melhor</div>
+        <div className="lp2-logo-subtitulo">FISIOTERAPIA</div>
+      </div>
+
+      <h2 className="lp2-frase">Encontre a fisioterapeuta certa para você</h2>
+      <p className="lp2-sub">
+        Profissionais aprovadas pela plataforma, atendimento na clínica e em
+        domicílio.
+      </p>
+
+      {estaLogado ? (
+        <div className="lp2-acoes">
+          <button
+            type="button"
+            className="lp2-btn lp2-btn-principal"
+            onClick={onVoltarSistema}
+          >
+            Voltar ao sistema
+          </button>
+        </div>
+      ) : (
+        <div className="lp2-acoes">
+          <button
+            type="button"
+            className="lp2-btn lp2-btn-principal"
+            onClick={() => onSouPaciente()}
+          >
+            Sou paciente
+          </button>
+          <button
+            type="button"
+            className="lp2-btn"
+            onClick={onSouFisioterapeuta}
+          >
+            Sou fisioterapeuta
+          </button>
+          <a
+            className="lp2-btn"
+            href={urlWhatsAppGeovani()}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Sou empresa
+          </a>
+        </div>
+      )}
+
+      <h3 className="lp2-titulo-fisios">Nossas fisioterapeutas</h3>
+      {carregando ? (
+        <p className="lp2-vazio">Carregando…</p>
+      ) : fisios.length === 0 ? (
+        <p className="lp2-vazio">
+          Em breve, os perfis das nossas fisioterapeutas aqui.
+        </p>
+      ) : (
+        <div className="lp2-fisios">
+          {fisios.map((fisio) => (
+            <article key={fisio.id} className="lp2-fisio-card">
+              <span className="lp2-avatar" aria-hidden="true">
+                {iniciais(fisio.nome)}
+              </span>
+              <div className="lp2-fisio-info">
+                <strong>{formatarNome(fisio.nome)}</strong>
+                <span>
+                  Fisioterapeuta
+                  {fisio.crefito ? ` · CREFITO ${fisio.crefito}` : ''}
+                </span>
+              </div>
+              {!estaLogado && (
+                <button
+                  type="button"
+                  className="lp2-fisio-btn"
+                  onClick={() => onSouPaciente(fisio.id)}
+                >
+                  Quero ser paciente
+                </button>
+              )}
+            </article>
+          ))}
+        </div>
+      )}
+
+      {!estaLogado && (
+        <p className="lp2-entrar">
+          Já tenho conta ·{' '}
+          <button type="button" className="lp2-link" onClick={onEntrar}>
+            Entrar
+          </button>
+        </p>
+      )}
+      <p className="lp2-entrar">
+        <button type="button" className="lp2-link" onClick={onMural}>
+          Ver o mural
+        </button>
+      </p>
+    </section>
+  );
+}

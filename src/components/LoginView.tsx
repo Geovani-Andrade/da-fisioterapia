@@ -14,17 +14,25 @@ interface FisioterapeutaOpcao {
 
 interface LoginViewProps {
   onAcessarPublico?: () => void;
+  modoInicial?: ModoAcesso;
+  tipoInicial?: TipoPerfilConta;
+  fisioterapeutaInicialId?: string;
 }
 
-export function LoginView({ onAcessarPublico }: LoginViewProps) {
-  const [modo, setModo] = useState<ModoAcesso>('login');
+export function LoginView({
+  onAcessarPublico,
+  modoInicial = 'login',
+  tipoInicial = 'paciente',
+  fisioterapeutaInicialId = '',
+}: LoginViewProps) {
+  const [modo, setModo] = useState<ModoAcesso>(modoInicial);
   const [nomeCompleto, setNomeCompleto] = useState('');
-  const [tipoPerfil, setTipoPerfil] = useState<TipoPerfilConta>('paciente');
+  const [tipoPerfil, setTipoPerfil] = useState<TipoPerfilConta>(tipoInicial);
   const [fisioterapeutas, setFisioterapeutas] = useState<
     FisioterapeutaOpcao[]
   >([]);
   const [carregandoFisios, setCarregandoFisios] = useState(false);
-  const [fisioterapeutaId, setFisioterapeutaId] = useState('');
+  const [fisioterapeutaId, setFisioterapeutaId] = useState(fisioterapeutaInicialId);
   const [crefito, setCrefito] = useState('');
   const [telefone, setTelefone] = useState('');
   const [email, setEmail] = useState('');
@@ -51,7 +59,12 @@ export function LoginView({ onAcessarPublico }: LoginViewProps) {
         telefone: fisio.telefone,
       }));
       setFisioterapeutas(data);
-      if (data.length === 1 && !fisioterapeutaId) {
+      if (
+        fisioterapeutaInicialId &&
+        data.some((f) => f.id === fisioterapeutaInicialId)
+      ) {
+        setFisioterapeutaId(fisioterapeutaInicialId);
+      } else if (data.length === 1) {
         setFisioterapeutaId(data[0].id);
       }
       setCarregandoFisios(false);
@@ -61,7 +74,7 @@ export function LoginView({ onAcessarPublico }: LoginViewProps) {
     return () => {
       ativo = false;
     };
-  }, [modo, tipoPerfil]);
+  }, [modo, tipoPerfil, fisioterapeutaInicialId]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -369,6 +382,16 @@ export function LoginView({ onAcessarPublico }: LoginViewProps) {
                     </select>
                   )}
                 </div>
+              )}
+
+              {tipoPerfil === 'fisioterapeuta' && (
+                <p
+                  className="field field-full"
+                  style={{ margin: 0, fontSize: '0.86rem', color: 'var(--muted)' }}
+                >
+                  Cadastro de fisioterapeuta: você entra na plataforma após a
+                  aprovação da equipe.
+                </p>
               )}
 
               {tipoPerfil === 'fisioterapeuta' && (
