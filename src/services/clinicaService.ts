@@ -140,6 +140,35 @@ export async function listarPacientes(): Promise<Paciente[]> {
   return data ?? [];
 }
 
+export interface FisioterapeutaOpcao {
+  id: string;
+  nome: string;
+  telefone: string | null;
+}
+
+// Lista as fisioterapeutas da plataforma para a equipe vincular ao paciente.
+// Mesma consulta que o cadastro do paciente já fazia no LoginView. Se a
+// leitura de perfis falhar (permissão), retorna lista vazia sem derrubar a
+// tela — o campo fica só com "Sem fisio" até resolvermos no banco.
+export async function listarFisioterapeutas(): Promise<FisioterapeutaOpcao[]> {
+  const { data, error } = await supabase
+    .from('perfis')
+    .select('id, nome_completo, telefone')
+    .eq('tipo_perfil', 'fisioterapeuta')
+    .order('nome_completo', { ascending: true });
+
+  if (error) {
+    console.error('Erro ao listar fisioterapeutas:', error.message);
+    return [];
+  }
+
+  return (data ?? []).map((fisio) => ({
+    id: fisio.id,
+    nome: fisio.nome_completo,
+    telefone: fisio.telefone ?? null,
+  }));
+}
+
 export async function listarResumoFinanceiroPacientes(): Promise<
   ResumoFinanceiroPaciente[]
 > {

@@ -3,12 +3,14 @@ import {
   atualizarPaciente,
   cadastrarPaciente,
   listarAtendimentosMes,
+  listarFisioterapeutas,
   listarPacientes,
   listarPendenciasFinanceiras,
   listarResumoFinanceiroPacientes,
   quitarProximaSessaoPendente,
   registrarAtendimento,
   type AtendimentoAgenda,
+  type FisioterapeutaOpcao,
   type PendenciaFinanceira,
 } from '../services/clinicaService';
 import { formatarCpfCnpj, validarCpfCnpj } from '../utils/documento';
@@ -155,9 +157,15 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
     useState('1');
   const [salvandoLancamento, setSalvandoLancamento] = useState(false);
 
+  // Fisioterapeutas da plataforma (para o campo de responsável no cadastro)
+  const [fisioterapeutas, setFisioterapeutas] = useState<
+    FisioterapeutaOpcao[]
+  >([]);
+
   // Formulário de novo paciente
   const [nomeCompleto, setNomeCompleto] = useState('');
   const [telefone, setTelefone] = useState('');
+  const [fisioterapeutaId, setFisioterapeutaId] = useState('');
   const [cpfCnpj, setCpfCnpj] = useState('');
   const [tipoAtendimento, setTipoAtendimento] =
     useState<TipoAtendimento>('clinica');
@@ -172,6 +180,15 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
   );
   const [editNome, setEditNome] = useState('');
   const [editTelefone, setEditTelefone] = useState('');
+  const [editFisioterapeutaId, setEditFisioterapeutaId] = useState('');
+  // Vínculo já gravado no paciente em edição: se a fisio atual não estiver na
+  // lista (ex.: permissão de leitura de perfis), a opção continua no select
+  // com o nome gravado, para salvar sem perder o vínculo.
+  const [editFisioGravada, setEditFisioGravada] = useState<{
+    id: string;
+    nome: string | null;
+    whatsapp: string | null;
+  } | null>(null);
   const [editCpfCnpj, setEditCpfCnpj] = useState('');
   const [editTipo, setEditTipo] = useState<TipoAtendimento>('clinica');
   const [editEndereco, setEditEndereco] = useState('');
@@ -235,6 +252,64 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
   useEffect(() => {
     void carregarDados();
   }, []);
+
+  // Fisios só são necessárias no modo cadastro; o Financeiro fica intacto.
+  useEffect(() => {
+    if (modo === 'financeiro') return;
+    let ativo = true;
+    void listarFisioterapeutas().then((lista) => {
+      if (!ativo) return;
+      setFisioterapeutas(lista);
+      // Com uma única fisio (hoje, a Debora), ela já vem selecionada no
+      // novo paciente, igual ao cadastro feito pelo próprio paciente.
+      if (lista.length === 1) {
+        setFisioterapeutaId((atual) => atual || lista[0].id);
+      }
+    });
+    return () => {
+      ativo = false;
+    };
+  }, [modo]);
+
+  // Monta os três campos do vínculo a partir da fisio escolhida no select.
+  // "Sem fisio" (id vazio) zera os três; fisio fora da lista mas já gravada
+  // no paciente mantém o vínculo como estava.
+  function camposFisioResponsavel(
+    idSelecionado: string,
+    gravada?: { id: string; nome: string | null; whatsapp: string | null } | null,
+  ): {
+    fisioterapeuta_id: string | null;
+    fisioterapeuta_nome: string | null;
+    fisioterapeuta_whatsapp: string | null;
+  } {
+    if (!idSelecionado) {
+      return {
+        fisioterapeuta_id: null,
+        fisioterapeuta_nome: null,
+        fisioterapeuta_whatsapp: null,
+      };
+    }
+    const fisio = fisioterapeutas.find((f) => f.id === idSelecionado);
+    if (fisio) {
+      return {
+        fisioterapeuta_id: fisio.id,
+        fisioterapeuta_nome: fisio.nome,
+        fisioterapeuta_whatsapp: fisio.telefone,
+      };
+    }
+    if (gravada && gravada.id === idSelecionado) {
+      return {
+        fisioterapeuta_id: gravada.id,
+        fisioterapeuta_nome: gravada.nome,
+        fisioterapeuta_whatsapp: gravada.whatsapp,
+      };
+    }
+    return {
+      fisioterapeuta_id: null,
+      fisioterapeuta_nome: null,
+      fisioterapeuta_whatsapp: null,
+    };
+  }
 
   const resumoPorId = useMemo(() => {
     const mapa = new Map<string, ResumoFinanceiroPaciente>();
@@ -375,6 +450,16 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
     setPacienteEditandoId(paciente.id);
     setEditNome(paciente.nome_completo);
     setEditTelefone(paciente.telefone ?? '');
+    setEditFisioterapeutaId(paciente.fisioterapeuta_id ?? '');
+    setEditFisioGravada(
+      paciente.fisioterapeuta_id
+        ? {
+            id: paciente.fisioterapeuta_id,
+            nome: paciente.fisioterapeuta_nome ?? null,
+            whatsapp: paciente.fisioterapeuta_whatsapp ?? null,
+          }
+        : null,
+    );
     setEditCpfCnpj(paciente.cpf_cnpj ?? '');
     setEditTipo(paciente.tipo_atendimento);
     setEditEndereco(paciente.endereco ?? '');
@@ -424,6 +509,7 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
         ativo: editAtivo,
         observacoes: editObservacoes.trim() || null,
         cpf_cnpj: cpfCnpjValidado,
+        ...camposFisioResponsavel(editFisioterapeutaId, editFisioGravada),
       });
 
       setPacienteEditandoId(null);
@@ -470,10 +556,14 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
         ativo: true,
         observacoes: observacoes.trim() || null,
         cpf_cnpj: cpfCnpjValidado,
+        ...camposFisioResponsavel(fisioterapeutaId),
       });
 
       setNomeCompleto('');
       setTelefone('');
+      setFisioterapeutaId(
+        fisioterapeutas.length === 1 ? fisioterapeutas[0].id : '',
+      );
       setCpfCnpj('');
       setEndereco('');
       setValorSessao('');
@@ -758,6 +848,31 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
             />
           </div>
           <div className="field">
+            <label htmlFor="edit-fisioterapeuta">
+              Fisioterapeuta responsável
+            </label>
+            <select
+              id="edit-fisioterapeuta"
+              value={editFisioterapeutaId}
+              onChange={(e) => setEditFisioterapeutaId(e.target.value)}
+            >
+              <option value="">Sem fisio</option>
+              {editFisioGravada &&
+                !fisioterapeutas.some((f) => f.id === editFisioGravada.id) && (
+                  <option value={editFisioGravada.id}>
+                    {editFisioGravada.nome
+                      ? formatarNomeExibicao(editFisioGravada.nome)
+                      : 'Fisio vinculada'}
+                  </option>
+                )}
+              {fisioterapeutas.map((fisio) => (
+                <option key={fisio.id} value={fisio.id}>
+                  {formatarNomeExibicao(fisio.nome)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
             <label htmlFor="edit-cpf-cnpj">CPF/CNPJ (para nota fiscal)</label>
             <input
               id="edit-cpf-cnpj"
@@ -907,6 +1022,23 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
                 onChange={(e) => setTelefone(e.target.value)}
                 placeholder="Ex.: (35) 99999-9999"
               />
+            </div>
+            <div className="field">
+              <label htmlFor="fisioterapeuta-paciente">
+                Fisioterapeuta responsável
+              </label>
+              <select
+                id="fisioterapeuta-paciente"
+                value={fisioterapeutaId}
+                onChange={(e) => setFisioterapeutaId(e.target.value)}
+              >
+                <option value="">Sem fisio</option>
+                {fisioterapeutas.map((fisio) => (
+                  <option key={fisio.id} value={fisio.id}>
+                    {formatarNomeExibicao(fisio.nome)}
+                  </option>
+                ))}
+              </select>
             </div>
             <div className="field">
               <label htmlFor="cpf-cnpj-paciente">
@@ -1110,6 +1242,13 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
                           {formatarTipoAtendimento(p.tipo_atendimento)} ·{' '}
                           {p.telefone || 'sem telefone'} · sessão{' '}
                           {formatarMoeda(p.valor_sessao)}
+                        </span>
+                        <span className="pac2-meta">
+                          {p.fisioterapeuta_nome
+                            ? `Fisio: ${formatarNomeExibicao(p.fisioterapeuta_nome)}`
+                            : p.fisioterapeuta_id
+                              ? 'Fisio: vinculada'
+                              : 'Sem fisio responsável'}
                         </span>
                         {p.tipo_atendimento === 'domiciliar' && p.endereco && (
                           <span className="pac2-meta pac2-endereco">
