@@ -12,6 +12,11 @@ export interface Paciente {
   ativo: boolean;
   observacoes: string | null;
   cpf_cnpj?: string | null;
+  // Fisioterapeuta responsável (opcional: cadastro automático ao aprovar
+  // solicitação não informa fisio).
+  fisioterapeuta_id?: string | null;
+  fisioterapeuta_nome?: string | null;
+  fisioterapeuta_whatsapp?: string | null;
   criado_em: string;
 }
 
