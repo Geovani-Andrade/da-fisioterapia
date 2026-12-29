@@ -4,6 +4,7 @@ import type { Session } from '@supabase/supabase-js';
 import { AgendaView } from './components/AgendaView';
 import { FisiosPendentesView } from './components/FisiosPendentesView';
 import { listarFisiosPendentes } from './services/clinicaService';
+import { LandingView } from './components/LandingView';
 import { LoginView } from './components/LoginView';
 import { MinhaNotaView } from './components/MinhaNotaView';
 import { MuralView } from './components/MuralView';
@@ -15,6 +16,7 @@ import { supabase } from './services/supabase';
 import { urlWhatsAppGeovani } from './utils/contato';
 
 type AbaAtiva =
+  | 'inicio'
   | 'cadastro'
   | 'financeiro'
   | 'agenda'
@@ -80,6 +82,7 @@ const CHAVE_ABA_STORAGE = 'da_fisio_aba_ativa_v1';
 const CHAVE_MENU_MOBILE_STORAGE = 'da_fisio_menu_mobile_v1';
 
 const TITULOS_ABAS: Record<AbaAtiva, string> = {
+  inicio: 'Viver Melhor Fisioterapia',
   cadastro: 'Cadastro & Prontuários',
   financeiro: 'Controle Financeiro',
   agenda: 'Agenda / Calendário',
@@ -93,6 +96,7 @@ const TITULOS_ABAS: Record<AbaAtiva, string> = {
 };
 
 const TODAS_ABAS: AbaAtiva[] = [
+  'inicio',
   'cadastro',
   'financeiro',
   'agenda',
@@ -118,6 +122,7 @@ const ABAS_PACIENTE: AbaAtiva[] = ['agenda', 'minha_nota', 'mural'];
 const ABAS_COM_BUSCA: AbaAtiva[] = ['agenda', 'financeiro'];
 const ABAS_COM_TELEGRAM: AbaAtiva[] = ['agenda', 'whatsapp'];
 const ABAS_COM_TITULO_PROPRIO: AbaAtiva[] = [
+  'inicio',
   'agenda',
   'cadastro',
   'financeiro',
@@ -209,7 +214,13 @@ export function App() {
     const salvo = lerMenuMobileSalvo();
     return salvo !== null ? salvo : true;
   });
-  const [abaAtiva, setAbaAtiva] = useState<AbaAtiva>(() => lerAbaSalva() ?? 'mural');
+  const [abaAtiva, setAbaAtiva] = useState<AbaAtiva>(() => lerAbaSalva() ?? 'inicio');
+  const [loginInicial, setLoginInicial] = useState<{
+    modo: 'login' | 'cadastro';
+    tipo: 'paciente' | 'fisioterapeuta';
+    fisioterapeutaId: string;
+    chave: number;
+  }>({ modo: 'login', tipo: 'paciente', fisioterapeutaId: '', chave: 0 });
 
   const [buscaAberta, setBuscaAberta] = useState(false);
   const [termoBusca, setTermoBusca] = useState('');
@@ -345,7 +356,9 @@ export function App() {
         if (!ativo) return;
         const padraoLogado: AbaAtiva =
           perfil === 'fisioterapeuta' || perfil === 'dev' ? 'cadastro' : 'agenda';
-        if (abaSalva && abaSalva !== 'login') {
+        // Logado cai direto na home do papel dele: aba salva 'inicio'
+        // (página de entrada) é ignorada na entrada.
+        if (abaSalva && abaSalva !== 'login' && abaSalva !== 'inicio') {
           atualizarAba(
             perfil === 'paciente' && !ABAS_PACIENTE.includes(abaSalva)
               ? 'agenda'
@@ -355,7 +368,9 @@ export function App() {
           atualizarAba(padraoLogado);
         }
       } else {
-        atualizarAba(abaSalva && abaSalva !== 'login' ? abaSalva : 'mural');
+        // Deslogado: página de entrada é o padrão; Mural salvo continua.
+        atualizarAba(abaSalva === 'mural' ? 'mural' : 'inicio');
+        if (verificarTelaMobile()) atualizarMenuMobile(false);
       }
       setCarregandoSessao(false);
     }
@@ -369,7 +384,7 @@ export function App() {
           if (!ativo) return;
           setAbaAtiva((atual) => {
             let proxima: AbaAtiva = atual;
-            if (atual === 'login') {
+            if (atual === 'login' || atual === 'inicio') {
               proxima = perfil === 'fisioterapeuta' || perfil === 'dev' ? 'cadastro' : 'agenda';
             } else if (perfil === 'paciente' && !ABAS_PACIENTE.includes(atual)) {
               proxima = 'agenda';
@@ -386,7 +401,10 @@ export function App() {
         setNomePerfil('');
         setContatoFisio(null);
         setAbaAtiva((atual) => {
-          const proxima: AbaAtiva = ABAS_FISIOTERAPEUTA.includes(atual) ? 'login' : atual;
+          const proxima: AbaAtiva =
+            atual === 'inicio' || atual === 'mural' || atual === 'login'
+              ? atual
+              : 'inicio';
           salvarAba(proxima);
           return proxima;
         });
@@ -542,7 +560,7 @@ export function App() {
 
   function podeAcessarAba(destino: AbaAtiva): boolean {
     if (destino === 'fisios_pendentes') return podeVerFilaFisios;
-    if (destino === 'mural') return true;
+    if (destino === 'inicio' || destino === 'mural') return true;
     if (destino === 'login') return !estaLogado;
     if (!estaLogado) return false;
     if (ehFisioterapeuta) return true;
@@ -556,7 +574,7 @@ export function App() {
       return;
     }
     if (!podeAcessarAba(destino)) {
-      atualizarAba(ehPaciente ? 'agenda' : 'mural');
+      atualizarAba(ehPaciente ? 'agenda' : 'inicio');
       if (isMobile) atualizarMenuMobile(false);
       return;
     }
@@ -566,9 +584,24 @@ export function App() {
 
   async function handleLogout() {
     await supabase.auth.signOut();
-    atualizarAba('mural');
+    atualizarAba('inicio');
     mostrarToast('Sessão encerrada.');
-    if (isMobile) atualizarMenuMobile(true);
+    if (isMobile) atualizarMenuMobile(false);
+  }
+
+  function abrirAcesso(
+    modo: 'login' | 'cadastro',
+    tipo: 'paciente' | 'fisioterapeuta',
+    fisioterapeutaId = '',
+  ) {
+    setLoginInicial((atual) => ({
+      modo,
+      tipo,
+      fisioterapeutaId,
+      chave: atual.chave + 1,
+    }));
+    atualizarAba('login');
+    if (isMobile) atualizarMenuMobile(false);
   }
 
   const mostrarMenu = !isMobile || exibindoMenuMobile;
@@ -838,6 +871,7 @@ export function App() {
                 {([
                   { aba: 'tributario', icone: 'simulador', titulo: 'Simulador PF x PJ', desc: 'Comparativo tributário' },
                   { aba: 'mural', icone: 'mural', titulo: 'Mural', desc: 'Notícias, avisos e fotos' },
+                  { aba: 'inicio', icone: 'inicio', titulo: 'Página de entrada', desc: 'Como o público vê o site' },
                 ] as const).map((item) => (
                   <button
                     key={item.aba}
@@ -911,6 +945,16 @@ export function App() {
                   <span className="menu-card-title">Mural</span>
                   <span className="menu-card-desc">Notícias, avisos e fotos</span>
                 </button>
+                <button
+                  type="button"
+                  className={`tab-btn menu-card ${abaAtiva === 'inicio' ? 'active' : ''}`}
+                  onClick={() => selecionarAba('inicio')}
+                  disabled={!isMobile && abaAtiva === 'inicio'}
+                >
+                  <span className="menu-card-icon"><IconeMenu nome="inicio" /></span>
+                  <span className="menu-card-title">Página de entrada</span>
+                  <span className="menu-card-desc">Como o público vê o site</span>
+                </button>
               </>
             )}
           </nav>
@@ -924,10 +968,7 @@ export function App() {
               <button
                 type="button"
                 className="btn btn-primary"
-                onClick={() => {
-                  atualizarAba('login');
-                  if (isMobile) atualizarMenuMobile(false);
-                }}
+                onClick={() => abrirAcesso('login', 'paciente')}
               >
                 Entrar
               </button>
@@ -956,7 +997,7 @@ export function App() {
           <div
             className="mobile-back-bar"
             style={{
-              display: 'flex',
+              display: abaAtiva === 'inicio' && !estaLogado ? 'none' : 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
               gap: '12px',
@@ -1010,10 +1051,30 @@ export function App() {
             <p>Verificando sessão...</p>
           ) : (
             <>
+              {abaAtiva === 'inicio' && (
+                <LandingView
+                  estaLogado={estaLogado}
+                  onSouPaciente={(fisioId) =>
+                    abrirAcesso('cadastro', 'paciente', fisioId ?? '')
+                  }
+                  onSouFisioterapeuta={() =>
+                    abrirAcesso('cadastro', 'fisioterapeuta')
+                  }
+                  onEntrar={() => abrirAcesso('login', 'paciente')}
+                  onMural={() => selecionarAba('mural')}
+                  onVoltarSistema={() =>
+                    selecionarAba(ehPaciente ? 'agenda' : 'cadastro')
+                  }
+                />
+              )}
               {abaAtiva === 'login' && !estaLogado && (
                 <LoginView
+                  key={loginInicial.chave}
+                  modoInicial={loginInicial.modo}
+                  tipoInicial={loginInicial.tipo}
+                  fisioterapeutaInicialId={loginInicial.fisioterapeutaId}
                   onAcessarPublico={() => {
-                    atualizarAba('mural');
+                    atualizarAba('inicio');
                     if (isMobile) atualizarMenuMobile(false);
                   }}
                 />
