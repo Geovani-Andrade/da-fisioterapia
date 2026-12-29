@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { supabase } from '../services/supabase';
+import { listarFisioterapeutas } from '../services/clinicaService';
 
 type ModoAcesso = 'login' | 'cadastro';
 type TipoPerfilConta = 'paciente' | 'fisioterapeuta';
@@ -38,18 +39,20 @@ export function LoginView({ onAcessarPublico }: LoginViewProps) {
     let ativo = true;
     async function buscarFisioterapeutas() {
       setCarregandoFisios(true);
-      const { data, error } = await supabase
-        .from('perfis')
-        .select('id, nome_completo, crefito, telefone')
-        .eq('tipo_perfil', 'fisioterapeuta')
-        .order('nome_completo', { ascending: true });
+      // Via função estreita no banco (perfis não é legível por inteiro);
+      // listarFisioterapeutas já tem reserva para a consulta direta.
+      const lista = await listarFisioterapeutas();
 
       if (!ativo) return;
-      if (!error && data) {
-        setFisioterapeutas(data);
-        if (data.length === 1 && !fisioterapeutaId) {
-          setFisioterapeutaId(data[0].id);
-        }
+      const data = lista.map((fisio) => ({
+        id: fisio.id,
+        nome_completo: fisio.nome,
+        crefito: fisio.crefito ?? null,
+        telefone: fisio.telefone,
+      }));
+      setFisioterapeutas(data);
+      if (data.length === 1 && !fisioterapeutaId) {
+        setFisioterapeutaId(data[0].id);
       }
       setCarregandoFisios(false);
     }
