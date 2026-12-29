@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { AgendaView } from './components/AgendaView';
+import { FisiosPendentesView } from './components/FisiosPendentesView';
+import { listarFisiosPendentes } from './services/clinicaService';
 import { LoginView } from './components/LoginView';
 import { MinhaNotaView } from './components/MinhaNotaView';
 import { MuralView } from './components/MuralView';
@@ -21,6 +23,7 @@ type AbaAtiva =
   | 'whatsapp'
   | 'notas_fiscais'
   | 'minha_nota'
+  | 'fisios_pendentes'
   | 'login';
 
 type TipoPerfilUsuario = 'paciente' | 'fisioterapeuta' | 'dev';
@@ -85,6 +88,7 @@ const TITULOS_ABAS: Record<AbaAtiva, string> = {
   whatsapp: 'WhatsApp',
   notas_fiscais: 'Notas Fiscais',
   minha_nota: 'Nota Fiscal',
+  fisios_pendentes: 'Fisioterapeutas aguardando aprovação',
   login: 'Entrar',
 };
 
@@ -97,6 +101,7 @@ const TODAS_ABAS: AbaAtiva[] = [
   'whatsapp',
   'notas_fiscais',
   'minha_nota',
+  'fisios_pendentes',
   'login',
 ];
 
@@ -121,6 +126,7 @@ const ABAS_COM_TITULO_PROPRIO: AbaAtiva[] = [
   'tributario',
   'mural',
   'minha_nota',
+  'fisios_pendentes',
 ];
 const BREAKPOINT_MOBILE = 820;
 
@@ -186,6 +192,13 @@ function obterPrimeiroNome(
 export function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [tipoPerfil, setTipoPerfil] = useState<TipoPerfilUsuario>('paciente');
+  // Status de aprovação vindo só do banco (perfis). Null = sem linha/sem
+  // status: para fisioterapeuta isso é pendente (fail-closed), nunca vem
+  // dos metadados da conta.
+  const [statusAprovacao, setStatusAprovacao] = useState<string | null>(null);
+  const [statusCarregado, setStatusCarregado] = useState(false);
+  const [fisiosPendentesCount, setFisiosPendentesCount] = useState(0);
+  const [recarregarFilaTick, setRecarregarFilaTick] = useState(0);
   const [visaoSimulada, setVisaoSimulada] = useState<VisaoAtiva>('dev');
   const [nomePerfil, setNomePerfil] = useState<string>('');
   const [contatoFisio, setContatoFisio] = useState<ContatoFisioterapeuta | null>(null);
@@ -246,6 +259,8 @@ export function App() {
   async function carregarPerfilUsuario(sessaoAtual: Session | null) {
     if (!sessaoAtual) {
       setTipoPerfil('paciente');
+      setStatusAprovacao(null);
+      setStatusCarregado(false);
       setVisaoSimulada('dev');
       setNomePerfil('');
       setContatoFisio(null);
@@ -258,7 +273,7 @@ export function App() {
 
     const { data } = await supabase
       .from('perfis')
-      .select('tipo_perfil, nome_completo')
+      .select('tipo_perfil, nome_completo, status_aprovacao')
       .eq('id', sessaoAtual.user.id)
       .maybeSingle();
 
@@ -272,6 +287,11 @@ export function App() {
 
     const nomeResolvido = data?.nome_completo || metaNome || '';
     setTipoPerfil(perfilResolvido);
+    setStatusAprovacao(
+      (data as { status_aprovacao?: string | null } | null)
+        ?.status_aprovacao ?? null,
+    );
+    setStatusCarregado(true);
     setVisaoSimulada(perfilResolvido === 'dev' ? 'dev' : perfilResolvido);
     setNomePerfil(nomeResolvido);
 
@@ -360,6 +380,8 @@ export function App() {
         });
       } else {
         setTipoPerfil('paciente');
+        setStatusAprovacao(null);
+        setStatusCarregado(false);
         setVisaoSimulada('dev');
         setNomePerfil('');
         setContatoFisio(null);
@@ -379,7 +401,18 @@ export function App() {
   const estaLogado = Boolean(session);
   const contaRealEhDev = estaLogado && tipoPerfil === 'dev';
   const perfilEfetivo: VisaoAtiva = contaRealEhDev ? visaoSimulada : tipoPerfil;
-  const ehFisioterapeuta = estaLogado && (perfilEfetivo === 'fisioterapeuta' || perfilEfetivo === 'dev');
+  const fisioAguardando =
+    estaLogado &&
+    !contaRealEhDev &&
+    tipoPerfil === 'fisioterapeuta' &&
+    statusCarregado &&
+    statusAprovacao !== 'aprovado';
+  const ehFisioterapeuta =
+    estaLogado &&
+    (perfilEfetivo === 'dev' ||
+      (perfilEfetivo === 'fisioterapeuta' &&
+        (contaRealEhDev || statusAprovacao === 'aprovado')));
+  const podeVerFilaFisios = contaRealEhDev && visaoSimulada === 'dev';
   const ehPaciente = estaLogado && perfilEfetivo === 'paciente';
 
   useEffect(() => {
@@ -441,6 +474,21 @@ export function App() {
   }, [ehFisioterapeuta, abaAtiva]);
 
   useEffect(() => {
+    if (!podeVerFilaFisios) return;
+    let ativo = true;
+    listarFisiosPendentes()
+      .then((lista) => {
+        if (ativo) setFisiosPendentesCount(lista.length);
+      })
+      .catch(() => {
+        if (ativo) setFisiosPendentesCount(0);
+      });
+    return () => {
+      ativo = false;
+    };
+  }, [podeVerFilaFisios, recarregarFilaTick, abaAtiva]);
+
+  useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         if (!ehFisioterapeuta) return;
@@ -484,6 +532,8 @@ export function App() {
     setVisaoSimulada(novaVisao);
     if (novaVisao === 'paciente') {
       atualizarAba(ABAS_PACIENTE.includes(abaAtiva) ? abaAtiva : 'agenda');
+    } else if (novaVisao === 'fisioterapeuta' && abaAtiva === 'fisios_pendentes') {
+      atualizarAba('cadastro');
     } else {
       atualizarAba(abaAtiva === 'login' ? 'cadastro' : abaAtiva);
     }
@@ -491,6 +541,7 @@ export function App() {
   }
 
   function podeAcessarAba(destino: AbaAtiva): boolean {
+    if (destino === 'fisios_pendentes') return podeVerFilaFisios;
     if (destino === 'mural') return true;
     if (destino === 'login') return !estaLogado;
     if (!estaLogado) return false;
@@ -529,6 +580,62 @@ export function App() {
     session?.user.email,
   );
   const mostrarMenuPublicoOuFisio = !estaLogado || ehFisioterapeuta;
+
+  if (fisioAguardando) {
+    const recusada = statusAprovacao === 'recusado';
+    return (
+      <div className="app-shell">
+        <main className="main-content">
+          <section
+            className="card"
+            style={{ maxWidth: '460px', margin: '48px auto', textAlign: 'center' }}
+          >
+            <h2 style={{ marginTop: 0 }}>
+              {recusada
+                ? 'Cadastro não aprovado'
+                : 'Seu cadastro está aguardando aprovação'}
+            </h2>
+            <p style={{ color: 'var(--muted)' }}>
+              {recusada
+                ? 'Seu cadastro de fisioterapeuta não foi aprovado para a plataforma DA Fisioterapia. Se achar que houve algum engano, fale com a gente.'
+                : 'Recebemos seu cadastro de fisioterapeuta. Você entra na plataforma após a aprovação da DA Fisioterapia. Se já foi aprovada, toque em atualizar.'}
+            </p>
+            <div
+              style={{
+                display: 'flex',
+                gap: '8px',
+                flexWrap: 'wrap',
+                justifyContent: 'center',
+                marginTop: '16px',
+              }}
+            >
+              <a
+                href={urlWhatsAppGeovani()}
+                target="_blank"
+                rel="noreferrer"
+                className="btn btn-primary"
+                style={{ textDecoration: 'none', width: 'auto' }}
+              >
+                Falar com Geovani no WhatsApp
+              </a>
+              {!recusada && (
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => window.location.reload()}
+                >
+                  Já fui aprovada — atualizar
+                </button>
+              )}
+              <button type="button" className="btn" onClick={handleLogout}>
+                Sair
+              </button>
+            </div>
+          </section>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="app-shell">
@@ -746,6 +853,29 @@ export function App() {
                     </span>
                   </button>
                 ))}
+                {podeVerFilaFisios && (
+                  <button
+                    type="button"
+                    className={`tab-btn menu-card menu-card-wide ${abaAtiva === 'fisios_pendentes' ? 'active' : ''}`}
+                    onClick={() => selecionarAba('fisios_pendentes')}
+                    disabled={!isMobile && abaAtiva === 'fisios_pendentes'}
+                  >
+                    <span className="menu-card-icon"><IconeMenu nome="pacientes" /></span>
+                    <span className="menu-card-texts">
+                      <span className="menu-card-title">
+                        Fisioterapeutas aguardando aprovação
+                      </span>
+                      <span className="menu-card-desc">
+                        Aprovar ou recusar cadastros
+                      </span>
+                    </span>
+                    {fisiosPendentesCount > 0 && (
+                      <span className="menu-badge">
+                        {fisiosPendentesCount} aguardando
+                      </span>
+                    )}
+                  </button>
+                )}
               </>
             )}
 
@@ -901,6 +1031,11 @@ export function App() {
               {abaAtiva === 'mural' && <MuralView />}
               {abaAtiva === 'whatsapp' && ehFisioterapeuta && <WhatsAppView />}
               {abaAtiva === 'notas_fiscais' && ehFisioterapeuta && <NotasFiscaisView />}
+              {abaAtiva === 'fisios_pendentes' && podeVerFilaFisios && (
+                <FisiosPendentesView
+                  onMudou={() => setRecarregarFilaTick((t) => t + 1)}
+                />
+              )}
               {abaAtiva === 'minha_nota' && ehPaciente && (
                 <MinhaNotaView nomePacienteLogado={nomePerfil || ''} />
               )}

@@ -103,8 +103,11 @@ export function MuralView() {
   const ehDev =
     Boolean(sessaoAtual) &&
     (tipoPerfil === 'dev' || emailUsuario === EMAIL_DEV);
+  const [statusAprovacao, setStatusAprovacao] = useState<string | null>(null);
   const ehFisioterapeuta =
-    Boolean(sessaoAtual) && (tipoPerfil === 'fisioterapeuta' || ehDev);
+    Boolean(sessaoAtual) &&
+    (ehDev ||
+      (tipoPerfil === 'fisioterapeuta' && statusAprovacao === 'aprovado'));
 
   useEffect(() => {
     return () => {
@@ -127,6 +130,7 @@ export function MuralView() {
       let fisioIdPaciente: string | null = null;
       let nomeExibicao = 'Equipe DA Fisioterapia';
       let isDevConta = false;
+      let statusResolvido: string | null = null;
 
       if (sessao) {
         const emailAtual = (sessao.user.email || '').trim().toLowerCase();
@@ -136,12 +140,15 @@ export function MuralView() {
 
         const { data: perfilData } = await supabase
           .from('perfis')
-          .select('tipo_perfil, nome_completo, fisioterapeuta_id')
+          .select('tipo_perfil, nome_completo, fisioterapeuta_id, status_aprovacao')
           .eq('id', sessao.user.id)
           .maybeSingle();
 
         if (!ativo) return;
 
+        statusResolvido =
+          (perfilData as { status_aprovacao?: string | null } | null)
+            ?.status_aprovacao ?? null;
         const tipoBruto = perfilData?.tipo_perfil || metaTipo || 'paciente';
         isDevConta = tipoBruto === 'dev' || emailAtual === EMAIL_DEV;
         perfilResolvido = isDevConta
@@ -171,6 +178,7 @@ export function MuralView() {
       }
 
       setTipoPerfil(perfilResolvido);
+      setStatusAprovacao(statusResolvido);
       setFisioVinculadaId(fisioIdPaciente);
       setNomeAutorPadrao(nomeExibicao);
 
