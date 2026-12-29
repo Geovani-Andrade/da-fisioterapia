@@ -2558,3 +2558,85 @@ tr:last-child td {
   cursor: pointer;
   font-weight: 700;
 }
+
+/* WhatsApp unificado (wpp2) */
+.wpp2-titulo {
+  margin: 0 0 4px;
+}
+
+.wpp2-subtitulo {
+  margin: 0 0 16px;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+
+.wpp2-secao {
+  margin: 18px 0 10px;
+  font-size: 1rem;
+}
+
+.wpp2-linha-vazia {
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.wpp2-lista {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wpp2-card {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.wpp2-card-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wpp2-card-info span {
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.wpp2-acoes {
+  flex-shrink: 0;
+}
+
+.wpp2-confirmar {
+  display: block;
+}
+
+.wpp2-previa {
+  margin: 12px 0;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--primary-soft);
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.wpp2-abrir {
+  min-height: 48px;
+  padding: 12px 20px;
+  font-weight: 700;
+}
+
+.wpp2-em-breve {
+  margin: 18px 0 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
