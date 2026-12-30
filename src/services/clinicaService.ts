@@ -1419,3 +1419,69 @@ export async function decidirPedidoTroca(
     );
   }
 }
+
+// ---------------------------------------------------------------------------
+// Lista de espera sem login (página de entrada pública)
+// Tabela: supabase/sql/lista_espera.sql — rodar ANTES do merge.
+// Visitante (anon) só insere; equipe lê e muda o status.
+// ---------------------------------------------------------------------------
+
+export type StatusListaEspera = 'novo' | 'chamado' | 'agendado' | 'descartado';
+export type PreferenciaHorario = 'manha' | 'tarde' | 'noite' | 'qualquer';
+
+export interface ItemListaEspera {
+  id: string;
+  nome: string;
+  whatsapp: string;
+  procura: string | null;
+  preferencia_horario: PreferenciaHorario;
+  cidade_bairro: string | null;
+  status: StatusListaEspera;
+  criado_em: string;
+}
+
+export async function entrarListaEspera(input: {
+  nome: string;
+  whatsapp: string;
+  procura?: string;
+  preferenciaHorario: PreferenciaHorario;
+  cidadeBairro?: string;
+}): Promise<void> {
+  const digitos = validarWhatsAppBr(input.whatsapp);
+  if (!digitos) {
+    throw new Error(
+      'Confira o WhatsApp: precisa ser celular com DDD, por exemplo (35) 9 9999-9999.',
+    );
+  }
+  const nome = input.nome.trim();
+  if (nome.length < 2) throw new Error('Escreva seu nome.');
+  const { error } = await supabase.from('lista_espera').insert({
+    nome,
+    whatsapp: digitos,
+    procura: input.procura?.trim() || null,
+    preferencia_horario: input.preferenciaHorario,
+    cidade_bairro: input.cidadeBairro?.trim() || null,
+  });
+  if (error) throw new Error(`Não foi possível enviar: ${traduzirErro(error)}`);
+}
+
+export async function listarListaEspera(): Promise<ItemListaEspera[]> {
+  const { data, error } = await supabase
+    .from('lista_espera')
+    .select('id, nome, whatsapp, procura, preferencia_horario, cidade_bairro, status, criado_em')
+    .in('status', ['novo', 'chamado'])
+    .order('criado_em', { ascending: true });
+  if (error) throw new Error(`Erro ao carregar lista de espera: ${traduzirErro(error)}`);
+  return (data ?? []) as ItemListaEspera[];
+}
+
+export async function atualizarStatusListaEspera(
+  id: string,
+  status: StatusListaEspera,
+): Promise<void> {
+  const { error } = await supabase
+    .from('lista_espera')
+    .update({ status, atualizado_em: new Date().toISOString() })
+    .eq('id', id);
+  if (error) throw new Error(`Não foi possível atualizar: ${traduzirErro(error)}`);
+}

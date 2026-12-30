@@ -1,12 +1,17 @@
 import { useEffect, useState } from 'react';
 import {
   aprovarSolicitacaoAgendamento,
+  atualizarStatusListaEspera,
   decidirPedidoTroca,
+  formatarWhatsAppBr,
+  listarListaEspera,
   listarPacientes,
   listarPedidosTrocaPendentes,
   listarSolicitacoesPendentes,
   recusarSolicitacaoAgendamento,
+  type ItemListaEspera,
   type PedidoTrocaFisioterapeuta,
+  type StatusListaEspera,
   type SolicitacaoAgendamento,
 } from '../services/clinicaService';
 import type { Paciente } from '../types/clinica';
@@ -70,6 +75,7 @@ export function WhatsAppView() {
   const [pacientes, setPacientes] = useState<Paciente[]>([]);
   const [solicitacoes, setSolicitacoes] = useState<SolicitacaoAgendamento[]>([]);
   const [pedidosTroca, setPedidosTroca] = useState<PedidoTrocaFisioterapeuta[]>([]);
+  const [listaEspera, setListaEspera] = useState<ItemListaEspera[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [processandoId, setProcessandoId] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
@@ -98,6 +104,11 @@ export function WhatsAppView() {
         setPedidosTroca(await listarPedidosTrocaPendentes());
       } catch {
         setPedidosTroca([]);
+      }
+      try {
+        setListaEspera(await listarListaEspera());
+      } catch {
+        setListaEspera([]);
       }
       const ativos = listaPacientes.filter((p) => p.ativo);
       setPacientes(ativos);
@@ -246,6 +257,30 @@ export function WhatsAppView() {
       setProcessandoId(null);
     }
   }
+
+  async function handleStatusEspera(item: ItemListaEspera, status: StatusListaEspera) {
+    try {
+      setProcessandoId(item.id);
+      setErro(null);
+      await atualizarStatusListaEspera(item.id, status);
+      setAviso(
+        status === 'chamado'
+          ? `${item.nome} marcado como chamado.`
+          : status === 'agendado'
+            ? `${item.nome} marcado como agendado e saiu da fila.`
+            : `${item.nome} descartado da lista de espera.`,
+      );
+      await carregarDados();
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : 'Erro ao atualizar a lista de espera.');
+    } finally {
+      setProcessandoId(null);
+    }
+  }
+
+  const rotuloHorario: Record<string, string> = {
+    manha: 'Manhã', tarde: 'Tarde', noite: 'Noite', qualquer: 'Qualquer horário',
+  };
 
   const pacienteSelecionado = pacientes.find((p) => p.id === pacienteWhatsId);
   const mensagemConfirmacao = pacienteSelecionado
@@ -464,6 +499,55 @@ export function WhatsAppView() {
                   onClick={() => void handleDecidirTroca(pedido, 'recusado')}
                 >
                   Recusar
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+
+      <h3 className="wpp2-secao">
+        Lista de espera (sem cadastro)
+        {listaEspera.length > 0 && ` (${listaEspera.length})`}
+      </h3>
+      {carregando ? (
+        <p className="wpp2-linha-vazia">Carregando lista de espera...</p>
+      ) : listaEspera.length === 0 ? (
+        <p className="wpp2-linha-vazia">Ninguém na lista de espera.</p>
+      ) : (
+        <div className="wpp2-lista">
+          {listaEspera.map((item) => (
+            <div key={item.id} className="card wpp2-card">
+              <div className="wpp2-card-info">
+                <strong>{item.nome}</strong>
+                <span>
+                  {formatarWhatsAppBr(item.whatsapp)} · {rotuloHorario[item.preferencia_horario]}
+                  {item.cidade_bairro && ` · ${item.cidade_bairro}`}
+                  {item.status === 'chamado' && ' · já chamado'}
+                </span>
+                {item.procura && <span>Procura: {item.procura}</span>}
+                <span>Entrou em {new Date(item.criado_em).toLocaleDateString('pt-BR')}</span>
+              </div>
+              <div className="actions-group wpp2-acoes">
+                <a
+                  className="btn btn-success"
+                  href={`https://wa.me/55${item.whatsapp}?text=${encodeURIComponent(`Olá, ${item.nome}! Aqui é da Viver Melhor Fisioterapia. Você entrou na nossa lista de espera e abriu um horário. Quer agendar sua avaliação?`)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Chamar no WhatsApp
+                </a>
+                {item.status === 'novo' && (
+                  <button type="button" className="btn" disabled={processandoId === item.id} onClick={() => void handleStatusEspera(item, 'chamado')}>
+                    Marcar chamado
+                  </button>
+                )}
+                <button type="button" className="btn btn-primary" disabled={processandoId === item.id} onClick={() => void handleStatusEspera(item, 'agendado')}>
+                  Agendou
+                </button>
+                <button type="button" className="btn btn-danger" disabled={processandoId === item.id} onClick={() => void handleStatusEspera(item, 'descartado')}>
+                  Descartar
                 </button>
               </div>
             </div>
