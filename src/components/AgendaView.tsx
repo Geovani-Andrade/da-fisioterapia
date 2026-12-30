@@ -34,7 +34,6 @@ interface SnapshotDesfazerAgenda {
   observacoesAnterior: string | null;
 }
 
-const TELEGRAM_BOT_URL = 'https://t.me/dafisioterapia_bot';
 const HORAS_CHEIAS = Array.from({ length: 14 }, (_, i) => i + 7);
 const DIAS_SEMANA = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const BREAKPOINT_MOBILE = 820;
@@ -431,7 +430,7 @@ export function AgendaView({
     }
   }
 
-  async function handleSolicitarHorarioTelegram(horaVaga: number) {
+  async function handleSolicitarHorario(horaVaga: number) {
     const iso = montarDataHoraIsoDiaHora(diaSelecionado, horaVaga);
     if (!iso) {
       setErro('Data inválida para solicitar horário.');
@@ -451,9 +450,8 @@ export function AgendaView({
         data_hora: iso,
       });
 
-      window.open(TELEGRAM_BOT_URL, '_blank', 'noopener,noreferrer');
       setMensagemSucesso(
-        `Solicitação enviada para ${formatarHoraCheia(horaVaga)} em ${formatarDataBr(diaSelecionado)}. A equipe receberá no Telegram (@dafisioterapia_bot).`,
+        `Solicitação enviada para ${formatarHoraCheia(horaVaga)} em ${formatarDataBr(diaSelecionado)}. A equipe recebeu sua solicitação e confirma pelo WhatsApp.`,
       );
       await carregarAgenda();
     } catch (err) {
@@ -1082,10 +1080,10 @@ export function AgendaView({
                             className="btn btn-primary agenda2-btn-auto"
                             disabled={salvando}
                             onClick={() =>
-                              void handleSolicitarHorarioTelegram(horaVaga)
+                              void handleSolicitarHorario(horaVaga)
                             }
                           >
-                            Solicitar no Telegram
+                            Solicitar este horário
                           </button>
                         </div>
                       </div>

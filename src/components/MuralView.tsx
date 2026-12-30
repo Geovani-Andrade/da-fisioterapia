@@ -751,7 +751,7 @@ export function MuralView() {
         </div>
       )}
 
-      <div style={{ display: 'grid', gap: '16px' }}>
+      <div className="mur2-posts" style={{ display: 'grid', gap: '16px' }}>
         {carregandoMural ? (
           <div className="card">
             <p style={{ margin: 0 }}>Carregando mural...</p>
