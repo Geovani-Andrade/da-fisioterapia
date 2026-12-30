@@ -2645,13 +2645,13 @@ tr:last-child td {
 .lp2 {
   max-width: 520px;
   margin: 0 auto;
-  padding: 8px 4px 32px;
+  padding: 24px 4px 32px;
   text-align: center;
 }
 .lp2-logo-wrap {
   width: min(380px, 92vw);
   margin: 0 auto 18px;
-  padding-top: 10px;
+  padding-top: 18px;
 }
 .lp2-logo-simbolo {
   width: min(210px, 58vw);
@@ -2789,6 +2789,26 @@ tr:last-child td {
   font-weight: 700;
   cursor: pointer;
   text-decoration: underline;
+}
+.lp2-rodape {
+  margin-top: 36px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+  color: #0b4f6c;
+  font-size: 0.92rem;
+}
+.lp2-rodape-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 18px;
+  margin-top: 10px;
+}
+.lp2-rodape-links a {
+  color: #0b6e8c;
+  font-weight: 700;
+  text-decoration: none;
+  overflow-wrap: anywhere;
 }
 
 /* =========================================================
