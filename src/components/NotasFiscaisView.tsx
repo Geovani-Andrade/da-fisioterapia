@@ -238,7 +238,7 @@ function abrirDocumentoPreviaNfse(nf: NotaFiscal): boolean {
 
     <header class="header">
       <div class="header-left">
-        <h1>DA Fisioterapia</h1>
+        <h1>Viver Melhor Fisioterapia</h1>
         <p>Prestador de Serviços de Fisioterapia</p>
       </div>
       <div class="header-right">

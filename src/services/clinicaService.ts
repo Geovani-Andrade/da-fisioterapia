@@ -596,7 +596,7 @@ export async function criarPostMural(
       destaque_importante: input.destaque_importante,
       publico_alvo: input.publico_alvo,
       autor_id: input.autor_id,
-      autor_nome: input.autor_nome.trim() || 'Equipe DA Fisioterapia',
+      autor_nome: input.autor_nome.trim() || 'Equipe Viver Melhor Fisioterapia',
       status: input.status,
       aprovado_em:
         input.status === 'aprovado' ? new Date().toISOString() : null,

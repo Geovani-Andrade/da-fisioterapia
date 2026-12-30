@@ -9,6 +9,6 @@ export function urlWhatsAppGeovani(): string {
   const digitos = WHATSAPP_GEOVANI.replace(/\D/g, '');
   const numero = digitos.startsWith('55') ? digitos : `55${digitos}`;
   const mensagem =
-    'Olá Geovani, sou fisioterapeuta/empresa e quero falar sobre a plataforma DA Fisioterapia.';
+    'Olá Geovani, sou fisioterapeuta/empresa e quero falar sobre a plataforma Viver Melhor Fisioterapia.';
   return `https://wa.me/${numero}?text=${encodeURIComponent(mensagem)}`;
 }

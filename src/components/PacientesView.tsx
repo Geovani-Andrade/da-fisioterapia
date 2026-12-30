@@ -63,7 +63,7 @@ function montarLinkWhatsApp(
   let digitos = telefone.replace(/\D/g, '');
   if (digitos.length < 10) return null;
   if (!digitos.startsWith('55')) digitos = `55${digitos}`;
-  const msg = `Olá, ${formatarNomeExibicao(nome)}! Tudo bem? Aqui é da DA Fisioterapia.`;
+  const msg = `Olá, ${formatarNomeExibicao(nome)}! Tudo bem? Aqui é da Viver Melhor Fisioterapia.`;
   return `https://wa.me/${digitos}?text=${encodeURIComponent(msg)}`;
 }
 
@@ -78,7 +78,7 @@ function montarLinkWhatsAppCobranca(
   if (!digitos.startsWith('55')) digitos = `55${digitos}`;
   const primeiroNome = formatarNomeExibicao(nome).split(/\s+/)[0];
   const msg =
-    `Olá, ${primeiroNome}! Tudo bem? Aqui é da DA Fisioterapia. ` +
+    `Olá, ${primeiroNome}! Tudo bem? Aqui é da Viver Melhor Fisioterapia. ` +
     `Passando para lembrar que há ${formatarMoeda(valorAberto)} em aberto ` +
     `das sessões. Qualquer dúvida me chama por aqui. Obrigado!`;
   return `https://wa.me/${digitos}?text=${encodeURIComponent(msg)}`;

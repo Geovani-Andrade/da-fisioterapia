@@ -186,8 +186,8 @@ export function LoginView({
       if (tipoPerfil === 'fisioterapeuta') {
         setAvisoSucesso(
           data.session
-            ? 'Cadastro recebido! Você entra após a aprovação da DA Fisioterapia.'
-            : 'Cadastro recebido! Verifique seu e-mail para confirmar a conta. Você entra após a aprovação da DA Fisioterapia.',
+            ? 'Cadastro recebido! Você entra após a aprovação da Viver Melhor Fisioterapia.'
+            : 'Cadastro recebido! Verifique seu e-mail para confirmar a conta. Você entra após a aprovação da Viver Melhor Fisioterapia.',
         );
         setModo('login');
         setSenha('');

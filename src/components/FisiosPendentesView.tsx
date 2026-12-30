@@ -14,7 +14,7 @@ function urlWhatsAppFisio(fisio: FisioPendente): string | null {
   if (!digitos) return null;
   const numero = digitos.startsWith('55') ? digitos : `55${digitos}`;
   const primeiroNome = fisio.nome.trim().split(/\s+/)[0] || '';
-  const mensagem = `Olá ${primeiroNome}, aqui é o Geovani, da DA Fisioterapia. Recebi seu cadastro na plataforma e quero conversar sobre a aprovação.`;
+  const mensagem = `Olá ${primeiroNome}, aqui é o Geovani, da Viver Melhor Fisioterapia. Recebi seu cadastro na plataforma e quero conversar sobre a aprovação.`;
   return `https://wa.me/${numero}?text=${encodeURIComponent(mensagem)}`;
 }
 
