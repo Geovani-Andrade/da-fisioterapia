@@ -1,7 +1,7 @@
 {
-  "name": "DA Fisioterapia",
-  "short_name": "DA Fisio",
-  "description": "Gestão clínica, agenda e controle financeiro da DA Fisioterapia.",
+  "name": "Viver Melhor Fisioterapia",
+  "short_name": "VM Fisio",
+  "description": "Gestão clínica, agenda e controle financeiro da Viver Melhor Fisioterapia.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

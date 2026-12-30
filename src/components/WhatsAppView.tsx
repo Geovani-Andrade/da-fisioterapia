@@ -117,7 +117,7 @@ export function WhatsAppView() {
 
   const pacienteSelecionado = pacientes.find((p) => p.id === pacienteWhatsId);
   const mensagemConfirmacao = pacienteSelecionado
-    ? `Olá, ${pacienteSelecionado.nome_completo}! Passando para confirmar sua sessão de fisioterapia na DA Fisioterapia (${dataHoraSessaoTexto}). Qualquer imprevisto, nos avise por aqui.`
+    ? `Olá, ${pacienteSelecionado.nome_completo}! Passando para confirmar sua sessão de fisioterapia na Viver Melhor Fisioterapia (${dataHoraSessaoTexto}). Qualquer imprevisto, nos avise por aqui.`
     : '';
 
   function abrirWhatsAppPaciente() {

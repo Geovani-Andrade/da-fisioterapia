@@ -630,8 +630,8 @@ export function App() {
             </h2>
             <p style={{ color: 'var(--muted)' }}>
               {recusada
-                ? 'Seu cadastro de fisioterapeuta não foi aprovado para a plataforma DA Fisioterapia. Se achar que houve algum engano, fale com a gente.'
-                : 'Recebemos seu cadastro de fisioterapeuta. Você entra na plataforma após a aprovação da DA Fisioterapia. Se já foi aprovada, toque em atualizar.'}
+                ? 'Seu cadastro de fisioterapeuta não foi aprovado para a plataforma Viver Melhor Fisioterapia. Se achar que houve algum engano, fale com a gente.'
+                : 'Recebemos seu cadastro de fisioterapeuta. Você entra na plataforma após a aprovação da Viver Melhor Fisioterapia. Se já foi aprovada, toque em atualizar.'}
             </p>
             <div
               style={{
@@ -682,7 +682,7 @@ export function App() {
                 </svg>
               </div>
               <div>
-                <h1>DA Fisioterapia</h1>
+                <h1>Viver Melhor Fisioterapia</h1>
                 <p className="sidebar-subtitle">
                   {perfilEfetivo === 'dev'
                     ? 'Área do Desenvolvedor'

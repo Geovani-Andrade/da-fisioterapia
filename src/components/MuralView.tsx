@@ -31,7 +31,7 @@ const POSTS_EXEMPLO_INICIAL: MuralPost[] = [
     destaque_importante: true,
     publico_alvo: 'geral',
     autor_id: null,
-    autor_nome: 'Equipe DA Fisioterapia',
+    autor_nome: 'Equipe Viver Melhor Fisioterapia',
     status: 'aprovado',
     criado_em: '2026-12-16T12:00:00.000Z',
     aprovado_em: '2026-12-16T12:00:00.000Z',
@@ -46,7 +46,7 @@ const POSTS_EXEMPLO_INICIAL: MuralPost[] = [
     destaque_importante: false,
     publico_alvo: 'geral',
     autor_id: null,
-    autor_nome: 'Equipe DA Fisioterapia',
+    autor_nome: 'Equipe Viver Melhor Fisioterapia',
     status: 'aprovado',
     criado_em: '2026-12-15T12:00:00.000Z',
     aprovado_em: '2026-12-15T12:00:00.000Z',
@@ -70,7 +70,7 @@ export function MuralView() {
   >('paciente');
   const [fisioVinculadaId, setFisioVinculadaId] = useState<string | null>(null);
   const [nomeAutorPadrao, setNomeAutorPadrao] = useState(
-    'Equipe DA Fisioterapia',
+    'Equipe Viver Melhor Fisioterapia',
   );
 
   const [posts, setPosts] = useState<MuralPost[]>([]);
@@ -128,7 +128,7 @@ export function MuralView() {
 
       let perfilResolvido: 'paciente' | 'fisioterapeuta' | 'dev' = 'paciente';
       let fisioIdPaciente: string | null = null;
-      let nomeExibicao = 'Equipe DA Fisioterapia';
+      let nomeExibicao = 'Equipe Viver Melhor Fisioterapia';
       let isDevConta = false;
       let statusResolvido: string | null = null;
 
@@ -160,7 +160,7 @@ export function MuralView() {
         nomeExibicao =
           perfilData?.nome_completo ||
           metaNome ||
-          (isDevConta ? 'Equipe DA Fisioterapia' : 'Fisioterapeuta');
+          (isDevConta ? 'Equipe Viver Melhor Fisioterapia' : 'Fisioterapeuta');
 
         fisioIdPaciente =
           perfilData?.fisioterapeuta_id || metaFisioId || null;
