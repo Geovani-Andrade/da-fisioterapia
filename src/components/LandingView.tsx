@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react';
 import {
+  entrarListaEspera,
+  formatarWhatsAppBr,
   listarFisioterapeutas,
   listarPerfisPublicos,
+  validarWhatsAppBr,
+  type PreferenciaHorario,
   type FisioterapeutaOpcao,
   type PerfilPublicoFisio,
 } from '../services/clinicaService';
@@ -85,6 +89,39 @@ export function LandingView({
   const [perfis, setPerfis] = useState<Record<string, PerfilPublicoFisio>>({});
   const [perfilAberto, setPerfilAberto] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(true);
+  const [esperaAberta, setEsperaAberta] = useState(false);
+  const [esperaNome, setEsperaNome] = useState('');
+  const [esperaWhats, setEsperaWhats] = useState('');
+  const [esperaProcura, setEsperaProcura] = useState('');
+  const [esperaHorario, setEsperaHorario] = useState<PreferenciaHorario>('qualquer');
+  const [esperaCidade, setEsperaCidade] = useState('');
+  const [esperaEnviando, setEsperaEnviando] = useState(false);
+  const [esperaErro, setEsperaErro] = useState<string | null>(null);
+  const [esperaOk, setEsperaOk] = useState(false);
+
+  async function enviarListaEspera() {
+    setEsperaErro(null);
+    if (esperaNome.trim().length < 2) { setEsperaErro('Escreva seu nome.'); return; }
+    if (!validarWhatsAppBr(esperaWhats)) {
+      setEsperaErro('Confira o WhatsApp: celular com DDD, por exemplo (35) 9 9999-9999.');
+      return;
+    }
+    try {
+      setEsperaEnviando(true);
+      await entrarListaEspera({
+        nome: esperaNome,
+        whatsapp: esperaWhats,
+        procura: esperaProcura,
+        preferenciaHorario: esperaHorario,
+        cidadeBairro: esperaCidade,
+      });
+      setEsperaOk(true);
+    } catch (err) {
+      setEsperaErro(err instanceof Error ? err.message : 'Não foi possível enviar. Tente de novo.');
+    } finally {
+      setEsperaEnviando(false);
+    }
+  }
 
   useEffect(() => {
     let ativo = true;
@@ -212,6 +249,18 @@ export function LandingView({
           >
             Sou empresa
           </a>
+          <button
+            type="button"
+            className="lp2-btn lp2-btn-espera"
+            onClick={() => setEsperaAberta((v) => !v)}
+            aria-expanded={esperaAberta}
+          >
+            Entrar na lista de espera
+          </button>
+          <p className="lp2-espera-nota">
+            Sem cadastro e sem senha: deixe seu WhatsApp e chamamos você
+            quando abrir um horário.
+          </p>
         </div>
       )}
 
@@ -300,6 +349,100 @@ export function LandingView({
           Ver o mural
         </button>
       </p>
+
+
+      {esperaAberta && !estaLogado && (
+        <section className="lp2-espera" aria-label="Lista de espera">
+          {esperaOk ? (
+            <p className="lp2-espera-ok" role="status">
+              Recebido! Quando abrir um horário, chamamos você no WhatsApp.
+            </p>
+          ) : (
+            <>
+              <h3>Lista de espera</h3>
+              <p>Preencha rapidinho. Não precisa criar conta.</p>
+              <label>
+                Seu nome
+                <input value={esperaNome} onChange={(e) => setEsperaNome(e.target.value)} autoComplete="name" placeholder="Nome" />
+              </label>
+              <label>
+                WhatsApp
+                <input
+                  value={esperaWhats}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    const d = validarWhatsAppBr(v);
+                    setEsperaWhats(d ? formatarWhatsAppBr(d) : v);
+                  }}
+                  inputMode="tel"
+                  autoComplete="tel"
+                  placeholder="(35) 9 9999-9999"
+                />
+              </label>
+              <label>
+                O que você procura?
+                <input value={esperaProcura} onChange={(e) => setEsperaProcura(e.target.value)} placeholder="Ex.: dor no joelho, pós-operatório, Pilates" />
+              </label>
+              <label>
+                Melhor horário
+                <select value={esperaHorario} onChange={(e) => setEsperaHorario(e.target.value as PreferenciaHorario)}>
+                  <option value="qualquer">Qualquer horário</option>
+                  <option value="manha">Manhã</option>
+                  <option value="tarde">Tarde</option>
+                  <option value="noite">Noite</option>
+                </select>
+              </label>
+              <label>
+                Cidade / bairro (se quiser)
+                <input value={esperaCidade} onChange={(e) => setEsperaCidade(e.target.value)} placeholder="Ex.: Itajubá, Centro" />
+              </label>
+              {esperaErro && <p className="lp2-espera-erro" role="alert">{esperaErro}</p>}
+              <button type="button" className="lp2-btn lp2-btn-principal" disabled={esperaEnviando} onClick={() => void enviarListaEspera()}>
+                {esperaEnviando ? 'Enviando…' : 'Quero entrar na lista'}
+              </button>
+            </>
+          )}
+        </section>
+      )}
+
+      <section className="lp2-conheca" aria-label="Conheça a Viver Melhor">
+        <h3>Conheça a Viver Melhor</h3>
+        <p>
+          Fisioterapia com cuidado e movimento, em Itajubá e região —
+          atendimento na clínica e em domicílio.
+        </p>
+        <h4>Como funciona</h4>
+        <ol>
+          <li><strong>Avaliação:</strong> a fisioterapeuta conhece seu caso e suas queixas.</li>
+          <li><strong>Plano de tratamento:</strong> vocês combinam objetivos e frequência das sessões.</li>
+          <li><strong>Sessões:</strong> tratamento acompanhado de perto, ajustando conforme sua evolução.</li>
+          <li><strong>Lembrete no WhatsApp:</strong> você recebe aviso da sessão e confirma pelo celular.</li>
+        </ol>
+        <h4>Áreas atendidas</h4>
+        <p>
+          Reabilitação ortopédica e neurológica, fisioterapia geriátrica,
+          cardiorrespiratória, pélvica, esportiva, Pilates clínico e
+          atendimento domiciliar. A área de cada profissional aparece no
+          cartão dela, aqui em cima.
+        </p>
+        <h4>Perguntas frequentes</h4>
+        <details>
+          <summary>Vocês atendem convênio?</summary>
+          <p>Trabalhamos com atendimento particular e com convênios selecionados. Chame no WhatsApp da clínica que confirmamos o seu caso.</p>
+        </details>
+        <details>
+          <summary>Atendem em domicílio?</summary>
+          <p>Sim, em Itajubá e região, conforme a agenda da fisioterapeuta.</p>
+        </details>
+        <details>
+          <summary>Como agendo?</summary>
+          <p>Toque em “Sou paciente” para criar sua conta, ou entre na lista de espera aqui em cima — sem cadastro — que chamamos você no WhatsApp quando abrir horário.</p>
+        </details>
+        <details>
+          <summary>Preciso de encaminhamento médico?</summary>
+          <p>Não é obrigatório para a avaliação. Se você tiver exames ou encaminhamento, traga: ajuda no plano de tratamento.</p>
+        </details>
+      </section>
 
       <footer className="lp2-rodape">
         <strong>Viver Melhor Fisioterapia</strong>

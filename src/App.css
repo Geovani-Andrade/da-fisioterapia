@@ -2992,3 +2992,30 @@ tr:last-child td {
   }
   .agenda2-chip { min-height: 52px; }
 }
+
+/* Lista de espera sem login + Conheça a Viver Melhor (página de entrada) */
+.lp2-btn-espera { border-style: dashed; }
+.lp2-espera-nota { margin: 0; color: var(--muted); font-size: 1rem; line-height: 1.45; }
+.lp2-espera {
+  margin: 26px auto 0; max-width: 460px; text-align: left;
+  padding: 20px; border: 1px solid var(--border); border-radius: 18px; background: #fff;
+  display: grid; gap: 14px;
+}
+.lp2-espera h3 { margin: 0; font-size: 1.3rem; color: #0b4f6c; }
+.lp2-espera p { margin: 0; font-size: 1.05rem; color: var(--muted); }
+.lp2-espera label { display: grid; gap: 6px; font-size: 1.05rem; font-weight: 700; color: var(--text); }
+.lp2-espera input, .lp2-espera select {
+  min-height: 56px; padding: 12px 14px; font-size: 1.1rem;
+  border: 1.5px solid var(--border); border-radius: 12px; background: #fff; color: var(--text);
+  width: 100%; box-sizing: border-box;
+}
+.lp2-espera-erro { color: #b3261e !important; font-weight: 700; }
+.lp2-espera-ok { color: #15917b !important; font-weight: 800; font-size: 1.15rem !important; line-height: 1.5; }
+.lp2-conheca { margin: 34px auto 0; max-width: 560px; text-align: left; font-size: 1.08rem; line-height: 1.6; color: var(--text); }
+.lp2-conheca h3 { font-size: 1.35rem; color: #0b4f6c; margin: 0 0 8px; }
+.lp2-conheca h4 { font-size: 1.15rem; color: #0b4f6c; margin: 22px 0 6px; }
+.lp2-conheca p { margin: 0 0 10px; }
+.lp2-conheca ol { margin: 0; padding-left: 1.4em; display: grid; gap: 8px; }
+.lp2-conheca details { border: 1px solid var(--border); border-radius: 14px; background: #fff; padding: 14px 16px; margin-bottom: 10px; }
+.lp2-conheca summary { font-weight: 800; cursor: pointer; min-height: 44px; display: flex; align-items: center; }
+.lp2-conheca details p { margin: 8px 0 0; color: var(--muted); }
