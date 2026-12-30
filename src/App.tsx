@@ -156,6 +156,17 @@ function salvarAba(aba: AbaAtiva): void {
   window.sessionStorage.setItem(CHAVE_ABA_STORAGE, aba);
 }
 
+// Atualizar a página (F5/refresh) mantém a aba; abrir de novo, não.
+// Alguns navegadores de celular restauram o sessionStorage ao reabrir,
+// então só confiamos na aba salva quando foi uma atualização.
+function foiAtualizacaoDePagina(): boolean {
+  if (typeof window === 'undefined') return false;
+  const navegacao = window.performance?.getEntriesByType?.('navigation')?.[0] as
+    | PerformanceNavigationTiming
+    | undefined;
+  return navegacao?.type === 'reload';
+}
+
 function lerMenuMobileSalvo(): boolean | null {
   if (typeof window === 'undefined') return null;
   const salvo = window.localStorage.getItem(CHAVE_MENU_MOBILE_STORAGE);
@@ -358,18 +369,25 @@ export function App() {
       if (sessaoAtual) {
         const perfil = await carregarPerfilUsuario(sessaoAtual);
         if (!ativo) return;
-        const padraoLogado: AbaAtiva =
-          perfil === 'fisioterapeuta' || perfil === 'dev' ? 'cadastro' : 'agenda';
-        // Logado cai direto na home do papel dele: aba salva 'inicio'
-        // (página de entrada) é ignorada na entrada.
-        if (abaSalva && abaSalva !== 'login' && abaSalva !== 'inicio') {
+        // Home do papel: no celular da fisio/dev é a tela Início (menu com
+        // saudação e resumo do dia); o conteúdo por trás dela é a Agenda.
+        // Paciente cai na Minha Agenda. Nunca em Pacientes.
+        const manterAbaSalva =
+          foiAtualizacaoDePagina() &&
+          abaSalva &&
+          abaSalva !== 'login' &&
+          abaSalva !== 'inicio';
+        if (manterAbaSalva) {
           atualizarAba(
             perfil === 'paciente' && !ABAS_PACIENTE.includes(abaSalva)
               ? 'agenda'
               : abaSalva,
           );
         } else {
-          atualizarAba(padraoLogado);
+          atualizarAba('agenda');
+          if (verificarTelaMobile()) {
+            atualizarMenuMobile(perfil !== 'paciente');
+          }
         }
       } else {
         // Deslogado: página de entrada é o padrão; Mural salvo continua.
@@ -380,16 +398,26 @@ export function App() {
     }
     void carregarSessaoInicial();
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_e, novaSessao) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((evento, novaSessao) => {
       if (!ativo) return;
       setSession(novaSessao);
       if (novaSessao) {
         void carregarPerfilUsuario(novaSessao).then((perfil) => {
           if (!ativo) return;
+          // Login novo sempre cai no Início/home do papel, mesmo que a
+          // sessão anterior do navegador tenha parado em outra página
+          // (ex.: Pacientes). Renovar o token não muda a página.
+          if (evento === 'SIGNED_IN') {
+            atualizarAba('agenda');
+            if (verificarTelaMobile()) {
+              atualizarMenuMobile(perfil !== 'paciente');
+            }
+            return;
+          }
           setAbaAtiva((atual) => {
             let proxima: AbaAtiva = atual;
             if (atual === 'login' || atual === 'inicio') {
-              proxima = perfil === 'fisioterapeuta' || perfil === 'dev' ? 'cadastro' : 'agenda';
+              proxima = 'agenda';
             } else if (perfil === 'paciente' && !ABAS_PACIENTE.includes(atual)) {
               proxima = 'agenda';
             }
@@ -1037,7 +1065,7 @@ export function App() {
                   onEntrar={() => abrirAcesso('login', 'paciente')}
                   onMural={() => selecionarAba('mural')}
                   onVoltarSistema={() =>
-                    selecionarAba(ehPaciente ? 'agenda' : 'cadastro')
+                    selecionarAba('agenda')
                   }
                 />
               )}
