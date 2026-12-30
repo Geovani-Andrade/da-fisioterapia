@@ -24,6 +24,9 @@ type StatusExibicaoAgenda = 'agendado' | 'realizado' | 'cancelado' | 'faltou';
 interface AgendaViewProps {
   somenteLeituraPaciente?: boolean;
   nomePacienteLogado?: string;
+  /** Vínculo forte (perfis.paciente_id); null = conta antiga sem vínculo. */
+  pacienteIdLogado?: string | null;
+  telefonePacienteLogado?: string | null;
 }
 
 interface SnapshotDesfazerAgenda {
@@ -171,6 +174,8 @@ function dataInputPadrao(ano: number, mesIndexZero: number): string {
 export function AgendaView({
   somenteLeituraPaciente = false,
   nomePacienteLogado = '',
+  pacienteIdLogado = null,
+  telefonePacienteLogado = null,
 }: AgendaViewProps) {
   const hoje = new Date();
   const chaveHoje = chaveDataLocal(hoje);
@@ -252,12 +257,20 @@ export function AgendaView({
       setBloqueios(listaBloqueios);
 
       if (somenteLeituraPaciente) {
+        // Vínculo forte manda: só os atendimentos do próprio paciente.
+        // Sem vínculo (conta antiga), reserva temporária por nome EXATO
+        // (nunca pedaço de nome, para não misturar homônimos parecidos).
         const alvoNormalizado = normalizarTexto(nomePacienteLogado);
-        const filtrados = alvoNormalizado
-          ? listaAtendimentos.filter((item) =>
-              normalizarTexto(item.paciente_nome).includes(alvoNormalizado),
+        const filtrados = pacienteIdLogado
+          ? listaAtendimentos.filter(
+              (item) => item.paciente_id === pacienteIdLogado,
             )
-          : [];
+          : alvoNormalizado
+            ? listaAtendimentos.filter(
+                (item) =>
+                  normalizarTexto(item.paciente_nome) === alvoNormalizado,
+              )
+            : [];
         setPacientes([]);
         setAtendimentos(filtrados);
       } else {
@@ -277,7 +290,7 @@ export function AgendaView({
 
   useEffect(() => {
     void carregarAgenda();
-  }, [ano, mes, somenteLeituraPaciente, nomePacienteLogado]);
+  }, [ano, mes, somenteLeituraPaciente, nomePacienteLogado, pacienteIdLogado]);
 
   function mudarMes(delta: number) {
     const novaData = new Date(ano, mes + delta, 1);
@@ -445,8 +458,9 @@ export function AgendaView({
       setMensagemSucesso(null);
 
       await criarSolicitacaoAgendamento({
-        paciente_id: null,
+        paciente_id: pacienteIdLogado,
         paciente_nome: nomeSolicitante,
+        paciente_telefone: telefonePacienteLogado,
         data_hora: iso,
       });
 
