@@ -1,28 +1,245 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 
+// Webhook oficial do WhatsApp (Meta Cloud API).
+//
+// Responsabilidades desta função:
+// - responder ao desafio de verificação da Meta (GET);
+// - validar a assinatura dos eventos (POST), quando o segredo do app
+//   estiver configurado;
+// - processar respostas aos botões do lembrete de sessão;
+// - acompanhar entrega/leitura/falha das mensagens enviadas;
+// - aceitar comandos de texto somente de números da equipe.
+//
+// Nenhum segredo fica no código: tudo vem das variáveis de ambiente
+// (Secrets) da Edge Function no Supabase.
+
 const VERIFY_TOKEN = Deno.env.get("WHATSAPP_VERIFY_TOKEN") ?? "";
+const APP_SECRET = Deno.env.get("WHATSAPP_APP_SECRET") ?? "";
 const WHATSAPP_TOKEN = Deno.env.get("WHATSAPP_TOKEN") ?? "";
 const PHONE_NUMBER_ID = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID") ?? "";
+const GRAPH_API_VERSION =
+  Deno.env.get("WHATSAPP_GRAPH_API_VERSION") ?? "v21.0";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SUPABASE_SERVICE_ROLE_KEY =
   Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 
-const NUMEROS_AUTORIZADOS = ["553598549075"];
+type Registro = Record<string, unknown>;
 
-const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
+type AcaoBotao = "confirmar" | "remarcar" | "cancelar";
 
-async function enviarMensagemWhatsApp(to: string, body: string) {
-  console.log(`[RESPOSTA -> ${to}]:\n${body}`);
+const CONFIRMACAO_POR_ACAO: Record<AcaoBotao, string> = {
+  confirmar: "confirmado",
+  remarcar: "remarcar_solicitado",
+  cancelar: "cancelar_solicitado",
+};
 
-  if (!WHATSAPP_TOKEN || !PHONE_NUMBER_ID) {
-    console.warn("Credenciais do WhatsApp não configuradas.");
-    return;
+const STATUS_LEMBRETE_POR_EVENTO: Record<string, string> = {
+  sent: "enviado",
+  delivered: "entregue",
+  read: "lido",
+  failed: "falhou",
+};
+
+const ORDEM_STATUS_LEMBRETE: Record<string, number> = {
+  enviado: 1,
+  entregue: 2,
+  lido: 3,
+};
+
+let supabaseClient: ReturnType<typeof createClient> | null = null;
+
+function getSupabase() {
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
+    throw new Error("supabase_nao_configurado");
+  }
+
+  if (!supabaseClient) {
+    supabaseClient = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
+      auth: {
+        autoRefreshToken: false,
+        persistSession: false,
+      },
+    });
+  }
+
+  return supabaseClient;
+}
+
+function comoRegistro(valor: unknown): Registro | null {
+  return valor !== null && typeof valor === "object" && !Array.isArray(valor)
+    ? valor as Registro
+    : null;
+}
+
+function comoLista(valor: unknown): unknown[] {
+  return Array.isArray(valor) ? valor : [];
+}
+
+function comoTexto(valor: unknown): string {
+  return typeof valor === "string" ? valor : "";
+}
+
+function somenteDigitos(valor: string): string {
+  return valor.replace(/\D/g, "");
+}
+
+/**
+ * Gera as formas equivalentes de um telefone brasileiro para comparação.
+ *
+ * A Meta entrega o remetente com DDI 55 e, normalmente, o nono dígito.
+ * Já o cadastro do paciente pode estar sem DDI e/ou sem o nono dígito.
+ * Por isso comparamos conjuntos de variantes, sempre no formato
+ * DDD + número (sem DDI), com e sem o 9 inicial do celular.
+ */
+function variantesTelefone(valor: string | null | undefined): Set<string> {
+  const variantes = new Set<string>();
+  if (!valor) return variantes;
+
+  let digitos = somenteDigitos(valor);
+  if (digitos.startsWith("00")) digitos = digitos.slice(2);
+
+  let nacional = digitos;
+  if (
+    digitos.startsWith("55") &&
+    (digitos.length === 12 || digitos.length === 13)
+  ) {
+    nacional = digitos.slice(2);
+  }
+
+  if (nacional.length !== 10 && nacional.length !== 11) {
+    // Número fora do padrão brasileiro esperado: só casa se for idêntico.
+    if (digitos) variantes.add(digitos);
+    return variantes;
+  }
+
+  variantes.add(nacional);
+
+  const ddd = nacional.slice(0, 2);
+  const assinante = nacional.slice(2);
+
+  if (assinante.length === 9 && assinante.startsWith("9")) {
+    variantes.add(`${ddd}${assinante.slice(1)}`);
+  } else if (assinante.length === 8) {
+    variantes.add(`${ddd}9${assinante}`);
+  }
+
+  return variantes;
+}
+
+function telefonesEquivalentes(
+  a: string | null | undefined,
+  b: string | null | undefined,
+): boolean {
+  const variantesA = variantesTelefone(a);
+  const variantesB = variantesTelefone(b);
+
+  for (const variante of variantesA) {
+    if (variantesB.has(variante)) return true;
+  }
+  return false;
+}
+
+function numeroEhDaEquipe(remetente: string): boolean {
+  const configurados = (Deno.env.get("WHATSAPP_NUMEROS_EQUIPE") ?? "")
+    .split(",")
+    .map((numero) => numero.trim())
+    .filter(Boolean);
+
+  return configurados.some((numero) =>
+    telefonesEquivalentes(remetente, numero)
+  );
+}
+
+function compararTextoSeguro(a: string, b: string): boolean {
+  const bytesA = new TextEncoder().encode(a);
+  const bytesB = new TextEncoder().encode(b);
+  let diferenca = bytesA.length ^ bytesB.length;
+  const tamanho = Math.max(bytesA.length, bytesB.length);
+
+  for (let i = 0; i < tamanho; i++) {
+    diferenca |= (bytesA[i] ?? 0) ^ (bytesB[i] ?? 0);
+  }
+
+  return diferenca === 0;
+}
+
+async function assinaturaValida(
+  corpoBruto: string,
+  cabecalhoAssinatura: string | null,
+): Promise<boolean> {
+  if (!APP_SECRET) {
+    // Sem o segredo do app não há como validar. Aceita para não travar
+    // a integração durante a implantação, mas deixa o aviso no log.
+    // O aviso não contém corpo, telefone nem qualquer dado do evento.
+    console.warn(
+      "WHATSAPP_APP_SECRET não configurado; evento aceito sem validação de assinatura.",
+    );
+    return true;
+  }
+
+  if (!cabecalhoAssinatura?.startsWith("sha256=")) return false;
+
+  const assinaturaRecebida = cabecalhoAssinatura.slice("sha256=".length)
+    .trim()
+    .toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(assinaturaRecebida)) return false;
+
+  const chave = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(APP_SECRET),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const assinatura = await crypto.subtle.sign(
+    "HMAC",
+    chave,
+    new TextEncoder().encode(corpoBruto),
+  );
+  const assinaturaEsperada = Array.from(new Uint8Array(assinatura))
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+
+  return compararTextoSeguro(assinaturaRecebida, assinaturaEsperada);
+}
+
+/**
+ * Reserva o evento em whatsapp_eventos antes de processá-lo.
+ * Retorna false quando a Meta reenviou um evento já tratado.
+ *
+ * Para mensagens, a chave é o próprio wamid. Para avisos de entrega,
+ * o mesmo wamid aparece em sent/delivered/read; nesses casos a chave
+ * inclui o tipo do aviso, senão o primeiro aviso bloquearia os demais.
+ */
+async function reservarEvento(chave: string, tipo: string): Promise<boolean> {
+  const { error } = await getSupabase()
+    .from("whatsapp_eventos")
+    .insert({ wamid: chave, tipo });
+
+  if (!error) return true;
+  if (error.code === "23505") return false;
+
+  console.error("Falha ao reservar evento do WhatsApp.", {
+    codigo: error.code ?? "desconhecido",
+  });
+  throw new Error("falha_reserva_evento");
+}
+
+async function enviarTextoWhatsApp(
+  destinatario: string,
+  texto: string,
+): Promise<boolean> {
+  const para = somenteDigitos(destinatario);
+
+  if (!WHATSAPP_TOKEN || !PHONE_NUMBER_ID || !para) {
+    console.warn("Envio de resposta do WhatsApp não configurado.");
+    return false;
   }
 
   try {
-    const res = await fetch(
-      `https://graph.facebook.com/v21.0/${PHONE_NUMBER_ID}/messages`,
+    const resposta = await fetch(
+      `https://graph.facebook.com/${GRAPH_API_VERSION}/${PHONE_NUMBER_ID}/messages`,
       {
         method: "POST",
         headers: {
@@ -31,314 +248,754 @@ async function enviarMensagemWhatsApp(to: string, body: string) {
         },
         body: JSON.stringify({
           messaging_product: "whatsapp",
-          to,
+          recipient_type: "individual",
+          to: para,
           type: "text",
-          text: { body },
+          text: {
+            preview_url: false,
+            body: texto,
+          },
         }),
-      }
+      },
     );
 
-    const data = await res.json();
-    if (!res.ok) {
-      console.error("Erro ao enviar mensagem no WhatsApp:", data);
+    if (!resposta.ok) {
+      // Não registra corpo da resposta da Meta: pode conter identificadores.
+      console.error("Meta recusou o envio de resposta do WhatsApp.", {
+        status: resposta.status,
+      });
+      return false;
     }
-  } catch (err) {
-    console.error("Exceção ao enviar mensagem no WhatsApp:", err);
+
+    return true;
+  } catch {
+    console.error("Falha de rede ao enviar resposta do WhatsApp.");
+    return false;
   }
 }
 
-function parseDataBR(dataStr?: string): { dia: string; mes: string; ano: string } {
-  if (!dataStr) {
-    const hoje = new Date();
+function formatarDataHoraBR(iso: string): string {
+  const data = new Date(iso);
+  if (Number.isNaN(data.getTime())) return "";
+
+  const dataFormatada = new Intl.DateTimeFormat("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    day: "2-digit",
+    month: "2-digit",
+  }).format(data);
+  const horaFormatada = new Intl.DateTimeFormat("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(data);
+
+  return `${dataFormatada} às ${horaFormatada}`;
+}
+
+function telefoneDoPaciente(atendimento: Registro): string[] {
+  const telefones: string[] = [];
+  const telefoneAtendimento = comoTexto(atendimento.paciente_telefone);
+  if (telefoneAtendimento) telefones.push(telefoneAtendimento);
+
+  const relacao = atendimento.pacientes;
+  const pacientes = Array.isArray(relacao)
+    ? relacao
+    : relacao
+    ? [relacao]
+    : [];
+
+  for (const pacienteBruto of pacientes) {
+    const paciente = comoRegistro(pacienteBruto);
+    const telefone = paciente ? comoTexto(paciente.telefone) : "";
+    if (telefone) telefones.push(telefone);
+  }
+
+  return telefones;
+}
+
+async function processarBotao(
+  mensagem: Registro,
+  payload: string,
+): Promise<void> {
+  const remetente = comoTexto(mensagem.from);
+  const correspondencia = payload.trim().match(
+    /^(confirmar|remarcar|cancelar):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i,
+  );
+
+  if (!correspondencia) {
+    console.warn("Botão do WhatsApp com payload não reconhecido.");
+    return;
+  }
+
+  const acao = correspondencia[1].toLowerCase() as AcaoBotao;
+  const atendimentoId = correspondencia[2];
+  const supabase = getSupabase();
+
+  const { data: atendimentoBruto, error: erroBusca } = await supabase
+    .from("atendimentos")
+    .select(
+      "id, paciente_id, paciente_telefone, data_hora, status, pacientes(telefone)",
+    )
+    .eq("id", atendimentoId)
+    .maybeSingle();
+
+  if (erroBusca) {
+    console.error("Falha ao localizar atendimento do botão.", {
+      codigo: erroBusca.code ?? "desconhecido",
+    });
+    throw new Error("falha_busca_atendimento");
+  }
+
+  const atendimento = comoRegistro(atendimentoBruto);
+  if (!atendimento) {
+    await enviarTextoWhatsApp(
+      remetente,
+      "Obrigado pela resposta. Não localizamos essa sessão aqui; por favor, fale com a equipe para confirmarmos.",
+    );
+    return;
+  }
+
+  const telefoneConfere = telefoneDoPaciente(atendimento).some((telefone) =>
+    telefonesEquivalentes(remetente, telefone)
+  );
+
+  if (!telefoneConfere) {
+    // Não altera a agenda quando quem tocou não é o telefone cadastrado
+    // do paciente. A resposta não revela dados do cadastro.
+    await enviarTextoWhatsApp(
+      remetente,
+      "Obrigado pela resposta. Não conseguimos validar este telefone no cadastro da sessão; por favor, fale com a equipe para confirmarmos.",
+    );
+    return;
+  }
+
+  const statusAtendimento = comoTexto(atendimento.status);
+  if (statusAtendimento === "cancelado" || statusAtendimento === "faltou") {
+    await enviarTextoWhatsApp(
+      remetente,
+      "Obrigado pela resposta. Essa sessão não está mais ativa na agenda; se precisar, fale com a equipe.",
+    );
+    return;
+  }
+
+  const agora = new Date().toISOString();
+  const confirmacaoStatus = CONFIRMACAO_POR_ACAO[acao];
+
+  const { error: erroAtendimento } = await supabase
+    .from("atendimentos")
+    .update({
+      confirmacao_status: confirmacaoStatus,
+      confirmacao_em: agora,
+    })
+    .eq("id", atendimentoId);
+
+  if (erroAtendimento) {
+    console.error("Falha ao gravar confirmação do atendimento.", {
+      codigo: erroAtendimento.code ?? "desconhecido",
+    });
+    throw new Error("falha_confirmacao_atendimento");
+  }
+
+  // Atualiza o lembrete correspondente. O upsert também cria o registro
+  // se, por algum motivo, o envio não tiver sido gravado antes.
+  const { error: erroLembrete } = await supabase
+    .from("whatsapp_lembretes")
+    .upsert(
+      {
+        atendimento_id: atendimentoId,
+        paciente_id: comoTexto(atendimento.paciente_id) || null,
+        telefone: somenteDigitos(remetente),
+        resposta: acao,
+        resposta_em: agora,
+      },
+      { onConflict: "atendimento_id" },
+    );
+
+  if (erroLembrete) {
+    console.error("Falha ao gravar resposta no lembrete.", {
+      codigo: erroLembrete.code ?? "desconhecido",
+    });
+    throw new Error("falha_resposta_lembrete");
+  }
+
+  const quando = formatarDataHoraBR(comoTexto(atendimento.data_hora));
+  const complemento = quando ? ` (${quando})` : "";
+
+  const textos: Record<AcaoBotao, string> = {
+    confirmar:
+      `Obrigado! Sua sessão${complemento} está confirmada. Te esperamos!`,
+    remarcar:
+      `Obrigado! Recebemos seu pedido para remarcar a sessão${complemento}. A equipe entrará em contato para encontrar um novo horário.`,
+    cancelar:
+      `Obrigado! Recebemos seu pedido de cancelamento da sessão${complemento}. A equipe entrará em contato para confirmar.`,
+  };
+
+  await enviarTextoWhatsApp(remetente, textos[acao]);
+}
+
+async function processarStatus(statusBruto: unknown): Promise<void> {
+  const statusEvento = comoRegistro(statusBruto);
+  if (!statusEvento) return;
+
+  const wamid = comoTexto(statusEvento.id);
+  const tipoEvento = comoTexto(statusEvento.status).toLowerCase();
+  const novoStatus = STATUS_LEMBRETE_POR_EVENTO[tipoEvento];
+
+  if (!wamid || !novoStatus) return;
+
+  const deveProcessar = await reservarEvento(
+    `${wamid}:status:${tipoEvento}`,
+    `status:${tipoEvento}`,
+  );
+  if (!deveProcessar) return;
+
+  const supabase = getSupabase();
+  const { data: lembreteBruto, error: erroBusca } = await supabase
+    .from("whatsapp_lembretes")
+    .select("id, status")
+    .eq("wamid", wamid)
+    .maybeSingle();
+
+  if (erroBusca) {
+    console.error("Falha ao localizar lembrete pelo wamid.", {
+      codigo: erroBusca.code ?? "desconhecido",
+    });
+    throw new Error("falha_busca_lembrete");
+  }
+
+  const lembrete = comoRegistro(lembreteBruto);
+  if (!lembrete) return;
+
+  const statusAtual = comoTexto(lembrete.status);
+  if (statusAtual === novoStatus) return;
+
+  // Avisos podem chegar fora de ordem: nunca rebaixa lido/entregue.
+  // "falhou" só substitui um lembrete que ainda constava apenas enviado.
+  if (novoStatus === "falhou") {
+    if (statusAtual !== "enviado") return;
+  } else if (
+    (ORDEM_STATUS_LEMBRETE[novoStatus] ?? 0) <=
+      (ORDEM_STATUS_LEMBRETE[statusAtual] ?? 0)
+  ) {
+    return;
+  }
+
+  const { error: erroAtualizacao } = await supabase
+    .from("whatsapp_lembretes")
+    .update({ status: novoStatus })
+    .eq("id", comoTexto(lembrete.id))
+    .eq("status", statusAtual);
+
+  if (erroAtualizacao) {
+    console.error("Falha ao atualizar status do lembrete.", {
+      codigo: erroAtualizacao.code ?? "desconhecido",
+    });
+    throw new Error("falha_status_lembrete");
+  }
+}
+
+function parseDataBR(dataTexto?: string): {
+  dia: string;
+  mes: string;
+  ano: string;
+} {
+  if (!dataTexto) {
     const partes = new Intl.DateTimeFormat("pt-BR", {
       timeZone: "America/Sao_Paulo",
       day: "2-digit",
       month: "2-digit",
       year: "numeric",
-    }).format(hoje).split("/");
+    }).format(new Date()).split("/");
     return { dia: partes[0], mes: partes[1], ano: partes[2] };
   }
 
-  const [diaRaw, mesRaw, anoRaw] = dataStr.split("/");
-  const ano = anoRaw
-    ? anoRaw.length === 2
-      ? `20${anoRaw}`
-      : anoRaw
+  const [diaBruto, mesBruto, anoBruto] = dataTexto.split("/");
+  const ano = anoBruto
+    ? anoBruto.length === 2
+      ? `20${anoBruto}`
+      : anoBruto
     : String(new Date().getFullYear());
 
   return {
-    dia: diaRaw.padStart(2, "0"),
-    mes: mesRaw.padStart(2, "0"),
+    dia: diaBruto.padStart(2, "0"),
+    mes: mesBruto.padStart(2, "0"),
     ano,
   };
 }
 
-function formatarHoraBR(isoString: string): string {
-  return new Intl.DateTimeFormat("pt-BR", {
-    timeZone: "America/Sao_Paulo",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).format(new Date(isoString));
+function escaparBuscaIlike(texto: string): string {
+  return texto.replace(/[\\%_]/g, "\\$&");
+}
+
+async function buscarPacienteUnico(nome: string) {
+  const { data, error } = await getSupabase()
+    .from("pacientes")
+    .select(
+      "id, nome_completo, telefone, tipo_atendimento, valor_sessao",
+    )
+    .ilike("nome_completo", `%${escaparBuscaIlike(nome)}%`)
+    .limit(2);
+
+  if (error) {
+    console.error("Falha ao buscar paciente para comando da equipe.", {
+      codigo: error.code ?? "desconhecido",
+    });
+    throw new Error("falha_busca_paciente");
+  }
+
+  const pacientes = (data ?? [])
+    .map((item: unknown) => comoRegistro(item))
+    .filter((item: Registro | null): item is Registro => item !== null);
+
+  return pacientes;
+}
+
+const TEXTO_AJUDA_EQUIPE = [
+  "Comandos disponíveis:",
+  "• cadastrar Nome telefone NUMERO valor VALOR [clinica|domiciliar]",
+  "• agendar Nome dia DD/MM hora HH:MM",
+  "• listar [DD/MM]",
+  "• cancelar Nome dia DD/MM hora HH:MM",
+].join("\n");
+
+async function processarComandoEquipe(
+  remetente: string,
+  textoOriginal: string,
+): Promise<void> {
+  const texto = textoOriginal.trim();
+  const supabase = getSupabase();
+
+  const cadastrar = texto.match(
+    /^cadastrar\s+(.+?)\s+telefone\s+([\d\s()+-]+)\s+valor\s+([\d.,]+)(?:\s+(domiciliar|clinica|clínica))?$/i,
+  );
+  if (cadastrar) {
+    const nome = cadastrar[1].trim();
+    const telefone = somenteDigitos(cadastrar[2]);
+    const valorTexto = cadastrar[3].includes(",")
+      ? cadastrar[3].replace(/\./g, "").replace(",", ".")
+      : cadastrar[3];
+    const valor = Number.parseFloat(valorTexto);
+    const tipo = cadastrar[4]?.toLowerCase().startsWith("domiciliar")
+      ? "domiciliar"
+      : "clinica";
+
+    if (!nome || telefone.length < 10 || !Number.isFinite(valor) || valor <= 0) {
+      await enviarTextoWhatsApp(
+        remetente,
+        "Não consegui cadastrar: confira nome, telefone e valor.",
+      );
+      return;
+    }
+
+    const { error } = await supabase.from("pacientes").insert({
+      nome_completo: nome,
+      telefone,
+      valor_sessao: valor,
+      tipo_atendimento: tipo,
+      ativo: true,
+    });
+
+    if (error) {
+      console.error("Falha ao cadastrar paciente por comando.", {
+        codigo: error.code ?? "desconhecido",
+      });
+      await enviarTextoWhatsApp(
+        remetente,
+        "Não consegui cadastrar o paciente. Confira os dados e tente novamente.",
+      );
+      return;
+    }
+
+    await enviarTextoWhatsApp(
+      remetente,
+      `Paciente cadastrado: ${nome} (${tipo}).`,
+    );
+    return;
+  }
+
+  const agendar = texto.match(
+    /^agendar\s+(.+?)\s+(?:dia\s+)?(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)\s+(?:hora\s+|as\s+|às\s+)?(\d{1,2}:\d{2})$/i,
+  );
+  if (agendar) {
+    const nomeBusca = agendar[1].trim();
+    const { dia, mes, ano } = parseDataBR(agendar[2]);
+    const [horaBruta, minutoBruto] = agendar[3].split(":");
+    const hora = horaBruta.padStart(2, "0");
+    const minuto = minutoBruto.padStart(2, "0");
+    const dataHora = new Date(`${ano}-${mes}-${dia}T${hora}:${minuto}:00-03:00`);
+
+    if (Number.isNaN(dataHora.getTime())) {
+      await enviarTextoWhatsApp(remetente, "Data ou hora inválida.");
+      return;
+    }
+
+    const pacientes = await buscarPacienteUnico(nomeBusca);
+    if (pacientes.length === 0) {
+      await enviarTextoWhatsApp(remetente, "Paciente não encontrado.");
+      return;
+    }
+    if (pacientes.length > 1) {
+      await enviarTextoWhatsApp(
+        remetente,
+        "Encontrei mais de um paciente com esse nome. Escreva o nome mais completo.",
+      );
+      return;
+    }
+
+    const paciente = pacientes[0];
+    const inicioJanela = new Date(dataHora.getTime() - 49 * 60 * 1000)
+      .toISOString();
+    const fimJanela = new Date(dataHora.getTime() + 50 * 60 * 1000)
+      .toISOString();
+
+    const { data: conflitos, error: erroConflito } = await supabase
+      .from("atendimentos")
+      .select("id")
+      .gte("data_hora", inicioJanela)
+      .lt("data_hora", fimJanela)
+      .neq("status", "cancelado")
+      .neq("status", "faltou")
+      .limit(1);
+
+    if (erroConflito) {
+      console.error("Falha ao conferir conflito de agenda.", {
+        codigo: erroConflito.code ?? "desconhecido",
+      });
+      throw new Error("falha_conflito_agenda");
+    }
+
+    if ((conflitos ?? []).length > 0) {
+      await enviarTextoWhatsApp(
+        remetente,
+        `Horário ocupado em ${dia}/${mes}/${ano} às ${hora}:${minuto}.`,
+      );
+      return;
+    }
+
+    const { error } = await supabase.from("atendimentos").insert({
+      paciente_id: comoTexto(paciente.id),
+      paciente_telefone: comoTexto(paciente.telefone) || null,
+      data_hora: dataHora.toISOString(),
+      duracao_minutos: 50,
+      tipo_atendimento: comoTexto(paciente.tipo_atendimento) || "clinica",
+      // Convenção atual do sistema: sessão futura também nasce "realizado"
+      // e a tela deriva "Agendado" pela data/hora.
+      status: "realizado",
+      valor: Number(paciente.valor_sessao ?? 0),
+      pago: false,
+    });
+
+    if (error) {
+      console.error("Falha ao agendar por comando.", {
+        codigo: error.code ?? "desconhecido",
+      });
+      await enviarTextoWhatsApp(
+        remetente,
+        "Não consegui agendar. Confira os dados e tente novamente.",
+      );
+      return;
+    }
+
+    await enviarTextoWhatsApp(
+      remetente,
+      `Atendimento agendado para ${comoTexto(paciente.nome_completo)} em ${dia}/${mes}/${ano} às ${hora}:${minuto}.`,
+    );
+    return;
+  }
+
+  const listar = texto.match(
+    /^(?:listar|agenda)(?:\s+(?:dia\s+)?(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?))?$/i,
+  );
+  if (listar) {
+    const { dia, mes, ano } = parseDataBR(listar[1]);
+    const { data, error } = await supabase
+      .from("atendimentos")
+      .select("id, data_hora, tipo_atendimento, pacientes(nome_completo)")
+      .gte("data_hora", `${ano}-${mes}-${dia}T00:00:00-03:00`)
+      .lte("data_hora", `${ano}-${mes}-${dia}T23:59:59-03:00`)
+      .neq("status", "cancelado")
+      .neq("status", "faltou")
+      .order("data_hora", { ascending: true });
+
+    if (error) {
+      console.error("Falha ao listar agenda por comando.", {
+        codigo: error.code ?? "desconhecido",
+      });
+      await enviarTextoWhatsApp(
+        remetente,
+        "Não consegui consultar a agenda agora.",
+      );
+      return;
+    }
+
+    const atendimentos = (data ?? [])
+      .map((item: unknown) => comoRegistro(item))
+      .filter((item: Registro | null): item is Registro => item !== null);
+
+    if (atendimentos.length === 0) {
+      await enviarTextoWhatsApp(
+        remetente,
+        `Nenhum atendimento em ${dia}/${mes}/${ano}.`,
+      );
+      return;
+    }
+
+    const linhas = atendimentos.map((atendimento: Registro) => {
+      const relacao = atendimento.pacientes;
+      const pacienteBruto = Array.isArray(relacao) ? relacao[0] : relacao;
+      const paciente = comoRegistro(pacienteBruto);
+      const nome = paciente
+        ? comoTexto(paciente.nome_completo) || "Paciente"
+        : "Paciente";
+      const quando = formatarDataHoraBR(comoTexto(atendimento.data_hora));
+      const hora = quando.split(" às ")[1] ?? quando;
+      return `• ${hora} — ${nome} (${comoTexto(atendimento.tipo_atendimento)})`;
+    });
+
+    await enviarTextoWhatsApp(
+      remetente,
+      `Agenda de ${dia}/${mes}/${ano}:\n${linhas.join("\n")}`,
+    );
+    return;
+  }
+
+  const cancelar = texto.match(
+    /^cancelar\s+(.+?)\s+(?:dia\s+)?(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)(?:\s+(?:hora\s+|as\s+|às\s+)?(\d{1,2}:\d{2}))?$/i,
+  );
+  if (cancelar) {
+    const nomeBusca = cancelar[1].trim();
+    const { dia, mes, ano } = parseDataBR(cancelar[2]);
+    const horaTexto = cancelar[3];
+
+    if (!horaTexto) {
+      await enviarTextoWhatsApp(
+        remetente,
+        "Para cancelar com segurança, informe também a hora: cancelar Nome dia DD/MM hora HH:MM.",
+      );
+      return;
+    }
+
+    const pacientes = await buscarPacienteUnico(nomeBusca);
+    if (pacientes.length === 0) {
+      await enviarTextoWhatsApp(remetente, "Paciente não encontrado.");
+      return;
+    }
+    if (pacientes.length > 1) {
+      await enviarTextoWhatsApp(
+        remetente,
+        "Encontrei mais de um paciente com esse nome. Escreva o nome mais completo.",
+      );
+      return;
+    }
+
+    const [horaBruta, minutoBruto] = horaTexto.split(":");
+    const hora = horaBruta.padStart(2, "0");
+    const minuto = minutoBruto.padStart(2, "0");
+    const dataHora = new Date(`${ano}-${mes}-${dia}T${hora}:${minuto}:00-03:00`);
+
+    const { data: encontrados, error: erroBusca } = await supabase
+      .from("atendimentos")
+      .select("id")
+      .eq("paciente_id", comoTexto(pacientes[0].id))
+      .eq("data_hora", dataHora.toISOString())
+      .neq("status", "cancelado")
+      .limit(2);
+
+    if (erroBusca) {
+      console.error("Falha ao localizar atendimento para cancelar.", {
+        codigo: erroBusca.code ?? "desconhecido",
+      });
+      throw new Error("falha_busca_cancelamento");
+    }
+
+    const atendimentos = encontrados ?? [];
+    if (atendimentos.length === 0) {
+      await enviarTextoWhatsApp(
+        remetente,
+        `Nenhum atendimento encontrado em ${dia}/${mes}/${ano} às ${hora}:${minuto}.`,
+      );
+      return;
+    }
+    if (atendimentos.length > 1) {
+      await enviarTextoWhatsApp(
+        remetente,
+        "Encontrei mais de um atendimento nesse horário. Resolva pela tela da agenda para não cancelar o errado.",
+      );
+      return;
+    }
+
+    const atendimento = comoRegistro(atendimentos[0]);
+    if (!atendimento) return;
+
+    // Cancelar aqui só muda o status; o registro continua no histórico.
+    const { error } = await supabase
+      .from("atendimentos")
+      .update({ status: "cancelado" })
+      .eq("id", comoTexto(atendimento.id));
+
+    if (error) {
+      console.error("Falha ao cancelar atendimento por comando.", {
+        codigo: error.code ?? "desconhecido",
+      });
+      await enviarTextoWhatsApp(
+        remetente,
+        "Não consegui cancelar agora. Tente pela tela da agenda.",
+      );
+      return;
+    }
+
+    await enviarTextoWhatsApp(
+      remetente,
+      `Atendimento cancelado em ${dia}/${mes}/${ano} às ${hora}:${minuto}.`,
+    );
+    return;
+  }
+
+  await enviarTextoWhatsApp(remetente, TEXTO_AJUDA_EQUIPE);
+}
+
+function payloadDoBotao(mensagem: Registro): string {
+  const tipo = comoTexto(mensagem.type);
+
+  if (tipo === "button") {
+    const botao = comoRegistro(mensagem.button);
+    return botao ? comoTexto(botao.payload) : "";
+  }
+
+  // Compatibilidade com botões interativos, caso sejam usados depois.
+  if (tipo === "interactive") {
+    const interativo = comoRegistro(mensagem.interactive);
+    const respostaBotao = interativo
+      ? comoRegistro(interativo.button_reply)
+      : null;
+    return respostaBotao ? comoTexto(respostaBotao.id) : "";
+  }
+
+  return "";
+}
+
+async function processarMensagem(mensagemBruta: unknown): Promise<void> {
+  const mensagem = comoRegistro(mensagemBruta);
+  if (!mensagem) return;
+
+  const wamid = comoTexto(mensagem.id);
+  const tipo = comoTexto(mensagem.type) || "desconhecido";
+  const remetente = comoTexto(mensagem.from);
+
+  if (!wamid || !remetente) {
+    console.warn("Mensagem do WhatsApp sem identificador ou remetente.");
+    return;
+  }
+
+  const deveProcessar = await reservarEvento(wamid, `mensagem:${tipo}`);
+  if (!deveProcessar) return;
+
+  const payloadBotao = payloadDoBotao(mensagem);
+  if (payloadBotao) {
+    await processarBotao(mensagem, payloadBotao);
+    return;
+  }
+
+  if (tipo !== "text") return;
+
+  // Texto comum de paciente/terceiro é ignorado em silêncio. Comandos
+  // só existem para números configurados em WHATSAPP_NUMEROS_EQUIPE.
+  if (!numeroEhDaEquipe(remetente)) return;
+
+  const textoRegistro = comoRegistro(mensagem.text);
+  const texto = textoRegistro ? comoTexto(textoRegistro.body) : "";
+  if (!texto.trim()) return;
+
+  await processarComandoEquipe(remetente, texto);
 }
 
 Deno.serve(async (req: Request) => {
   const url = new URL(req.url);
 
-  // 1. Verificação do Webhook da Meta (GET)
   if (req.method === "GET") {
-    const mode = url.searchParams.get("hub.mode");
+    const modo = url.searchParams.get("hub.mode");
     const token = url.searchParams.get("hub.verify_token");
-    const challenge = url.searchParams.get("hub.challenge");
+    const desafio = url.searchParams.get("hub.challenge");
 
-    if (mode === "subscribe" && token === VERIFY_TOKEN) {
-      console.log("Webhook verificado com sucesso!");
-      return new Response(challenge, { status: 200 });
+    if (
+      modo === "subscribe" &&
+      VERIFY_TOKEN &&
+      token &&
+      compararTextoSeguro(token, VERIFY_TOKEN) &&
+      desafio !== null
+    ) {
+      return new Response(desafio, { status: 200 });
     }
+
     return new Response("Forbidden", { status: 403 });
   }
 
-  // 2. Recebimento de eventos do WhatsApp (POST)
-  if (req.method === "POST") {
-    try {
-      const payload = await req.json();
-      const message = payload.entry?.[0]?.changes?.[0]?.value?.messages?.[0];
+  if (req.method !== "POST") {
+    return new Response("Method Not Allowed", { status: 405 });
+  }
 
-      if (!message || message.type !== "text") {
-        return new Response("OK", { status: 200 });
+  const corpoBruto = await req.text();
+
+  let assinaturaOk = false;
+  try {
+    assinaturaOk = await assinaturaValida(
+      corpoBruto,
+      req.headers.get("x-hub-signature-256"),
+    );
+  } catch {
+    console.error("Falha ao validar assinatura do webhook do WhatsApp.");
+    return new Response("Unauthorized", { status: 401 });
+  }
+
+  if (!assinaturaOk) {
+    return new Response("Unauthorized", { status: 401 });
+  }
+
+  let payloadBruto: unknown;
+  try {
+    payloadBruto = JSON.parse(corpoBruto);
+  } catch {
+    return new Response("Bad Request", { status: 400 });
+  }
+
+  const payload = comoRegistro(payloadBruto);
+  if (!payload) return new Response("EVENT_RECEIVED", { status: 200 });
+
+  let houveFalha = false;
+
+  for (const entradaBruta of comoLista(payload.entry)) {
+    const entrada = comoRegistro(entradaBruta);
+    if (!entrada) continue;
+
+    for (const mudancaBruta of comoLista(entrada.changes)) {
+      const mudanca = comoRegistro(mudancaBruta);
+      const valor = mudanca ? comoRegistro(mudanca.value) : null;
+      if (!valor) continue;
+
+      for (const mensagem of comoLista(valor.messages)) {
+        try {
+          await processarMensagem(mensagem);
+        } catch {
+          houveFalha = true;
+          console.error("Falha ao processar mensagem do WhatsApp.");
+        }
       }
 
-      const from: string = message.from;
-      const text: string = (message.text?.body ?? "").trim();
-
-      console.log(`Mensagem recebida de ${from}: "${text}"`);
-
-      if (!NUMEROS_AUTORIZADOS.includes(from)) {
-        console.log(`Número não autorizado: ${from}`);
-        return new Response("OK", { status: 200 });
+      for (const status of comoLista(valor.statuses)) {
+        try {
+          await processarStatus(status);
+        } catch {
+          houveFalha = true;
+          console.error("Falha ao processar status do WhatsApp.");
+        }
       }
-
-      // -------------------------------------------------------------
-      // COMANDO 1: CADASTRAR PACIENTE
-      // -------------------------------------------------------------
-      const cadastrarMatch = text.match(
-        /^cadastrar\s+(.+?)\s+telefone\s+([\d\s()+-]+)\s+valor\s+([\d.,]+)(?:\s+(domiciliar|clinica))?/i
-      );
-
-      if (cadastrarMatch) {
-        const nomeCompleto = cadastrarMatch[1].trim();
-        const telefone = cadastrarMatch[2].replace(/\D/g, "");
-        const valorSessao = parseFloat(cadastrarMatch[3].replace(",", "."));
-        const tipoAtendimento = cadastrarMatch[4]
-          ? cadastrarMatch[4].toLowerCase()
-          : "clinica";
-
-        const { error } = await supabase.from("pacientes").insert({
-          nome_completo: nomeCompleto,
-          telefone,
-          valor_sessao: valorSessao,
-          tipo_atendimento: tipoAtendimento,
-        });
-
-        if (error) {
-          console.error("Erro ao inserir paciente:", error);
-          await enviarMensagemWhatsApp(
-            from,
-            `❌ Erro ao cadastrar ${nomeCompleto}: ${error.message}`
-          );
-        } else {
-          await enviarMensagemWhatsApp(
-            from,
-            `✅ Paciente cadastrado!\nNome: ${nomeCompleto}\nTelefone: ${telefone}\nValor: R$ ${valorSessao.toFixed(2)}\nTipo: ${tipoAtendimento}`
-          );
-        }
-
-        return new Response("OK", { status: 200 });
-      }
-
-      // -------------------------------------------------------------
-      // COMANDO 2: AGENDAR ATENDIMENTO
-      // -------------------------------------------------------------
-      const agendarMatch = text.match(
-        /^agendar\s+(.+?)\s+(?:dia\s+)?(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)\s+(?:hora\s+|as\s+|às\s+)?(\d{1,2}:\d{2})/i
-      );
-
-      if (agendarMatch) {
-        const nomePaciente = agendarMatch[1].trim();
-        const { dia, mes, ano } = parseDataBR(agendarMatch[2]);
-        const horaStr = agendarMatch[3];
-
-        const dataHoraIso = `${ano}-${mes}-${dia}T${horaStr}:00-03:00`;
-
-        const { data: paciente, error: erroPaciente } = await supabase
-          .from("pacientes")
-          .select("id, nome_completo, tipo_atendimento")
-          .ilike("nome_completo", `%${nomePaciente}%`)
-          .limit(1)
-          .single();
-
-        if (erroPaciente || !paciente) {
-          await enviarMensagemWhatsApp(
-            from,
-            `❌ Paciente "${nomePaciente}" não encontrado.`
-          );
-          return new Response("OK", { status: 200 });
-        }
-
-        const { error: erroAgenda } = await supabase
-          .from("atendimentos")
-          .insert({
-            paciente_id: paciente.id,
-            data_hora: dataHoraIso,
-            duracao_minutos: 50,
-            tipo_atendimento: paciente.tipo_atendimento ?? "domiciliar",
-          });
-
-        if (erroAgenda) {
-          console.error("Erro ao agendar:", erroAgenda);
-          await enviarMensagemWhatsApp(
-            from,
-            `❌ Erro ao agendar para ${paciente.nome_completo}: ${erroAgenda.message}`
-          );
-        } else {
-          await enviarMensagemWhatsApp(
-            from,
-            `✅ Atendimento agendado!\nPaciente: ${paciente.nome_completo}\nData: ${dia}/${mes}/${ano}\nHora: ${horaStr}\nDuração: 50 min`
-          );
-        }
-
-        return new Response("OK", { status: 200 });
-      }
-
-      // -------------------------------------------------------------
-      // COMANDO 3: LISTAR ATENDIMENTOS DO DIA
-      // Ex: "listar" | "agenda" | "listar 22/12" | "agenda dia 22/12/2026"
-      // -------------------------------------------------------------
-      const listarMatch = text.match(
-        /^(?:listar|agenda)(?:\s+(?:dia\s+)?(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?))?$/i
-      );
-
-      if (listarMatch) {
-        const { dia, mes, ano } = parseDataBR(listarMatch[1]);
-        const inicioDia = `${ano}-${mes}-${dia}T00:00:00-03:00`;
-        const fimDia = `${ano}-${mes}-${dia}T23:59:59-03:00`;
-
-        const { data: atendimentos, error: erroLista } = await supabase
-          .from("atendimentos")
-          .select("id, data_hora, tipo_atendimento, pacientes(nome_completo)")
-          .gte("data_hora", inicioDia)
-          .lte("data_hora", fimDia)
-          .order("data_hora", { ascending: true });
-
-        if (erroLista) {
-          console.error("Erro ao listar agenda:", erroLista);
-          await enviarMensagemWhatsApp(
-            from,
-            `❌ Erro ao consultar agenda: ${erroLista.message}`
-          );
-          return new Response("OK", { status: 200 });
-        }
-
-        if (!atendimentos || atendimentos.length === 0) {
-          await enviarMensagemWhatsApp(
-            from,
-            `📅 Nenhum atendimento agendado para ${dia}/${mes}/${ano}.`
-          );
-          return new Response("OK", { status: 200 });
-        }
-
-        const linhas = atendimentos.map((item: any) => {
-          const hora = formatarHoraBR(item.data_hora);
-          const nome = item.pacientes?.nome_completo ?? "Paciente";
-          return `• ${hora} — ${nome} (${item.tipo_atendimento})`;
-        });
-
-        await enviarMensagemWhatsApp(
-          from,
-          `📅 Agenda de ${dia}/${mes}/${ano}:\n${linhas.join("\n")}`
-        );
-
-        return new Response("OK", { status: 200 });
-      }
-
-      // -------------------------------------------------------------
-      // COMANDO 4: CANCELAR ATENDIMENTO
-      // Ex: "cancelar Maria Souza dia 22/12"
-      // Ex: "cancelar Maria Souza dia 22/12 hora 14:00"
-      // -------------------------------------------------------------
-      const cancelarMatch = text.match(
-        /^cancelar\s+(.+?)\s+(?:dia\s+)?(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)(?:\s+(?:hora\s+|as\s+|às\s+)?(\d{1,2}:\d{2}))?/i
-      );
-
-      if (cancelarMatch) {
-        const nomePaciente = cancelarMatch[1].trim();
-        const { dia, mes, ano } = parseDataBR(cancelarMatch[2]);
-        const horaStr = cancelarMatch[3];
-
-        const { data: paciente, error: erroPaciente } = await supabase
-          .from("pacientes")
-          .select("id, nome_completo")
-          .ilike("nome_completo", `%${nomePaciente}%`)
-          .limit(1)
-          .single();
-
-        if (erroPaciente || !paciente) {
-          await enviarMensagemWhatsApp(
-            from,
-            `❌ Paciente "${nomePaciente}" não encontrado.`
-          );
-          return new Response("OK", { status: 200 });
-        }
-
-        let query = supabase
-          .from("atendimentos")
-          .delete()
-          .eq("paciente_id", paciente.id);
-
-        if (horaStr) {
-          const dataHoraExata = `${ano}-${mes}-${dia}T${horaStr}:00-03:00`;
-          query = query.eq("data_hora", dataHoraExata);
-        } else {
-          query = query
-            .gte("data_hora", `${ano}-${mes}-${dia}T00:00:00-03:00`)
-            .lte("data_hora", `${ano}-${mes}-${dia}T23:59:59-03:00`);
-        }
-
-        const { data: removidos, error: erroDelete } = await query.select();
-
-        if (erroDelete) {
-          console.error("Erro ao cancelar:", erroDelete);
-          await enviarMensagemWhatsApp(
-            from,
-            `❌ Erro ao cancelar: ${erroDelete.message}`
-          );
-        } else if (!removidos || removidos.length === 0) {
-          await enviarMensagemWhatsApp(
-            from,
-            `⚠️ Nenhum atendimento encontrado para ${paciente.nome_completo} em ${dia}/${mes}/${ano}${horaStr ? ` às ${horaStr}` : ""}.`
-          );
-        } else {
-          await enviarMensagemWhatsApp(
-            from,
-            `🗑️ Cancelado com sucesso!\n${removidos.length} atendimento(s) de ${paciente.nome_completo} em ${dia}/${mes}/${ano}${horaStr ? ` às ${horaStr}` : ""}.`
-          );
-        }
-
-        return new Response("OK", { status: 200 });
-      }
-
-      // Comando não reconhecido
-      await enviarMensagemWhatsApp(
-        from,
-        "Comandos disponíveis:\n• cadastrar Nome telefone NUMERO valor VALOR\n• agendar Nome dia DD/MM hora HH:MM\n• listar [DD/MM]\n• cancelar Nome dia DD/MM [hora HH:MM]"
-      );
-
-      return new Response("OK", { status: 200 });
-    } catch (err) {
-      console.error("Erro ao processar webhook:", err);
-      return new Response("Internal Server Error", { status: 500 });
     }
   }
 
-  return new Response("Method Not Allowed", { status: 405 });
+  // 500 faz a Meta tentar de novo. Eventos já reservados são ignorados
+  // na repetição pela trava de whatsapp_eventos.
+  return new Response(houveFalha ? "Internal Server Error" : "EVENT_RECEIVED", {
+    status: houveFalha ? 500 : 200,
+  });
 });

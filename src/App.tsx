@@ -7,6 +7,7 @@ import { listarFisiosPendentes } from './services/clinicaService';
 import { LandingView } from './components/LandingView';
 import { LoginView } from './components/LoginView';
 import { MinhaNotaView } from './components/MinhaNotaView';
+import { MeuPerfilFisioView } from './components/MeuPerfilFisioView';
 import { MuralView } from './components/MuralView';
 import { NotasFiscaisView } from './components/NotasFiscaisView';
 import { PacientesView } from './components/PacientesView';
@@ -26,6 +27,7 @@ type AbaAtiva =
   | 'notas_fiscais'
   | 'minha_nota'
   | 'fisios_pendentes'
+  | 'meu_perfil'
   | 'login';
 
 type TipoPerfilUsuario = 'paciente' | 'fisioterapeuta' | 'dev';
@@ -90,6 +92,7 @@ const TITULOS_ABAS: Record<AbaAtiva, string> = {
   notas_fiscais: 'Notas Fiscais',
   minha_nota: 'Nota Fiscal',
   fisios_pendentes: 'Fisioterapeutas aguardando aprovação',
+  meu_perfil: 'Meu perfil público',
   login: 'Entrar',
 };
 
@@ -104,6 +107,7 @@ const TODAS_ABAS: AbaAtiva[] = [
   'notas_fiscais',
   'minha_nota',
   'fisios_pendentes',
+  'meu_perfil',
   'login',
 ];
 
@@ -129,6 +133,7 @@ const ABAS_COM_TITULO_PROPRIO: AbaAtiva[] = [
   'mural',
   'minha_nota',
   'fisios_pendentes',
+  'meu_perfil',
 ];
 const BREAKPOINT_MOBILE = 820;
 
@@ -139,14 +144,16 @@ function verificarTelaMobile(): boolean {
 
 function lerAbaSalva(): AbaAtiva | null {
   if (typeof window === 'undefined') return null;
-  const salva = window.localStorage.getItem(CHAVE_ABA_STORAGE);
+  // Aba ativa só dura a sessão do navegador: ao fechar e reabrir, cai no Início.
+  window.localStorage.removeItem(CHAVE_ABA_STORAGE);
+  const salva = window.sessionStorage.getItem(CHAVE_ABA_STORAGE);
   if (salva && TODAS_ABAS.includes(salva as AbaAtiva)) return salva as AbaAtiva;
   return null;
 }
 
 function salvarAba(aba: AbaAtiva): void {
   if (typeof window === 'undefined') return;
-  window.localStorage.setItem(CHAVE_ABA_STORAGE, aba);
+  window.sessionStorage.setItem(CHAVE_ABA_STORAGE, aba);
 }
 
 function lerMenuMobileSalvo(): boolean | null {
@@ -843,11 +850,27 @@ export function App() {
                   )}
                 </button>
 
+                {ehFisioterapeuta && (
+                  <button
+                    type="button"
+                    className={`tab-btn menu-card menu-card-wide ${abaAtiva === 'meu_perfil' ? 'active' : ''}`}
+                    onClick={() => selecionarAba('meu_perfil')}
+                    disabled={!isMobile && abaAtiva === 'meu_perfil'}
+                  >
+                    <span className="menu-card-icon"><IconeMenu nome="pacientes" /></span>
+                    <span className="menu-card-texts">
+                      <span className="menu-card-title">Meu perfil público</span>
+                      <span className="menu-card-desc">Foto, áreas de atuação e onde já trabalhou</span>
+                    </span>
+                  </button>
+                )}
                 <span className="menu-section">Gestão</span>
                 {([
-                  { aba: 'tributario', icone: 'simulador', titulo: 'Simulador PF x PJ', desc: 'Comparativo tributário' },
                   { aba: 'mural', icone: 'mural', titulo: 'Mural', desc: 'Notícias, avisos e fotos' },
-                  { aba: 'inicio', icone: 'inicio', titulo: 'Página de entrada', desc: 'Como o público vê o site' },
+                  ...(contaRealEhDev
+                    ? [{ aba: 'inicio', icone: 'inicio', titulo: 'Página de entrada', desc: 'Como o público vê o site' } as const]
+                    : []),
+                  { aba: 'tributario', icone: 'simulador', titulo: 'Simulador PF x PJ', desc: 'Comparativo tributário' },
                 ] as const).map((item) => (
                   <button
                     key={item.aba}
@@ -920,16 +943,6 @@ export function App() {
                   <span className="menu-card-icon"><IconeMenu nome="mural" /></span>
                   <span className="menu-card-title">Mural</span>
                   <span className="menu-card-desc">Notícias, avisos e fotos</span>
-                </button>
-                <button
-                  type="button"
-                  className={`tab-btn menu-card ${abaAtiva === 'inicio' ? 'active' : ''}`}
-                  onClick={() => selecionarAba('inicio')}
-                  disabled={!isMobile && abaAtiva === 'inicio'}
-                >
-                  <span className="menu-card-icon"><IconeMenu nome="inicio" /></span>
-                  <span className="menu-card-title">Página de entrada</span>
-                  <span className="menu-card-desc">Como o público vê o site</span>
                 </button>
               </>
             )}
@@ -1053,6 +1066,7 @@ export function App() {
               {abaAtiva === 'mural' && <MuralView />}
               {abaAtiva === 'whatsapp' && ehFisioterapeuta && <WhatsAppView />}
               {abaAtiva === 'notas_fiscais' && ehFisioterapeuta && <NotasFiscaisView />}
+              {abaAtiva === 'meu_perfil' && ehFisioterapeuta && <MeuPerfilFisioView />}
               {abaAtiva === 'fisios_pendentes' && podeVerFilaFisios && (
                 <FisiosPendentesView
                   onMudou={() => setRecarregarFilaTick((t) => t + 1)}

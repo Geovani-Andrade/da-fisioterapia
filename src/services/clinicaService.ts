@@ -963,3 +963,86 @@ export async function atualizarPedidoNota(
 
   return data as PedidoNotaFiscal;
 }
+
+export interface PerfilPublicoFisio {
+  fisio_id: string;
+  nome: string;
+  crefito: string | null;
+  telefone: string | null;
+  chamada: string | null;
+  bio: string | null;
+  especialidades: string | null;
+  cidade: string | null;
+  anos_experiencia: number | null;
+  formacao: string | null;
+  locais_trabalho: string | null;
+  foto_url: string | null;
+}
+
+// Perfis publicados das fisios aprovadas (página de entrada).
+// Se a função ainda não existir no banco, devolve vazio sem quebrar a tela.
+export async function listarPerfisPublicos(): Promise<PerfilPublicoFisio[]> {
+  const { data, error } = await supabase.rpc('listar_perfis_publicos');
+  if (error) return [];
+  return (data ?? []) as PerfilPublicoFisio[];
+}
+
+export interface MeuPerfilPublico {
+  chamada: string;
+  bio: string;
+  especialidades: string;
+  cidade: string;
+  anos_experiencia: string;
+  formacao: string;
+  locais_trabalho: string;
+  foto_url: string;
+  exibir_whatsapp: boolean;
+  publicado: boolean;
+}
+
+export async function carregarMeuPerfilPublico(): Promise<MeuPerfilPublico | null> {
+  const { data: sessao } = await supabase.auth.getSession();
+  const uid = sessao.session?.user.id;
+  if (!uid) return null;
+  const { data, error } = await supabase
+    .from('perfil_publico_fisio')
+    .select('*')
+    .eq('fisio_id', uid)
+    .maybeSingle();
+  if (error) throw new Error(`Não foi possível carregar seu perfil: ${error.message}`);
+  if (!data) return null;
+  return {
+    chamada: data.chamada ?? '',
+    bio: data.bio ?? '',
+    especialidades: data.especialidades ?? '',
+    cidade: data.cidade ?? '',
+    anos_experiencia: data.anos_experiencia != null ? String(data.anos_experiencia) : '',
+    formacao: data.formacao ?? '',
+    locais_trabalho: data.locais_trabalho ?? '',
+    foto_url: data.foto_url ?? '',
+    exibir_whatsapp: data.exibir_whatsapp === true,
+    publicado: data.publicado === true,
+  };
+}
+
+export async function salvarMeuPerfilPublico(perfil: MeuPerfilPublico): Promise<void> {
+  const { data: sessao } = await supabase.auth.getSession();
+  const uid = sessao.session?.user.id;
+  if (!uid) throw new Error('Sessão expirada. Entre de novo.');
+  const anos = parseInt(perfil.anos_experiencia, 10);
+  const { error } = await supabase.from('perfil_publico_fisio').upsert({
+    fisio_id: uid,
+    chamada: perfil.chamada.trim() || null,
+    bio: perfil.bio.trim() || null,
+    especialidades: perfil.especialidades.trim() || null,
+    cidade: perfil.cidade.trim() || null,
+    anos_experiencia: Number.isFinite(anos) ? anos : null,
+    formacao: perfil.formacao.trim() || null,
+    locais_trabalho: perfil.locais_trabalho.trim() || null,
+    foto_url: perfil.foto_url.trim() || null,
+    exibir_whatsapp: perfil.exibir_whatsapp,
+    publicado: perfil.publicado,
+    atualizado_em: new Date().toISOString(),
+  });
+  if (error) throw new Error(`Não foi possível salvar: ${error.message}`);
+}
