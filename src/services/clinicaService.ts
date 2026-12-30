@@ -739,6 +739,10 @@ export interface ResultadoAprovacaoSolicitacao {
   pacienteId: string;
   pacienteNome: string;
   pacienteCriado: boolean;
+  /** Valor realmente usado no atendimento (cadastro ou informado). */
+  valorSessao: number;
+  /** Quantas outras solicitações do mesmo horário foram recusadas. */
+  quantidadeRecusadas: number;
 }
 
 function normalizarNomeComparacao(nome: string): string {
@@ -750,9 +754,18 @@ function normalizarNomeComparacao(nome: string): string {
     .toLowerCase();
 }
 
+/**
+ * Aprova a solicitação criando o atendimento.
+ *
+ * Valor da sessão: usa o valor do cadastro quando o paciente já existe.
+ * Se o paciente ainda não tem cadastro, `valorSessaoInformado` é obrigatório
+ * — nunca cadastramos com valor padrão sem confirmação de quem aprovou.
+ * Outras solicitações pendentes do mesmo horário são recusadas; quem chama
+ * deve avisar isso antes (a tela WhatsApp mostra quantas são).
+ */
 export async function aprovarSolicitacaoAgendamento(
   solicitacao: SolicitacaoAgendamento,
-  valorSessao = 120,
+  valorSessaoInformado?: number | null,
   tipoAtendimento: 'clinica' | 'domiciliar' = 'clinica',
 ): Promise<ResultadoAprovacaoSolicitacao> {
   const inicioBloco = new Date(solicitacao.data_hora);
@@ -767,8 +780,29 @@ export async function aprovarSolicitacaoAgendamento(
   let pacienteId = solicitacao.paciente_id;
   let pacienteNome = solicitacao.paciente_nome;
   let pacienteCriado = false;
+  let valorSessao: number | null = null;
+  let tipoResolvido = tipoAtendimento;
 
-  if (!pacienteId) {
+  if (pacienteId) {
+    const { data: paciente, error: erroPaciente } = await supabase
+      .from('pacientes')
+      .select('id, nome_completo, valor_sessao, tipo_atendimento')
+      .eq('id', pacienteId)
+      .maybeSingle();
+
+    if (erroPaciente) {
+      throw new Error(
+        `Erro ao conferir o cadastro do paciente: ${erroPaciente.message}`,
+      );
+    }
+
+    if (paciente) {
+      pacienteNome = paciente.nome_completo;
+      valorSessao = Number(paciente.valor_sessao);
+      tipoResolvido =
+        paciente.tipo_atendimento === 'domiciliar' ? 'domiciliar' : 'clinica';
+    }
+  } else {
     const nomeAlvo = normalizarNomeComparacao(solicitacao.paciente_nome);
     const pacientes = await listarPacientes();
     const encontrados = pacientes.filter(
@@ -779,11 +813,25 @@ export async function aprovarSolicitacaoAgendamento(
     if (encontrados.length === 1) {
       pacienteId = encontrados[0].id;
       pacienteNome = encontrados[0].nome_completo;
+      valorSessao = Number(encontrados[0].valor_sessao);
+      tipoResolvido = encontrados[0].tipo_atendimento;
     } else {
+      if (
+        valorSessaoInformado === null ||
+        valorSessaoInformado === undefined ||
+        !Number.isFinite(valorSessaoInformado) ||
+        valorSessaoInformado <= 0
+      ) {
+        throw new Error(
+          'Informe o valor da sessão para aprovar: este paciente ainda não tem cadastro com valor definido, e não cadastramos com valor padrão.',
+        );
+      }
+      valorSessao = valorSessaoInformado;
+
       const novoPaciente = await cadastrarPaciente({
         nome_completo: solicitacao.paciente_nome.trim(),
         telefone: solicitacao.paciente_telefone?.trim() || null,
-        tipo_atendimento: tipoAtendimento,
+        tipo_atendimento: tipoResolvido,
         endereco: null,
         valor_sessao: valorSessao,
         ativo: true,
@@ -796,12 +844,18 @@ export async function aprovarSolicitacaoAgendamento(
     }
   }
 
+  if (!pacienteId || valorSessao === null || !Number.isFinite(valorSessao) || valorSessao <= 0) {
+    throw new Error(
+      'O cadastro deste paciente não tem valor de sessão válido. Confira o valor na tela de Pacientes antes de aprovar.',
+    );
+  }
+
   // Atendimento sempre criado (com checagem de conflito) antes de aprovar.
   await registrarAtendimento({
     paciente_id: pacienteId,
     data_hora: inicioBloco.toISOString(),
     duracao_minutos: 50,
-    tipo_atendimento: tipoAtendimento,
+    tipo_atendimento: tipoResolvido,
     status: 'realizado',
     valor: valorSessao,
     pago: false,
@@ -818,6 +872,21 @@ export async function aprovarSolicitacaoAgendamento(
     throw new Error(`Erro ao aprovar solicitação: ${erroAprovar.message}`);
   }
 
+  // Conta as concorrentes antes de recusar, para avisar quantas foram.
+  const { data: concorrentes, error: erroConcorrentes } = await supabase
+    .from('solicitacoes_agendamento')
+    .select('id')
+    .eq('status', 'pendente')
+    .neq('id', solicitacao.id)
+    .gte('data_hora', inicioBloco.toISOString())
+    .lt('data_hora', fimBloco.toISOString());
+
+  if (erroConcorrentes) {
+    throw new Error(
+      `Erro ao conferir solicitações do mesmo horário: ${erroConcorrentes.message}`,
+    );
+  }
+
   const { error: erroRecusarOutros } = await supabase
     .from('solicitacoes_agendamento')
     .update({ status: 'recusado' })
@@ -832,7 +901,13 @@ export async function aprovarSolicitacaoAgendamento(
     );
   }
 
-  return { pacienteId, pacienteNome, pacienteCriado };
+  return {
+    pacienteId,
+    pacienteNome,
+    pacienteCriado,
+    valorSessao,
+    quantidadeRecusadas: concorrentes?.length ?? 0,
+  };
 }
 
 export async function recusarSolicitacaoAgendamento(
