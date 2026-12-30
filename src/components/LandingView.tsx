@@ -5,7 +5,12 @@ import {
   type FisioterapeutaOpcao,
   type PerfilPublicoFisio,
 } from '../services/clinicaService';
-import { urlWhatsAppGeovani } from '../utils/contato';
+import {
+  EMAIL_CLINICA,
+  INSTAGRAM_CLINICA,
+  urlWhatsAppClinica,
+  urlWhatsAppGeovani,
+} from '../utils/contato';
 import { separarAreas } from '../utils/areasAtuacao';
 
 interface LandingViewProps {
@@ -82,7 +87,7 @@ export function LandingView({
       >
         <svg
           className="lp2-logo-simbolo"
-          viewBox="0 0 220 170"
+          viewBox="0 -14 220 184"
           aria-hidden="true"
           focusable="false"
         >
@@ -268,6 +273,23 @@ export function LandingView({
           Ver o mural
         </button>
       </p>
+
+      <footer className="lp2-rodape">
+        <strong>Viver Melhor Fisioterapia</strong>
+        <nav className="lp2-rodape-links" aria-label="Contato da clínica">
+          <a href={urlWhatsAppClinica()} target="_blank" rel="noreferrer">
+            WhatsApp (35) 98477-4932
+          </a>
+          <a
+            href={`https://www.instagram.com/${INSTAGRAM_CLINICA}/`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            @{INSTAGRAM_CLINICA}
+          </a>
+          <a href={`mailto:${EMAIL_CLINICA}`}>{EMAIL_CLINICA}</a>
+        </nav>
+      </footer>
     </section>
   );
 }
