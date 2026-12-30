@@ -27,6 +27,42 @@ function formatarDataHoraBr(iso: string): string {
   });
 }
 
+function formatarMoeda(valor: number): string {
+  return valor.toLocaleString('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+  });
+}
+
+function normalizarNomeComparacao(nome: string): string {
+  return nome
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+}
+
+/** Mesmo bloco de 1 hora usado na aprovação (hora cheia). */
+function mesmoHorario(aIso: string, bIso: string): boolean {
+  const a = new Date(aIso);
+  a.setMinutes(0, 0, 0);
+  const b = new Date(bIso);
+  b.setMinutes(0, 0, 0);
+  return a.getTime() === b.getTime();
+}
+
+/** Aceita "120", "120,00" e "1.200,00". Retorna null se não for valor válido. */
+function lerValorSessao(texto: string): number | null {
+  const limpo = texto.trim().replace(/^R\$\s*/i, '').replace(/\s/g, '');
+  if (!limpo) return null;
+  const normalizado = limpo.includes(',')
+    ? limpo.replace(/\./g, '').replace(',', '.')
+    : limpo;
+  const valor = Number(normalizado);
+  return Number.isFinite(valor) && valor > 0 ? valor : null;
+}
+
 export function WhatsAppView() {
   const [pacientes, setPacientes] = useState<Paciente[]>([]);
   const [solicitacoes, setSolicitacoes] = useState<SolicitacaoAgendamento[]>([]);
@@ -34,6 +70,11 @@ export function WhatsAppView() {
   const [processandoId, setProcessandoId] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
+
+  // Confirmação de aprovação aberta no próprio cartão (mobile primeiro):
+  // nada é aprovado só com o toque em "Aprovar".
+  const [confirmandoId, setConfirmandoId] = useState<string | null>(null);
+  const [valorSessaoTexto, setValorSessaoTexto] = useState('');
 
   const [pacienteWhatsId, setPacienteWhatsId] = useState('');
   const [dataHoraSessaoTexto, setDataHoraSessaoTexto] = useState(
@@ -68,25 +109,80 @@ export function WhatsAppView() {
     void carregarDados();
   }, []);
 
+  /**
+   * Paciente já cadastrado desta solicitação, quando dá para saber:
+   * pelo vínculo ou por um único cadastro ativo com o mesmo nome.
+   */
+  function pacienteCadastrado(s: SolicitacaoAgendamento): Paciente | undefined {
+    if (s.paciente_id) {
+      return pacientes.find((p) => p.id === s.paciente_id);
+    }
+    const nomeAlvo = normalizarNomeComparacao(s.paciente_nome);
+    const encontrados = pacientes.filter(
+      (p) => normalizarNomeComparacao(p.nome_completo) === nomeAlvo,
+    );
+    return encontrados.length === 1 ? encontrados[0] : undefined;
+  }
+
+  /**
+   * Só pede o valor quando não há cadastro com valor para usar.
+   * Com paciente vinculado, o valor do cadastro é usado (conferido no
+   * serviço), mesmo que ele não esteja na lista de ativos desta tela.
+   */
+  function precisaInformarValor(s: SolicitacaoAgendamento): boolean {
+    return !s.paciente_id && !pacienteCadastrado(s);
+  }
+
+  function abrirConfirmacao(s: SolicitacaoAgendamento) {
+    setErro(null);
+    setAviso(null);
+    setValorSessaoTexto('');
+    setConfirmandoId(s.id);
+  }
+
+  function fecharConfirmacao() {
+    setConfirmandoId(null);
+    setValorSessaoTexto('');
+  }
+
   async function handleAprovar(s: SolicitacaoAgendamento) {
+    const precisaValor = precisaInformarValor(s);
+    const valorInformado = precisaValor
+      ? lerValorSessao(valorSessaoTexto)
+      : null;
+
+    if (precisaValor && valorInformado === null) {
+      setErro(
+        'Informe o valor da sessão para aprovar. Sem valor definido, o paciente não é cadastrado com valor padrão.',
+      );
+      return;
+    }
+
     try {
       setProcessandoId(s.id);
       setErro(null);
       setAviso(null);
 
-      const paciente = pacientes.find((p) => p.id === s.paciente_id);
+      const paciente = pacienteCadastrado(s);
       const resultado = await aprovarSolicitacaoAgendamento(
         s,
-        paciente?.valor_sessao ?? 120,
+        valorInformado,
         paciente?.tipo_atendimento ?? 'clinica',
       );
 
+      const recusadas =
+        resultado.quantidadeRecusadas > 0
+          ? ` ${resultado.quantidadeRecusadas} outra(s) solicitação(ões) do mesmo horário foi(ram) recusada(s).`
+          : ' Nenhuma outra solicitação do mesmo horário foi recusada.';
+
       setAviso(
-        `Horário de ${resultado.pacienteNome} aprovado para ${formatarDataHoraBr(s.data_hora)} e atendimento criado na agenda. Outras solicitações do mesmo horário foram recusadas automaticamente.` +
+        `Horário de ${resultado.pacienteNome} aprovado para ${formatarDataHoraBr(s.data_hora)}. Atendimento criado na agenda com valor de ${formatarMoeda(resultado.valorSessao)}.` +
+          recusadas +
           (resultado.pacienteCriado
-            ? ' O paciente foi cadastrado automaticamente — confira valor da sessão e telefone na tela de Pacientes.'
+            ? ' O paciente foi cadastrado com o valor informado — confira o telefone na tela de Pacientes.'
             : ''),
       );
+      fecharConfirmacao();
       await carregarDados();
     } catch (err) {
       setErro(
@@ -104,6 +200,7 @@ export function WhatsAppView() {
       setAviso(null);
 
       await recusarSolicitacaoAgendamento(s.id);
+      if (confirmandoId === s.id) fecharConfirmacao();
       setAviso(`Solicitação de ${s.paciente_nome} recusada.`);
       await carregarDados();
     } catch (err) {
@@ -168,39 +265,134 @@ export function WhatsAppView() {
         <p className="wpp2-linha-vazia">Nenhuma solicitação pendente.</p>
       ) : (
         <div className="wpp2-lista">
-          {solicitacoes.map((s) => (
-            <div key={s.id} className="card wpp2-card">
-              <div className="wpp2-card-info">
-                <strong>{formatarDataHoraBr(s.data_hora)}</strong>
-                <span>
-                  {s.paciente_nome}
-                  {s.paciente_telefone && ` · ${s.paciente_telefone}`}
-                </span>
+          {solicitacoes.map((s) => {
+            const concorrentes = solicitacoes.filter(
+              (outra) =>
+                outra.id !== s.id && mesmoHorario(outra.data_hora, s.data_hora),
+            );
+            const paciente = pacienteCadastrado(s);
+            const precisaValor = precisaInformarValor(s);
+            const confirmando = confirmandoId === s.id;
+            const processando = processandoId === s.id;
+
+            return (
+              <div key={s.id} className="card wpp2-card">
+                <div className="wpp2-card-info">
+                  <strong>{formatarDataHoraBr(s.data_hora)}</strong>
+                  <span>
+                    {s.paciente_nome}
+                    {s.paciente_telefone && ` · ${s.paciente_telefone}`}
+                  </span>
+                </div>
+
+                {!confirmando && (
+                  <div className="actions-group wpp2-acoes">
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={processando}
+                      onClick={() => abrirConfirmacao(s)}
+                    >
+                      Aprovar
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-danger"
+                      disabled={processando}
+                      onClick={() => void handleRecusar(s)}
+                    >
+                      Recusar
+                    </button>
+                  </div>
+                )}
+
+                {confirmando && (
+                  <div style={{ flexBasis: '100%', width: '100%' }}>
+                    <p style={{ margin: '4px 0 8px' }}>
+                      <strong>Confirmar aprovação?</strong> Ao aprovar{' '}
+                      {s.paciente_nome} para {formatarDataHoraBr(s.data_hora)},
+                      o atendimento entra na agenda.
+                    </p>
+
+                    {concorrentes.length > 0 ? (
+                      <p style={{ margin: '0 0 8px' }}>
+                        <strong>Atenção:</strong> {concorrentes.length} outra(s)
+                        solicitação(ões) do mesmo horário será(ão) recusada(s):{' '}
+                        {concorrentes.map((c) => c.paciente_nome).join(', ')}.
+                      </p>
+                    ) : (
+                      <p style={{ margin: '0 0 8px' }}>
+                        Nenhuma outra solicitação do mesmo horário será
+                        recusada.
+                      </p>
+                    )}
+
+                    {precisaValor ? (
+                      <div className="field" style={{ marginBottom: '12px' }}>
+                        <label htmlFor={`valor-sessao-${s.id}`}>
+                          Valor da sessão (R$)
+                        </label>
+                        <input
+                          id={`valor-sessao-${s.id}`}
+                          type="text"
+                          inputMode="decimal"
+                          autoFocus
+                          value={valorSessaoTexto}
+                          onChange={(e) => setValorSessaoTexto(e.target.value)}
+                          placeholder="Ex.: 120,00"
+                        />
+                        <small>
+                          Este paciente ainda não tem um cadastro único com
+                          valor definido. Informe o valor: se ele for
+                          cadastrado agora, é esse valor que fica salvo. Não
+                          usamos valor padrão.
+                        </small>
+                      </div>
+                    ) : (
+                      <p style={{ margin: '0 0 12px' }}>
+                        Valor da sessão do cadastro:{' '}
+                        <strong>
+                          {paciente
+                            ? formatarMoeda(paciente.valor_sessao)
+                            : 'será usado o valor já salvo no cadastro do paciente'}
+                        </strong>
+                        .
+                      </p>
+                    )}
+
+                    <div className="actions-group">
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        disabled={processando}
+                        onClick={() => void handleAprovar(s)}
+                      >
+                        {processando ? 'Salvando...' : 'Confirmar aprovação'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={processando}
+                        onClick={fecharConfirmacao}
+                      >
+                        Voltar
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
-              <div className="actions-group wpp2-acoes">
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={processandoId === s.id}
-                  onClick={() => void handleAprovar(s)}
-                >
-                  {processandoId === s.id ? 'Salvando...' : 'Aprovar'}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-danger"
-                  disabled={processandoId === s.id}
-                  onClick={() => void handleRecusar(s)}
-                >
-                  Recusar
-                </button>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
-      <h3 className="wpp2-secao">Confirmar sessão com paciente</h3>
+      <h3 className="wpp2-secao">Confirmar sessão com paciente (manual)</h3>
+      <p className="wpp2-subtitulo">
+        Esta confirmação é manual: você abre o WhatsApp e envia a mensagem.
+        Quando o lembrete automático estiver ativo, não envie esta mensagem
+        para a mesma sessão, para o paciente não receber a confirmação duas
+        vezes.
+      </p>
       {carregando ? (
         <p className="wpp2-linha-vazia">Carregando pacientes...</p>
       ) : pacientes.length === 0 ? (
@@ -244,14 +436,17 @@ export function WhatsAppView() {
             className="btn btn-success wpp2-abrir"
             onClick={abrirWhatsAppPaciente}
           >
-            Abrir WhatsApp com a mensagem
+            Abrir WhatsApp para enviar manualmente
           </button>
         </div>
       )}
 
       <p className="wpp2-em-breve">
-        Lembretes automáticos pelo WhatsApp: em breve, após o domínio próprio
-        da clínica.
+        <strong>Lembretes automáticos pelo WhatsApp:</strong> o domínio
+        próprio da clínica já está ativo e o modelo de mensagem{' '}
+        <em>lembrete_sessao</em> está em análise na Meta. Até a Meta aprovar e
+        o envio automático ser ligado, nenhum lembrete automático é enviado —
+        por enquanto, use só a confirmação manual acima, uma vez por sessão.
       </p>
     </section>
   );

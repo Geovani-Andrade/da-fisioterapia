@@ -157,11 +157,34 @@ async function aprovarSolicitacaoBot(
     };
   }
 
+  // Concorrentes do mesmo horário seriam recusados ao aprovar. Como pelo
+  // Telegram não há confirmação mostrando quantos são, não aprovamos em
+  // silêncio: a aprovação com concorrentes é feita pelo site.
+  const { data: concorrentes } = await supabase
+    .from('solicitacoes_agendamento')
+    .select('id')
+    .eq('status', 'pendente')
+    .neq('id', solicitacao.id)
+    .gte('data_hora', inicioBloco.toISOString())
+    .lt('data_hora', fimBloco.toISOString());
+
+  if (concorrentes?.length) {
+    return {
+      ok: false,
+      mensagem:
+        `Não aprovei pelo Telegram: há ${concorrentes.length} outra(s) ` +
+        'solicitação(ões) pendente(s) para o mesmo horário, e aprovar ' +
+        'recusaria essa(s) solicitação(ões). Aprove pelo site (tela ' +
+        'WhatsApp), onde a confirmação mostra quantas serão recusadas. ' +
+        'A solicitação continua pendente.',
+    };
+  }
+
   let pacienteId: string | null = solicitacao.paciente_id ?? null;
   let pacienteNome = String(solicitacao.paciente_nome ?? 'Paciente');
-  let valorSessao = 120;
+  // Sem valor padrão: só aprovamos com o valor do cadastro do paciente.
+  let valorSessao: number | null = null;
   let tipoAtendimento: 'clinica' | 'domiciliar' = 'clinica';
-  let pacienteCriado = false;
 
   if (pacienteId) {
     const { data: paciente } = await supabase
@@ -171,7 +194,7 @@ async function aprovarSolicitacaoBot(
       .maybeSingle();
     if (paciente) {
       pacienteNome = paciente.nome_completo;
-      valorSessao = Number(paciente.valor_sessao ?? 120);
+      valorSessao = Number(paciente.valor_sessao);
       tipoAtendimento =
         paciente.tipo_atendimento === 'domiciliar' ? 'domiciliar' : 'clinica';
     }
@@ -189,36 +212,31 @@ async function aprovarSolicitacaoBot(
     if (encontrados.length === 1) {
       pacienteId = encontrados[0].id;
       pacienteNome = encontrados[0].nome_completo;
-      valorSessao = Number(encontrados[0].valor_sessao ?? 120);
+      valorSessao = Number(encontrados[0].valor_sessao);
       tipoAtendimento =
         encontrados[0].tipo_atendimento === 'domiciliar'
           ? 'domiciliar'
           : 'clinica';
     } else {
-      const { data: novoPaciente, error: erroPaciente } = await supabase
-        .from('pacientes')
-        .insert({
-          nome_completo: pacienteNome.trim(),
-          telefone: solicitacao.paciente_telefone ?? null,
-          tipo_atendimento: tipoAtendimento,
-          endereco: null,
-          valor_sessao: valorSessao,
-          ativo: true,
-          observacoes:
-            'Cadastrado automaticamente ao aprovar solicitação de horário',
-        })
-        .select('id, nome_completo')
-        .single();
-      if (erroPaciente || !novoPaciente) {
-        return {
-          ok: false,
-          mensagem: `Não consegui cadastrar o paciente: ${erroPaciente?.message ?? 'erro desconhecido'}`,
-        };
-      }
-      pacienteId = novoPaciente.id;
-      pacienteNome = novoPaciente.nome_completo;
-      pacienteCriado = true;
+      return {
+        ok: false,
+        mensagem:
+          'Não aprovei pelo Telegram: este paciente ainda não tem um ' +
+          'cadastro único com valor de sessão definido, e não cadastramos ' +
+          'com valor padrão. Aprove pelo site (tela WhatsApp), informando ' +
+          'o valor da sessão. A solicitação continua pendente.',
+      };
     }
+  }
+
+  if (!pacienteId || valorSessao === null || !Number.isFinite(valorSessao) || valorSessao <= 0) {
+    return {
+      ok: false,
+      mensagem:
+        'Não aprovei pelo Telegram: o cadastro deste paciente não tem ' +
+        'valor de sessão válido. Confira o valor na tela de Pacientes do ' +
+        'site e aprove por lá. A solicitação continua pendente.',
+    };
   }
 
   const { error: erroAtendimento } = await supabase
@@ -258,12 +276,10 @@ async function aprovarSolicitacaoBot(
   const quando = inicioBloco.toLocaleString('pt-BR');
   return {
     ok: true,
-    pacienteCriado,
+    pacienteCriado: false,
     mensagem:
       `Solicitação aprovada e atendimento criado na agenda.\n${pacienteNome} — ${quando}` +
-      (pacienteCriado
-        ? '\nPaciente cadastrado automaticamente: confira valor da sessão e telefone no sistema.'
-        : ''),
+      '\nNenhuma outra solicitação do mesmo horário foi recusada.',
   };
 }
 
