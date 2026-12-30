@@ -144,14 +144,16 @@ function verificarTelaMobile(): boolean {
 
 function lerAbaSalva(): AbaAtiva | null {
   if (typeof window === 'undefined') return null;
-  const salva = window.localStorage.getItem(CHAVE_ABA_STORAGE);
+  // Aba ativa só dura a sessão do navegador: ao fechar e reabrir, cai no Início.
+  window.localStorage.removeItem(CHAVE_ABA_STORAGE);
+  const salva = window.sessionStorage.getItem(CHAVE_ABA_STORAGE);
   if (salva && TODAS_ABAS.includes(salva as AbaAtiva)) return salva as AbaAtiva;
   return null;
 }
 
 function salvarAba(aba: AbaAtiva): void {
   if (typeof window === 'undefined') return;
-  window.localStorage.setItem(CHAVE_ABA_STORAGE, aba);
+  window.sessionStorage.setItem(CHAVE_ABA_STORAGE, aba);
 }
 
 function lerMenuMobileSalvo(): boolean | null {
