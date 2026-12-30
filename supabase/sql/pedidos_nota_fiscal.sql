@@ -1,4 +1,6 @@
 -- Pedidos de nota fiscal feitos pelo paciente (Fase A, 28/12/2026)
+-- (eh_equipe atualizada na rodada estrutural: fisioterapeuta só conta
+--  como equipe se aprovada; rodar de novo não desfaz a trava.)
 -- Rodar no SQL Editor do Supabase. Seguro rodar de novo: usa "if not exists"
 -- e recria as policies com os mesmos nomes.
 
@@ -50,7 +52,9 @@ as $$
   select exists (
     select 1 from public.perfis p
     where p.id = auth.uid()
-      and p.tipo_perfil in ('fisioterapeuta','dev')
+      and (p.tipo_perfil = 'dev'
+        or (p.tipo_perfil = 'fisioterapeuta'
+            and p.status_aprovacao = 'aprovado'))
   );
 $$;
 

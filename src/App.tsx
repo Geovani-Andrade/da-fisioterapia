@@ -8,6 +8,8 @@ import { LandingView } from './components/LandingView';
 import { LoginView, type ModoAcesso } from './components/LoginView';
 import { NovaSenhaView } from './components/NovaSenhaView';
 import { MinhaNotaView } from './components/MinhaNotaView';
+import { MeuCadastroPacienteView } from './components/MeuCadastroPacienteView';
+import { resolverPacienteLogado } from './services/clinicaService';
 import { MeuPerfilFisioView } from './components/MeuPerfilFisioView';
 import { MuralView } from './components/MuralView';
 import { NotasFiscaisView } from './components/NotasFiscaisView';
@@ -27,6 +29,7 @@ type AbaAtiva =
   | 'whatsapp'
   | 'notas_fiscais'
   | 'minha_nota'
+  | 'meu_cadastro'
   | 'fisios_pendentes'
   | 'meu_perfil'
   | 'login';
@@ -92,6 +95,7 @@ const TITULOS_ABAS: Record<AbaAtiva, string> = {
   whatsapp: 'WhatsApp',
   notas_fiscais: 'Notas Fiscais',
   minha_nota: 'Nota Fiscal',
+  meu_cadastro: 'Meu cadastro',
   fisios_pendentes: 'Fisioterapeutas aguardando aprovação',
   meu_perfil: 'Meu perfil público',
   login: 'Entrar',
@@ -107,6 +111,7 @@ const TODAS_ABAS: AbaAtiva[] = [
   'whatsapp',
   'notas_fiscais',
   'minha_nota',
+  'meu_cadastro',
   'fisios_pendentes',
   'meu_perfil',
   'login',
@@ -121,7 +126,7 @@ const ABAS_FISIOTERAPEUTA: AbaAtiva[] = [
   'notas_fiscais',
 ];
 
-const ABAS_PACIENTE: AbaAtiva[] = ['agenda', 'minha_nota', 'mural'];
+const ABAS_PACIENTE: AbaAtiva[] = ['agenda', 'minha_nota', 'meu_cadastro', 'mural'];
 const ABAS_COM_BUSCA: AbaAtiva[] = ['agenda', 'financeiro'];
 const ABAS_COM_TITULO_PROPRIO: AbaAtiva[] = [
   'inicio',
@@ -133,6 +138,7 @@ const ABAS_COM_TITULO_PROPRIO: AbaAtiva[] = [
   'tributario',
   'mural',
   'minha_nota',
+  'meu_cadastro',
   'fisios_pendentes',
   'meu_perfil',
 ];
@@ -246,6 +252,10 @@ export function App() {
   const [visaoSimulada, setVisaoSimulada] = useState<VisaoAtiva>('dev');
   const [nomePerfil, setNomePerfil] = useState<string>('');
   const [contatoFisio, setContatoFisio] = useState<ContatoFisioterapeuta | null>(null);
+  // Vínculo forte conta↔paciente (perfis.paciente_id). Null = conta antiga
+  // ainda sem vínculo; as telas usam a reserva por nome exato único.
+  const [pacienteIdLogado, setPacienteIdLogado] = useState<string | null>(null);
+  const [telefonePacienteLogado, setTelefonePacienteLogado] = useState<string | null>(null);
   const [carregandoSessao, setCarregandoSessao] = useState(true);
   const [isMobile, setIsMobile] = useState<boolean>(() => verificarTelaMobile());
   const [exibindoMenuMobile, setExibindoMenuMobile] = useState<boolean>(() => {
@@ -316,6 +326,8 @@ export function App() {
       setVisaoSimulada('dev');
       setNomePerfil('');
       setContatoFisio(null);
+      setPacienteIdLogado(null);
+      setTelefonePacienteLogado(null);
       return 'paciente' as TipoPerfilUsuario;
     }
 
@@ -323,11 +335,21 @@ export function App() {
     const metaTipo = sessaoAtual.user.user_metadata?.tipo_perfil;
     const metaNome = sessaoAtual.user.user_metadata?.nome_completo;
 
-    const { data } = await supabase
+    // paciente_id é a coluna do vínculo forte; se o SQL dela ainda não
+    // foi rodado no banco, a leitura antiga continua valendo.
+    let { data } = await supabase
       .from('perfis')
-      .select('tipo_perfil, nome_completo, status_aprovacao')
+      .select('tipo_perfil, nome_completo, status_aprovacao, paciente_id')
       .eq('id', sessaoAtual.user.id)
       .maybeSingle();
+    if (!data) {
+      const reserva = await supabase
+        .from('perfis')
+        .select('tipo_perfil, nome_completo, status_aprovacao')
+        .eq('id', sessaoAtual.user.id)
+        .maybeSingle();
+      data = reserva.data as typeof data;
+    }
 
     const tipoBancoOuMeta = data?.tipo_perfil || metaTipo;
     const perfilResolvido: TipoPerfilUsuario =
@@ -348,19 +370,15 @@ export function App() {
     setNomePerfil(nomeResolvido);
 
     if (perfilResolvido === 'paciente') {
-      const metaFisioId = sessaoAtual.user.user_metadata?.fisioterapeuta_id;
-      const metaFisioNome = sessaoAtual.user.user_metadata?.fisioterapeuta_nome;
-      const metaFisioWhats = sessaoAtual.user.user_metadata?.fisioterapeuta_whatsapp;
+      // Vínculo forte primeiro (perfis.paciente_id); nome exato único só
+      // como reserva temporária de conta antiga sem vínculo.
+      const eu = await resolverPacienteLogado();
+      setPacienteIdLogado(eu?.viaNome ? null : eu?.pacienteId ?? null);
+      setTelefonePacienteLogado(eu?.telefone ?? null);
 
-      const { data: pacienteVinculo } = await supabase
-        .from('pacientes')
-        .select('fisioterapeuta_id, fisioterapeuta_nome, fisioterapeuta_whatsapp')
-        .ilike('nome_completo', nomeResolvido || sessaoAtual.user.email || '')
-        .maybeSingle();
-
-      const fisioIdResolvido = pacienteVinculo?.fisioterapeuta_id || metaFisioId || null;
-      let nomeFisio = pacienteVinculo?.fisioterapeuta_nome || metaFisioNome || null;
-      let whatsFisio = pacienteVinculo?.fisioterapeuta_whatsapp || metaFisioWhats || null;
+      const fisioIdResolvido = eu?.fisioterapeutaId || null;
+      let nomeFisio = eu?.fisioterapeutaNome || null;
+      let whatsFisio = eu?.fisioterapeutaWhatsapp || null;
 
       if (fisioIdResolvido) {
         const { data: perfilFisio } = await supabase
@@ -379,6 +397,8 @@ export function App() {
       );
     } else {
       setContatoFisio(null);
+      setPacienteIdLogado(null);
+      setTelefonePacienteLogado(null);
     }
     return perfilResolvido;
   }
@@ -470,6 +490,8 @@ export function App() {
         setVisaoSimulada('dev');
         setNomePerfil('');
         setContatoFisio(null);
+        setPacienteIdLogado(null);
+        setTelefonePacienteLogado(null);
         setAbaAtiva((atual) => {
           const proxima: AbaAtiva =
             atual === 'inicio' || atual === 'mural' || atual === 'login'
@@ -1026,6 +1048,16 @@ export function App() {
                 </button>
                 <button
                   type="button"
+                  className={`tab-btn menu-card ${abaAtiva === 'meu_cadastro' ? 'active' : ''}`}
+                  onClick={() => selecionarAba('meu_cadastro')}
+                  disabled={!isMobile && abaAtiva === 'meu_cadastro'}
+                >
+                  <span className="menu-card-icon"><IconeMenu nome="pacientes" /></span>
+                  <span className="menu-card-title">Meu cadastro</span>
+                  <span className="menu-card-desc">Meu WhatsApp e minha fisioterapeuta</span>
+                </button>
+                <button
+                  type="button"
                   className={`tab-btn menu-card ${abaAtiva === 'mural' ? 'active' : ''}`}
                   onClick={() => selecionarAba('mural')}
                   disabled={!isMobile && abaAtiva === 'mural'}
@@ -1150,6 +1182,8 @@ export function App() {
                 <AgendaView
                   somenteLeituraPaciente
                   nomePacienteLogado={nomePerfil || session?.user.email || ''}
+                  pacienteIdLogado={pacienteIdLogado}
+                  telefonePacienteLogado={telefonePacienteLogado}
                 />
               )}
               {abaAtiva === 'tributario' && ehFisioterapeuta && <SimuladorTributarioView />}
@@ -1163,7 +1197,13 @@ export function App() {
                 />
               )}
               {abaAtiva === 'minha_nota' && ehPaciente && (
-                <MinhaNotaView nomePacienteLogado={nomePerfil || ''} />
+                <MinhaNotaView
+                  nomePacienteLogado={nomePerfil || ''}
+                  pacienteIdLogado={pacienteIdLogado}
+                />
+              )}
+              {abaAtiva === 'meu_cadastro' && ehPaciente && (
+                <MeuCadastroPacienteView />
               )}
             </>
           )}

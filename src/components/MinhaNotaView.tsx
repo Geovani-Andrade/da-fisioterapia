@@ -9,6 +9,8 @@ import { formatarCpfCnpj, validarCpfCnpj } from '../utils/documento';
 
 interface MinhaNotaViewProps {
   nomePacienteLogado: string;
+  /** Vínculo forte (perfis.paciente_id); null = conta antiga sem vínculo. */
+  pacienteIdLogado?: string | null;
 }
 
 const ROTULO_STATUS: Record<StatusPedidoNota, string> = {
@@ -47,7 +49,10 @@ function rotuloMesReferencia(mesReferencia: string): string {
   return `${nomeMes} de ${ano}`;
 }
 
-export function MinhaNotaView({ nomePacienteLogado }: MinhaNotaViewProps) {
+export function MinhaNotaView({
+  nomePacienteLogado,
+  pacienteIdLogado = null,
+}: MinhaNotaViewProps) {
   const meses = useMemo(() => opcoesUltimosMeses(6), []);
   const [mesSelecionado, setMesSelecionado] = useState(meses[0]?.valor ?? '');
   const [cpfCnpj, setCpfCnpj] = useState('');
@@ -122,6 +127,7 @@ export function MinhaNotaView({ nomePacienteLogado }: MinhaNotaViewProps) {
     try {
       setEnviando(true);
       const novoPedido = await criarPedidoNotaFiscal({
+        paciente_id: pacienteIdLogado,
         paciente_nome: nome,
         cpf_cnpj: documento,
         endereco: endereco.trim(),
