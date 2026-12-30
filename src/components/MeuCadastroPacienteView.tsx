@@ -1,0 +1,284 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import {
+  atualizarMeuWhatsApp,
+  criarPedidoTrocaFisioterapeuta,
+  formatarWhatsAppBr,
+  listarFisioterapeutas,
+  listarMeusPedidosTroca,
+  resolverPacienteLogado,
+  validarWhatsAppBr,
+  type FisioterapeutaOpcao,
+  type PacienteLogado,
+  type PedidoTrocaFisioterapeuta,
+} from '../services/clinicaService';
+
+// Área do paciente: corrigir o próprio WhatsApp e pedir troca de
+// fisioterapeuta. A troca NÃO acontece na hora: o pedido vai para a
+// fila da equipe (tela WhatsApp) e só muda depois da aprovação.
+export function MeuCadastroPacienteView() {
+  const [paciente, setPaciente] = useState<PacienteLogado | null>(null);
+  const [whatsapp, setWhatsapp] = useState('');
+  const [fisios, setFisios] = useState<FisioterapeutaOpcao[]>([]);
+  const [fisioDesejadaId, setFisioDesejadaId] = useState('');
+  const [motivo, setMotivo] = useState('');
+  const [pedidos, setPedidos] = useState<PedidoTrocaFisioterapeuta[]>([]);
+  const [carregando, setCarregando] = useState(true);
+  const [salvandoWhats, setSalvandoWhats] = useState(false);
+  const [enviandoPedido, setEnviandoPedido] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
+
+  useEffect(() => {
+    let ativo = true;
+    async function carregar() {
+      try {
+        const [eu, listaFisios] = await Promise.all([
+          resolverPacienteLogado(),
+          listarFisioterapeutas(),
+        ]);
+        if (!ativo) return;
+        setPaciente(eu);
+        setWhatsapp(eu?.telefone ? formatarWhatsAppBr(eu.telefone) : '');
+        setFisios(listaFisios);
+        // Pedidos antigos são um extra: se a tabela ainda não existir
+        // no banco, a tela continua funcionando sem a lista.
+        try {
+          const meus = await listarMeusPedidosTroca();
+          if (ativo) setPedidos(meus);
+        } catch {
+          if (ativo) setPedidos([]);
+        }
+      } catch {
+        if (ativo) {
+          setErro('Não foi possível carregar seu cadastro. Tente de novo.');
+        }
+      } finally {
+        if (ativo) setCarregando(false);
+      }
+    }
+    void carregar();
+    return () => {
+      ativo = false;
+    };
+  }, []);
+
+  const pedidoPendente = pedidos.find((p) => p.status === 'pendente');
+  const opcoesTroca = fisios.filter(
+    (f) => f.id !== paciente?.fisioterapeutaId,
+  );
+
+  async function handleSalvarWhatsApp(e: FormEvent) {
+    e.preventDefault();
+    setErro(null);
+    setAviso(null);
+    if (!validarWhatsAppBr(whatsapp)) {
+      setErro(
+        'Confira o WhatsApp: precisa ter DDD + 9 + 8 números. Exemplo: (35) 9 9999-9999.',
+      );
+      return;
+    }
+    try {
+      setSalvandoWhats(true);
+      const salvo = await atualizarMeuWhatsApp(whatsapp);
+      setWhatsapp(salvo);
+      setPaciente((atual) =>
+        atual ? { ...atual, telefone: salvo } : atual,
+      );
+      setAviso('WhatsApp atualizado! A clínica já usa o número novo.');
+    } catch (err) {
+      setErro(
+        err instanceof Error ? err.message : 'Erro ao salvar o WhatsApp.',
+      );
+    } finally {
+      setSalvandoWhats(false);
+    }
+  }
+
+  async function handlePedirTroca(e: FormEvent) {
+    e.preventDefault();
+    setErro(null);
+    setAviso(null);
+    if (!paciente) return;
+    const desejada = opcoesTroca.find((f) => f.id === fisioDesejadaId);
+    if (!desejada) {
+      setErro('Escolha a fisioterapeuta que você quer.');
+      return;
+    }
+    try {
+      setEnviandoPedido(true);
+      const pedido = await criarPedidoTrocaFisioterapeuta({
+        paciente,
+        fisioterapeutaDesejadaId: desejada.id,
+        fisioterapeutaDesejadaNome: desejada.nome,
+        motivo,
+      });
+      setPedidos((atual) => [pedido, ...atual]);
+      setFisioDesejadaId('');
+      setMotivo('');
+      setAviso(
+        'Pedido enviado! A equipe vai conferir e te avisa pelo WhatsApp. ' +
+          'Por enquanto, sua fisioterapeuta continua a mesma.',
+      );
+    } catch (err) {
+      setErro(
+        err instanceof Error ? err.message : 'Erro ao enviar o pedido.',
+      );
+    } finally {
+      setEnviandoPedido(false);
+    }
+  }
+
+  if (carregando) {
+    return (
+      <section>
+        <h2>Meu cadastro</h2>
+        <p>Carregando...</p>
+      </section>
+    );
+  }
+
+  return (
+    <section>
+      <h2>Meu cadastro</h2>
+      <p style={{ color: 'var(--muted)', marginTop: 0 }}>
+        Corrija seu WhatsApp e, se quiser, peça para trocar de
+        fisioterapeuta.
+      </p>
+
+      {aviso && (
+        <div className="alert-success" role="status">
+          {aviso}
+        </div>
+      )}
+      {erro && (
+        <div className="alert-error" role="alert">
+          {erro}
+        </div>
+      )}
+
+      <div className="card" style={{ marginBottom: '16px' }}>
+        <h3 style={{ marginTop: 0 }}>Meu WhatsApp</h3>
+        <p style={{ color: 'var(--muted)', fontSize: '0.9rem' }}>
+          É para este número que a clínica manda confirmações e avisos.
+        </p>
+        <form onSubmit={handleSalvarWhatsApp} className="form-grid">
+          <div className="field field-full">
+            <label htmlFor="meu-whatsapp">WhatsApp com DDD</label>
+            <input
+              id="meu-whatsapp"
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel"
+              value={whatsapp}
+              onChange={(e) => setWhatsapp(e.target.value)}
+              placeholder="(35) 9 9999-9999"
+              required
+            />
+          </div>
+          <div className="field field-full">
+            <button
+              type="submit"
+              className="btn btn-primary"
+              style={{ width: '100%', minHeight: '48px' }}
+              disabled={salvandoWhats}
+            >
+              {salvandoWhats ? 'Salvando...' : 'Salvar WhatsApp'}
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <div className="card">
+        <h3 style={{ marginTop: 0 }}>Minha fisioterapeuta</h3>
+        <p style={{ fontSize: '0.95rem' }}>
+          {paciente?.fisioterapeutaNome
+            ? `Hoje quem te atende é ${paciente.fisioterapeutaNome}.`
+            : 'Você ainda não tem uma fisioterapeuta vinculada.'}
+        </p>
+
+        {pedidoPendente ? (
+          <p style={{ color: 'var(--muted)', fontSize: '0.92rem' }}>
+            Você já pediu para trocar para{' '}
+            {pedidoPendente.fisioterapeuta_desejada_nome} e a equipe está
+            conferindo. Assim que decidirem, te avisamos pelo WhatsApp.
+          </p>
+        ) : opcoesTroca.length === 0 ? (
+          <p style={{ color: 'var(--muted)', fontSize: '0.92rem' }}>
+            No momento não há outra fisioterapeuta disponível para troca.
+            Se precisar, fale com a clínica pelo WhatsApp.
+          </p>
+        ) : (
+          <form onSubmit={handlePedirTroca} className="form-grid">
+            <div className="field field-full">
+              <label htmlFor="troca-fisio">
+                Quero trocar para
+              </label>
+              <select
+                id="troca-fisio"
+                value={fisioDesejadaId}
+                onChange={(e) => setFisioDesejadaId(e.target.value)}
+                required
+              >
+                <option value="">Escolha a fisioterapeuta</option>
+                {opcoesTroca.map((fisio) => (
+                  <option key={fisio.id} value={fisio.id}>
+                    {fisio.nome}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field field-full">
+              <label htmlFor="troca-motivo">Motivo (se quiser contar)</label>
+              <textarea
+                id="troca-motivo"
+                value={motivo}
+                onChange={(e) => setMotivo(e.target.value)}
+                placeholder="Ex.: horário, bairro, indicação..."
+                rows={3}
+              />
+            </div>
+            <div className="field field-full">
+              <button
+                type="submit"
+                className="btn btn-primary"
+                style={{ width: '100%', minHeight: '48px' }}
+                disabled={enviandoPedido}
+              >
+                {enviandoPedido ? 'Enviando...' : 'Pedir troca'}
+              </button>
+              <p
+                style={{
+                  color: 'var(--muted)',
+                  fontSize: '0.85rem',
+                  marginBottom: 0,
+                }}
+              >
+                O pedido vai para a equipe conferir. Sua fisioterapeuta só
+                muda depois da aprovação, e seu histórico continua o mesmo.
+              </p>
+            </div>
+          </form>
+        )}
+
+        {pedidos.some((p) => p.status !== 'pendente') && (
+          <>
+            <h4 style={{ marginBottom: '6px' }}>Pedidos anteriores</h4>
+            <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '0.9rem' }}>
+              {pedidos
+                .filter((p) => p.status !== 'pendente')
+                .map((p) => (
+                  <li key={p.id}>
+                    Troca para {p.fisioterapeuta_desejada_nome}:{' '}
+                    {p.status === 'aprovado' ? 'aprovada' : 'não aprovada'}
+                    {p.decidido_em
+                      ? ` em ${new Date(p.decidido_em).toLocaleDateString('pt-BR')}`
+                      : ''}
+                  </li>
+                ))}
+            </ul>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}

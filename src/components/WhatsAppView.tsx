@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
 import {
   aprovarSolicitacaoAgendamento,
+  decidirPedidoTroca,
   listarPacientes,
+  listarPedidosTrocaPendentes,
   listarSolicitacoesPendentes,
   recusarSolicitacaoAgendamento,
+  type PedidoTrocaFisioterapeuta,
   type SolicitacaoAgendamento,
 } from '../services/clinicaService';
 import type { Paciente } from '../types/clinica';
@@ -30,6 +33,7 @@ function formatarDataHoraBr(iso: string): string {
 export function WhatsAppView() {
   const [pacientes, setPacientes] = useState<Paciente[]>([]);
   const [solicitacoes, setSolicitacoes] = useState<SolicitacaoAgendamento[]>([]);
+  const [pedidosTroca, setPedidosTroca] = useState<PedidoTrocaFisioterapeuta[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [processandoId, setProcessandoId] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
@@ -47,6 +51,13 @@ export function WhatsAppView() {
         listarPacientes(),
         listarSolicitacoesPendentes(),
       ]);
+      // Fila de troca é um extra: se a tabela ainda não existir no
+      // banco, a tela de solicitações continua funcionando.
+      try {
+        setPedidosTroca(await listarPedidosTrocaPendentes());
+      } catch {
+        setPedidosTroca([]);
+      }
       const ativos = listaPacientes.filter((p) => p.ativo);
       setPacientes(ativos);
       setSolicitacoes(listaSolicitacoes);
@@ -109,6 +120,30 @@ export function WhatsAppView() {
     } catch (err) {
       setErro(
         err instanceof Error ? err.message : 'Erro ao recusar solicitação.',
+      );
+    } finally {
+      setProcessandoId(null);
+    }
+  }
+
+  async function handleDecidirTroca(
+    pedido: PedidoTrocaFisioterapeuta,
+    decisao: 'aprovado' | 'recusado',
+  ) {
+    try {
+      setProcessandoId(pedido.id);
+      setErro(null);
+      setAviso(null);
+      await decidirPedidoTroca(pedido.id, decisao);
+      setAviso(
+        decisao === 'aprovado'
+          ? `Troca aprovada: ${pedido.paciente_nome} agora é paciente de ${pedido.fisioterapeuta_desejada_nome}. O histórico continua o mesmo. Avise o paciente pelo WhatsApp.`
+          : `Pedido de troca de ${pedido.paciente_nome} recusado. A fisioterapeuta atual continua a mesma. Avise o paciente pelo WhatsApp.`,
+      );
+      await carregarDados();
+    } catch (err) {
+      setErro(
+        err instanceof Error ? err.message : 'Erro ao decidir o pedido.',
       );
     } finally {
       setProcessandoId(null);
@@ -191,6 +226,56 @@ export function WhatsAppView() {
                   className="btn btn-danger"
                   disabled={processandoId === s.id}
                   onClick={() => void handleRecusar(s)}
+                >
+                  Recusar
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <h3 className="wpp2-secao">
+        Pedidos de troca de fisioterapeuta
+        {pedidosTroca.length > 0 && ` (${pedidosTroca.length})`}
+      </h3>
+      {carregando ? (
+        <p className="wpp2-linha-vazia">Carregando pedidos...</p>
+      ) : pedidosTroca.length === 0 ? (
+        <p className="wpp2-linha-vazia">Nenhum pedido de troca pendente.</p>
+      ) : (
+        <div className="wpp2-lista">
+          {pedidosTroca.map((pedido) => (
+            <div key={pedido.id} className="card wpp2-card">
+              <div className="wpp2-card-info">
+                <strong>{pedido.paciente_nome}</strong>
+                <span>
+                  {pedido.fisioterapeuta_atual_nome
+                    ? `De ${pedido.fisioterapeuta_atual_nome} para ${pedido.fisioterapeuta_desejada_nome}`
+                    : `Quer ser paciente de ${pedido.fisioterapeuta_desejada_nome}`}
+                  {pedido.paciente_telefone &&
+                    ` · ${pedido.paciente_telefone}`}
+                </span>
+                {pedido.motivo && <span>Motivo: {pedido.motivo}</span>}
+                <span>
+                  Pedido em{' '}
+                  {new Date(pedido.criado_em).toLocaleDateString('pt-BR')}
+                </span>
+              </div>
+              <div className="actions-group wpp2-acoes">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={processandoId === pedido.id}
+                  onClick={() => void handleDecidirTroca(pedido, 'aprovado')}
+                >
+                  {processandoId === pedido.id ? 'Salvando...' : 'Aprovar troca'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  disabled={processandoId === pedido.id}
+                  onClick={() => void handleDecidirTroca(pedido, 'recusado')}
                 >
                   Recusar
                 </button>

@@ -877,6 +877,9 @@ export interface PedidoNotaFiscal {
 
 export async function criarPedidoNotaFiscal(input: {
   paciente_nome: string;
+  /** Vínculo forte conta↔paciente (perfis.paciente_id); nulo só no
+   *  cadastro antigo ainda sem vínculo. */
+  paciente_id?: string | null;
   cpf_cnpj: string;
   endereco: string;
   /** Primeiro dia do mês de referência, 'YYYY-MM-DD'. */
@@ -886,6 +889,7 @@ export async function criarPedidoNotaFiscal(input: {
   const { data, error } = await supabase
     .from('pedidos_nota_fiscal')
     .insert({
+      paciente_id: input.paciente_id ?? null,
       paciente_nome: input.paciente_nome.trim(),
       cpf_cnpj: input.cpf_cnpj.trim(),
       endereco: input.endereco.trim() || null,
@@ -1045,4 +1049,297 @@ export async function salvarMeuPerfilPublico(perfil: MeuPerfilPublico): Promise<
     atualizado_em: new Date().toISOString(),
   });
   if (error) throw new Error(`Não foi possível salvar: ${error.message}`);
+}
+
+// ---------------------------------------------------------------------------
+// Vínculo forte conta↔paciente + área do paciente (Meu cadastro)
+// Tabelas/funções: supabase/sql/vinculo_paciente_conta.sql e
+// supabase/sql/pedidos_troca_fisioterapeuta.sql
+// ---------------------------------------------------------------------------
+
+/**
+ * Valida WhatsApp brasileiro de celular: DDD (2 dígitos, sem zero na
+ * frente) + 9 + 8 dígitos. Aceita com ou sem o 55 do país e com
+ * parênteses/espaços/hífen. Devolve só os 11 dígitos, ou null se inválido.
+ */
+export function validarWhatsAppBr(entrada: string): string | null {
+  let digitos = entrada.replace(/\D/g, '');
+  if ((digitos.length === 12 || digitos.length === 13) && digitos.startsWith('55')) {
+    digitos = digitos.slice(2);
+  }
+  if (!/^[1-9][0-9]9[0-9]{8}$/.test(digitos)) return null;
+  return digitos;
+}
+
+export function formatarWhatsAppBr(digitos: string): string {
+  const d = validarWhatsAppBr(digitos);
+  if (!d) return digitos;
+  return `(${d.slice(0, 2)}) ${d[2]} ${d.slice(3, 7)}-${d.slice(7)}`;
+}
+
+export interface PacienteLogado {
+  /** id em public.pacientes; null se ainda não há registro vinculado. */
+  pacienteId: string | null;
+  nome: string;
+  telefone: string | null;
+  fisioterapeutaId: string | null;
+  fisioterapeutaNome: string | null;
+  fisioterapeutaWhatsapp: string | null;
+  /** true quando veio da reserva temporária por nome exato único
+   *  (conta antiga, perfis.paciente_id ainda nulo). */
+  viaNome: boolean;
+}
+
+interface LinhaPerfilPaciente {
+  nome_completo: string | null;
+  telefone: string | null;
+  fisioterapeuta_id: string | null;
+  paciente_id?: string | null;
+}
+
+/**
+ * Quem é o paciente logado, pelo vínculo forte (perfis.paciente_id).
+ * Reserva temporária e segura: só se paciente_id estiver nulo, procura
+ * em pacientes pelo nome EXATO (sem pedaço de nome) e só aceita se
+ * houver exatamente um registro com esse nome. Se a coluna paciente_id
+ * ainda não existir no banco (SQL não rodado), cai para a leitura antiga
+ * sem quebrar a tela.
+ */
+export async function resolverPacienteLogado(): Promise<PacienteLogado | null> {
+  const { data: sessao } = await supabase.auth.getSession();
+  const usuario = sessao.session?.user;
+  if (!usuario) return null;
+
+  let perfil: LinhaPerfilPaciente | null;
+  const comVinculo = await supabase
+    .from('perfis')
+    .select('nome_completo, telefone, fisioterapeuta_id, paciente_id')
+    .eq('id', usuario.id)
+    .maybeSingle();
+  if (!comVinculo.error) {
+    perfil = comVinculo.data as LinhaPerfilPaciente | null;
+  } else {
+    const semVinculo = await supabase
+      .from('perfis')
+      .select('nome_completo, telefone, fisioterapeuta_id')
+      .eq('id', usuario.id)
+      .maybeSingle();
+    perfil = semVinculo.data as LinhaPerfilPaciente | null;
+  }
+
+  const nome =
+    perfil?.nome_completo ||
+    (usuario.user_metadata?.nome_completo as string | undefined) ||
+    '';
+  const base: PacienteLogado = {
+    pacienteId: null,
+    nome,
+    telefone: perfil?.telefone ?? null,
+    fisioterapeutaId:
+      perfil?.fisioterapeuta_id ??
+      (usuario.user_metadata?.fisioterapeuta_id as string | undefined) ??
+      null,
+    fisioterapeutaNome:
+      (usuario.user_metadata?.fisioterapeuta_nome as string | undefined) ??
+      null,
+    fisioterapeutaWhatsapp:
+      (usuario.user_metadata?.fisioterapeuta_whatsapp as string | undefined) ??
+      null,
+    viaNome: false,
+  };
+
+  const colunasPaciente =
+    'id, nome_completo, telefone, fisioterapeuta_id, fisioterapeuta_nome, fisioterapeuta_whatsapp';
+
+  if (perfil?.paciente_id) {
+    const { data: paciente } = await supabase
+      .from('pacientes')
+      .select(colunasPaciente)
+      .eq('id', perfil.paciente_id)
+      .maybeSingle();
+    if (paciente) {
+      return {
+        pacienteId: paciente.id,
+        nome: paciente.nome_completo || nome,
+        telefone: paciente.telefone ?? base.telefone,
+        fisioterapeutaId: paciente.fisioterapeuta_id ?? base.fisioterapeutaId,
+        fisioterapeutaNome:
+          paciente.fisioterapeuta_nome ?? base.fisioterapeutaNome,
+        fisioterapeutaWhatsapp:
+          paciente.fisioterapeuta_whatsapp ?? base.fisioterapeutaWhatsapp,
+        viaNome: false,
+      };
+    }
+    // Vínculo aponta para registro que não veio (apagado/sem permissão):
+    // mantém o id, a equipe confere; não inventa outro pelo nome.
+    return { ...base, pacienteId: perfil.paciente_id };
+  }
+
+  // Reserva temporária por nome: exato e único, só sem vínculo.
+  if (nome.trim()) {
+    const { data: candidatos } = await supabase
+      .from('pacientes')
+      .select(colunasPaciente)
+      .ilike('nome_completo', nome.trim())
+      .limit(2);
+    if (candidatos && candidatos.length === 1) {
+      const paciente = candidatos[0];
+      return {
+        pacienteId: paciente.id,
+        nome: paciente.nome_completo || nome,
+        telefone: paciente.telefone ?? base.telefone,
+        fisioterapeutaId: paciente.fisioterapeuta_id ?? base.fisioterapeutaId,
+        fisioterapeutaNome:
+          paciente.fisioterapeuta_nome ?? base.fisioterapeutaNome,
+        fisioterapeutaWhatsapp:
+          paciente.fisioterapeuta_whatsapp ?? base.fisioterapeutaWhatsapp,
+        viaNome: true,
+      };
+    }
+  }
+
+  return base;
+}
+
+/**
+ * Paciente corrige o próprio WhatsApp. A gravação passa pela função
+ * atualizar_meu_whatsapp() no banco, que só mexe no registro do próprio
+ * paciente (vínculo forte; reserva por nome exato único se ainda sem
+ * vínculo) e atualiza pacientes.telefone + perfis.telefone juntos.
+ */
+export async function atualizarMeuWhatsApp(entrada: string): Promise<string> {
+  const digitos = validarWhatsAppBr(entrada);
+  if (!digitos) {
+    throw new Error(
+      'Confira o WhatsApp: precisa ter DDD + 9 + 8 números. Exemplo: (35) 9 9999-9999.',
+    );
+  }
+  const { data, error } = await supabase.rpc('atualizar_meu_whatsapp', {
+    p_telefone: digitos,
+  });
+  if (error) {
+    throw new Error(
+      'Não foi possível salvar agora. Se continuar, fale com a clínica pelo WhatsApp.',
+    );
+  }
+  if (data !== true) {
+    throw new Error(
+      'Não encontramos seu cadastro de paciente para atualizar. Fale com a clínica pelo WhatsApp.',
+    );
+  }
+  return formatarWhatsAppBr(digitos);
+}
+
+// --- Pedido de troca de fisioterapeuta (fila da equipe) --------------------
+
+export type StatusPedidoTroca = 'pendente' | 'aprovado' | 'recusado';
+
+export interface PedidoTrocaFisioterapeuta {
+  id: string;
+  solicitante_id: string;
+  paciente_id: string | null;
+  paciente_nome: string;
+  paciente_telefone: string | null;
+  fisioterapeuta_atual_id: string | null;
+  fisioterapeuta_atual_nome: string | null;
+  fisioterapeuta_desejada_id: string;
+  fisioterapeuta_desejada_nome: string;
+  motivo: string | null;
+  status: StatusPedidoTroca;
+  observacao_equipe: string | null;
+  criado_em: string;
+  decidido_em: string | null;
+}
+
+/**
+ * Paciente pede a troca; NÃO troca direto. O pedido entra na fila da
+ * equipe (tela WhatsApp) e o histórico (atendimentos, pedidos antigos)
+ * fica como está.
+ */
+export async function criarPedidoTrocaFisioterapeuta(input: {
+  paciente: PacienteLogado;
+  fisioterapeutaDesejadaId: string;
+  fisioterapeutaDesejadaNome: string;
+  motivo?: string;
+}): Promise<PedidoTrocaFisioterapeuta> {
+  const { data, error } = await supabase
+    .from('pedidos_troca_fisioterapeuta')
+    .insert({
+      // Sem vínculo forte ainda, paciente_id vai nulo (a trava do banco
+      // não aceita apontar para o registro de outra pessoa); o nome e o
+      // telefone identificam o pedido para a equipe.
+      paciente_id: input.paciente.viaNome ? null : input.paciente.pacienteId,
+      paciente_nome: input.paciente.nome.trim(),
+      paciente_telefone: input.paciente.telefone,
+      fisioterapeuta_atual_id: input.paciente.fisioterapeutaId,
+      fisioterapeuta_atual_nome: input.paciente.fisioterapeutaNome,
+      fisioterapeuta_desejada_id: input.fisioterapeutaDesejadaId,
+      fisioterapeuta_desejada_nome: input.fisioterapeutaDesejadaNome,
+      motivo: input.motivo?.trim() || null,
+      status: 'pendente',
+    })
+    .select()
+    .single();
+
+  if (error) {
+    if (error.code === '23505') {
+      throw new Error(
+        'Você já tem um pedido de troca aguardando a equipe. Aguarde a resposta antes de pedir de novo.',
+      );
+    }
+    throw new Error(`Erro ao enviar pedido de troca: ${error.message}`);
+  }
+  return data as PedidoTrocaFisioterapeuta;
+}
+
+/** Pedidos do paciente logado (a trava do banco limita aos próprios). */
+export async function listarMeusPedidosTroca(): Promise<
+  PedidoTrocaFisioterapeuta[]
+> {
+  const { data, error } = await supabase
+    .from('pedidos_troca_fisioterapeuta')
+    .select('*')
+    .order('criado_em', { ascending: false });
+  if (error) {
+    throw new Error(`Erro ao carregar seus pedidos: ${error.message}`);
+  }
+  return (data ?? []) as PedidoTrocaFisioterapeuta[];
+}
+
+/** Fila da equipe: pedidos pendentes, do mais antigo para o mais novo. */
+export async function listarPedidosTrocaPendentes(): Promise<
+  PedidoTrocaFisioterapeuta[]
+> {
+  const { data, error } = await supabase
+    .from('pedidos_troca_fisioterapeuta')
+    .select('*')
+    .eq('status', 'pendente')
+    .order('criado_em', { ascending: true });
+  if (error) {
+    throw new Error(`Erro ao carregar pedidos de troca: ${error.message}`);
+  }
+  return (data ?? []) as PedidoTrocaFisioterapeuta[];
+}
+
+/**
+ * Equipe decide o pedido. Aprovar troca a fisioterapeuta responsável no
+ * cadastro do paciente e na conta dele, sem apagar histórico; recusar
+ * só fecha o pedido. Tudo pela função decidir_troca_fisioterapeuta().
+ */
+export async function decidirPedidoTroca(
+  pedidoId: string,
+  decisao: 'aprovado' | 'recusado',
+): Promise<void> {
+  const { data, error } = await supabase.rpc('decidir_troca_fisioterapeuta', {
+    p_id: pedidoId,
+    p_decisao: decisao,
+  });
+  if (error) {
+    throw new Error(`Não foi possível registrar a decisão: ${error.message}`);
+  }
+  if (data !== true) {
+    throw new Error(
+      'Este pedido já foi decidido ou não foi encontrado. Atualize a tela.',
+    );
+  }
 }

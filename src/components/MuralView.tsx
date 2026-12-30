@@ -7,6 +7,7 @@ import {
   listarInscritosNewsletter,
   listarPostsMural,
   moderarPostMural,
+  resolverPacienteLogado,
   uploadFotoMural,
   type CategoriaMural,
   type MuralPost,
@@ -166,14 +167,11 @@ export function MuralView() {
           perfilData?.fisioterapeuta_id || metaFisioId || null;
 
         if (!fisioIdPaciente && perfilResolvido === 'paciente') {
-          const { data: pacVinculo } = await supabase
-            .from('pacientes')
-            .select('fisioterapeuta_id')
-            .ilike('nome_completo', nomeExibicao)
-            .maybeSingle();
-
+          // Vínculo forte (perfis.paciente_id); nome exato único só como
+          // reserva temporária de conta antiga sem vínculo.
+          const eu = await resolverPacienteLogado();
           if (!ativo) return;
-          fisioIdPaciente = pacVinculo?.fisioterapeuta_id || null;
+          fisioIdPaciente = eu?.fisioterapeutaId || null;
         }
       }
 

@@ -235,15 +235,28 @@ export function LoginView({
             tipoPerfil === 'fisioterapeuta' ? 'pendente' : 'aprovado',
         });
 
-        if (tipoPerfil === 'paciente' && fisioSelecionada) {
-          await supabase
-            .from('pacientes')
-            .update({
-              fisioterapeuta_id: fisioSelecionada.id,
-              fisioterapeuta_nome: fisioSelecionada.nome_completo,
-              fisioterapeuta_whatsapp: fisioSelecionada.telefone,
-            })
-            .ilike('nome_completo', nomeCompleto.trim());
+        if (tipoPerfil === 'paciente') {
+          // Vínculo forte conta↔paciente: a função no banco cria o
+          // registro em pacientes (ou liga num pré-cadastro de nome
+          // exato ainda sem conta) e grava perfis.paciente_id.
+          // Antes era um update por nome, que não criava registro e
+          // podia mexer no cadastro de um homônimo.
+          const { error: erroVinculo } = await supabase.rpc(
+            'vincular_paciente_conta',
+            {
+              p_nome: nomeCompleto.trim(),
+              p_telefone: telefone.trim() || null,
+              p_fisioterapeuta_id: fisioSelecionada?.id ?? null,
+              p_fisioterapeuta_nome:
+                fisioSelecionada?.nome_completo ?? null,
+              p_fisioterapeuta_whatsapp: fisioSelecionada?.telefone ?? null,
+            },
+          );
+          if (erroVinculo) {
+            // Conta já criada: não trava o cadastro. A reserva por nome
+            // exato cobre até a equipe conferir o vínculo.
+            console.error('Vínculo paciente não gravado:', erroVinculo.message);
+          }
         }
       }
 

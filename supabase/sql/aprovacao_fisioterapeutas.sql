@@ -41,7 +41,9 @@ revoke all on function public.eh_dev() from public;
 grant execute on function public.eh_dev() to authenticated;
 
 -- 5) Trava anti-autoaprovação: quem não é dev não escolhe o próprio status
---    nem muda o próprio tipo de perfil.
+--    nem muda o próprio tipo de perfil (nem o paciente_id do vínculo;
+--    ver vinculo_paciente_conta.sql). ATENÇÃO: rodar este SQL antes de
+--    vinculo_paciente_conta quebra, porque a trava cita paciente_id.
 create or replace function public.proteger_status_perfil()
 returns trigger
 language plpgsql
@@ -58,9 +60,17 @@ begin
     else
       new.status_aprovacao := 'aprovado';
     end if;
+    -- Vínculo forte (rodada estrutural): só as funções do vínculo,
+    -- com a chave interna ligada, gravam paciente_id.
+    if coalesce(current_setting('app.vinculando_paciente', true), '') <> 'on' then
+      new.paciente_id := null;
+    end if;
   elsif tg_op = 'UPDATE' then
     new.status_aprovacao := old.status_aprovacao;
     new.tipo_perfil := old.tipo_perfil;
+    if coalesce(current_setting('app.vinculando_paciente', true), '') <> 'on' then
+      new.paciente_id := old.paciente_id;
+    end if;
   end if;
   return new;
 end;
