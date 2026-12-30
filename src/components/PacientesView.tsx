@@ -14,6 +14,8 @@ import {
   type PendenciaFinanceira,
 } from '../services/clinicaService';
 import { formatarCpfCnpj, validarCpfCnpj } from '../utils/documento';
+import { traduzirErro } from '../utils/erros';
+import { formatarWhatsApp, validarWhatsApp } from '../utils/whatsapp';
 import type {
   Paciente,
   ResumoFinanceiroPaciente,
@@ -516,9 +518,7 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
       setMensagemSucesso('Dados e observações do paciente atualizados.');
       await carregarDados();
     } catch (err) {
-      setErro(
-        err instanceof Error ? err.message : 'Erro ao atualizar paciente.',
-      );
+      setErro(traduzirErro(err, 'Erro ao atualizar paciente.'));
     } finally {
       setSalvandoEdicao(false);
     }
@@ -538,6 +538,12 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
     const cpfCnpjValidado = validarCpfCnpj(cpfCnpj);
     if (cpfCnpjValidado === undefined) {
       setErro('CPF/CNPJ inválido. Confira os números ou deixe o campo vazio.');
+      return;
+    }
+
+    const erroWhatsApp = validarWhatsApp(telefone);
+    if (erroWhatsApp) {
+      setErro(erroWhatsApp);
       return;
     }
 
@@ -574,9 +580,7 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
 
       await carregarDados();
     } catch (err) {
-      setErro(
-        err instanceof Error ? err.message : 'Erro ao cadastrar paciente.',
-      );
+      setErro(traduzirErro(err, 'Erro ao cadastrar paciente.'));
     } finally {
       setSalvando(false);
     }
@@ -1014,14 +1018,19 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
               />
             </div>
             <div className="field">
-              <label htmlFor="telefone-paciente">Telefone</label>
+              <label htmlFor="telefone-paciente">WhatsApp</label>
               <input
                 id="telefone-paciente"
                 type="tel"
+                inputMode="tel"
+                autoComplete="tel"
                 value={telefone}
-                onChange={(e) => setTelefone(e.target.value)}
-                placeholder="Ex.: (35) 99999-9999"
+                onChange={(e) => setTelefone(formatarWhatsApp(e.target.value))}
+                placeholder="Ex.: (35) 9 9999-9999"
               />
+              <small style={{ color: 'var(--muted)', fontSize: '0.85rem' }}>
+                DDD e número completo, com o 9 na frente.
+              </small>
             </div>
             <div className="field">
               <label htmlFor="fisioterapeuta-paciente">

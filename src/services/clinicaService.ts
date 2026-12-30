@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { traduzirErro } from '../utils/erros';
 import type {
   Atendimento,
   NewsletterInscrito,
@@ -101,7 +102,7 @@ async function verificarConflitoHorario(
 
   if (erroConflito) {
     throw new Error(
-      `Erro ao verificar disponibilidade de horário: ${erroConflito.message}`,
+      `Erro ao verificar disponibilidade de horário: ${traduzirErro(erroConflito)}`,
     );
   }
 
@@ -134,7 +135,7 @@ export async function listarPacientes(): Promise<Paciente[]> {
     .order('nome_completo', { ascending: true });
 
   if (error) {
-    throw new Error(`Erro ao carregar pacientes: ${error.message}`);
+    throw new Error(`Erro ao carregar pacientes: ${traduzirErro(error)}`);
   }
 
   return data ?? [];
@@ -209,7 +210,7 @@ export interface FisioPendente {
 export async function listarFisiosPendentes(): Promise<FisioPendente[]> {
   const { data, error } = await supabase.rpc('listar_fisios_pendentes');
   if (error) {
-    throw new Error(`Não foi possível carregar a fila: ${error.message}`);
+    throw new Error(`Não foi possível carregar a fila: ${traduzirErro(error)}`);
   }
   return (data ?? []).map(
     (fisio: {
@@ -237,7 +238,7 @@ export async function decidirFisio(
     p_decisao: decisao,
   });
   if (error) {
-    throw new Error(`Não foi possível registrar a decisão: ${error.message}`);
+    throw new Error(`Não foi possível registrar a decisão: ${traduzirErro(error)}`);
   }
   return data === true;
 }
@@ -251,7 +252,7 @@ export async function listarResumoFinanceiroPacientes(): Promise<
     .order('nome_completo', { ascending: true });
 
   if (error) {
-    throw new Error(`Erro ao carregar resumo financeiro: ${error.message}`);
+    throw new Error(`Erro ao carregar resumo financeiro: ${traduzirErro(error)}`);
   }
 
   return data ?? [];
@@ -267,7 +268,7 @@ export async function cadastrarPaciente(
     .single();
 
   if (error) {
-    throw new Error(`Erro ao cadastrar paciente: ${error.message}`);
+    throw new Error(`Erro ao cadastrar paciente: ${traduzirErro(error)}`);
   }
 
   return data;
@@ -285,7 +286,7 @@ export async function atualizarPaciente(
     .single();
 
   if (error) {
-    throw new Error(`Erro ao atualizar paciente: ${error.message}`);
+    throw new Error(`Erro ao atualizar paciente: ${traduzirErro(error)}`);
   }
 
   return data;
@@ -305,7 +306,7 @@ export async function registrarAtendimento(
     .single();
 
   if (error) {
-    throw new Error(`Erro ao registrar atendimento: ${error.message}`);
+    throw new Error(`Erro ao registrar atendimento: ${traduzirErro(error)}`);
   }
 
   return data;
@@ -341,7 +342,7 @@ export async function reagendarAtendimento(
     .eq('id', atendimentoId);
 
   if (error) {
-    throw new Error(`Erro ao reagendar atendimento: ${error.message}`);
+    throw new Error(`Erro ao reagendar atendimento: ${traduzirErro(error)}`);
   }
 }
 
@@ -359,7 +360,7 @@ export async function quitarProximaSessaoPendente(
     .maybeSingle();
 
   if (erroBusca) {
-    throw new Error(`Erro ao buscar sessão pendente: ${erroBusca.message}`);
+    throw new Error(`Erro ao buscar sessão pendente: ${traduzirErro(erroBusca)}`);
   }
 
   const agoraIso = new Date().toISOString();
@@ -375,7 +376,7 @@ export async function quitarProximaSessaoPendente(
       .eq('id', pendente.id);
 
     if (erroUpdate) {
-      throw new Error(`Erro ao quitar sessão: ${erroUpdate.message}`);
+      throw new Error(`Erro ao quitar sessão: ${traduzirErro(erroUpdate)}`);
     }
 
     return 'quitada';
@@ -411,7 +412,7 @@ export async function listarAtendimentosMes(
     .order('data_hora', { ascending: true });
 
   if (error) {
-    throw new Error(`Erro ao carregar agenda do mês: ${error.message}`);
+    throw new Error(`Erro ao carregar agenda do mês: ${traduzirErro(error)}`);
   }
 
   return (data ?? []).map((item) => {
@@ -449,7 +450,7 @@ export async function listarPendenciasFinanceiras(): Promise<
     .order('data_hora', { ascending: true });
 
   if (error) {
-    throw new Error(`Erro ao carregar pendências: ${error.message}`);
+    throw new Error(`Erro ao carregar pendências: ${traduzirErro(error)}`);
   }
 
   return (data ?? []) as PendenciaFinanceira[];
@@ -465,7 +466,7 @@ export async function atualizarStatusAtendimento(
     .eq('id', atendimentoId);
 
   if (error) {
-    throw new Error(`Erro ao atualizar status do atendimento: ${error.message}`);
+    throw new Error(`Erro ao atualizar status do atendimento: ${traduzirErro(error)}`);
   }
 }
 
@@ -476,7 +477,7 @@ export async function listarInscritosNewsletter(): Promise<NewsletterInscrito[]>
     .order('created_at', { ascending: false });
 
   if (error) {
-    throw new Error(`Erro ao carregar inscritos da newsletter: ${error.message}`);
+    throw new Error(`Erro ao carregar inscritos da newsletter: ${traduzirErro(error)}`);
   }
 
   return (data ?? []) as NewsletterInscrito[];
@@ -497,7 +498,7 @@ export async function inscreverNewsletter(
   });
 
   if (error) {
-    throw new Error(`Erro ao salvar inscrição na newsletter: ${error.message}`);
+    throw new Error(`Erro ao salvar inscrição na newsletter: ${traduzirErro(error)}`);
   }
 
   return {
@@ -516,7 +517,7 @@ export async function listarNotasFiscais(): Promise<NotaFiscal[]> {
     .order('created_at', { ascending: false });
 
   if (error) {
-    throw new Error(`Erro ao carregar notas fiscais: ${error.message}`);
+    throw new Error(`Erro ao carregar notas fiscais: ${traduzirErro(error)}`);
   }
 
   return (data ?? []) as NotaFiscal[];
@@ -540,7 +541,7 @@ export async function criarRascunhoNotaFiscal(
     .single();
 
   if (error) {
-    throw new Error(`Erro ao salvar rascunho de nota fiscal: ${error.message}`);
+    throw new Error(`Erro ao salvar rascunho de nota fiscal: ${traduzirErro(error)}`);
   }
 
   return data as NotaFiscal;
@@ -562,7 +563,7 @@ export async function uploadFotoMural(
     });
 
   if (erroUpload) {
-    throw new Error(`Erro ao enviar foto: ${erroUpload.message}`);
+    throw new Error(`Erro ao enviar foto: ${traduzirErro(erroUpload)}`);
   }
 
   const { data } = supabase.storage.from('mural-fotos').getPublicUrl(caminho);
@@ -577,7 +578,7 @@ export async function listarPostsMural(): Promise<MuralPost[]> {
     .order('criado_em', { ascending: false });
 
   if (error) {
-    throw new Error(`Erro ao carregar mural: ${error.message}`);
+    throw new Error(`Erro ao carregar mural: ${traduzirErro(error)}`);
   }
 
   return (data ?? []) as MuralPost[];
@@ -605,7 +606,7 @@ export async function criarPostMural(
     .single();
 
   if (error) {
-    throw new Error(`Erro ao publicar no mural: ${error.message}`);
+    throw new Error(`Erro ao publicar no mural: ${traduzirErro(error)}`);
   }
 
   return data as MuralPost;
@@ -624,7 +625,7 @@ export async function moderarPostMural(
     .eq('id', postId);
 
   if (error) {
-    throw new Error(`Erro ao moderar publicação: ${error.message}`);
+    throw new Error(`Erro ao moderar publicação: ${traduzirErro(error)}`);
   }
 }
 
@@ -635,7 +636,7 @@ export async function excluirPostMural(postId: string): Promise<void> {
     .eq('id', postId);
 
   if (error) {
-    throw new Error(`Erro ao excluir publicação: ${error.message}`);
+    throw new Error(`Erro ao excluir publicação: ${traduzirErro(error)}`);
   }
 }
 
@@ -654,7 +655,7 @@ export async function listarHorariosBloqueadosMes(
     .order('data_hora', { ascending: true });
 
   if (error) {
-    throw new Error(`Erro ao carregar horários bloqueados: ${error.message}`);
+    throw new Error(`Erro ao carregar horários bloqueados: ${traduzirErro(error)}`);
   }
 
   return (data ?? []) as HorarioBloqueado[];
@@ -673,7 +674,7 @@ export async function bloquearHorario(
     .single();
 
   if (error) {
-    throw new Error(`Erro ao bloquear horário: ${error.message}`);
+    throw new Error(`Erro ao bloquear horário: ${traduzirErro(error)}`);
   }
 
   return data as HorarioBloqueado;
@@ -686,7 +687,7 @@ export async function desbloquearHorario(bloqueioId: string): Promise<void> {
     .eq('id', bloqueioId);
 
   if (error) {
-    throw new Error(`Erro ao liberar horário: ${error.message}`);
+    throw new Error(`Erro ao liberar horário: ${traduzirErro(error)}`);
   }
 }
 
@@ -701,7 +702,7 @@ export async function listarSolicitacoesPendentes(): Promise<
     .order('criado_em', { ascending: true });
 
   if (error) {
-    throw new Error(`Erro ao carregar solicitações: ${error.message}`);
+    throw new Error(`Erro ao carregar solicitações: ${traduzirErro(error)}`);
   }
 
   return (data ?? []) as SolicitacaoAgendamento[];
@@ -729,7 +730,7 @@ export async function criarSolicitacaoAgendamento(input: {
     .single();
 
   if (error) {
-    throw new Error(`Erro ao criar solicitação: ${error.message}`);
+    throw new Error(`Erro ao criar solicitação: ${traduzirErro(error)}`);
   }
 
   return data as SolicitacaoAgendamento;
@@ -815,7 +816,7 @@ export async function aprovarSolicitacaoAgendamento(
     .eq('id', solicitacao.id);
 
   if (erroAprovar) {
-    throw new Error(`Erro ao aprovar solicitação: ${erroAprovar.message}`);
+    throw new Error(`Erro ao aprovar solicitação: ${traduzirErro(erroAprovar)}`);
   }
 
   const { error: erroRecusarOutros } = await supabase
@@ -828,7 +829,7 @@ export async function aprovarSolicitacaoAgendamento(
 
   if (erroRecusarOutros) {
     throw new Error(
-      `Erro ao recusar solicitações concorrentes: ${erroRecusarOutros.message}`,
+      `Erro ao recusar solicitações concorrentes: ${traduzirErro(erroRecusarOutros)}`,
     );
   }
 
@@ -844,7 +845,7 @@ export async function recusarSolicitacaoAgendamento(
     .eq('id', solicitacaoId);
 
   if (error) {
-    throw new Error(`Erro ao recusar solicitação: ${error.message}`);
+    throw new Error(`Erro ao recusar solicitação: ${traduzirErro(error)}`);
   }
 }
 // ---------------------------------------------------------------------------
@@ -903,7 +904,7 @@ export async function criarPedidoNotaFiscal(input: {
           'Aguarde o andamento dele em "Meus pedidos" antes de pedir de novo.',
       );
     }
-    throw new Error(`Erro ao enviar pedido de nota fiscal: ${error.message}`);
+    throw new Error(`Erro ao enviar pedido de nota fiscal: ${traduzirErro(error)}`);
   }
 
   return data as PedidoNotaFiscal;
@@ -917,7 +918,7 @@ export async function listarMeusPedidosNota(): Promise<PedidoNotaFiscal[]> {
     .order('criado_em', { ascending: false });
 
   if (error) {
-    throw new Error(`Erro ao carregar seus pedidos: ${error.message}`);
+    throw new Error(`Erro ao carregar seus pedidos: ${traduzirErro(error)}`);
   }
 
   return (data ?? []) as PedidoNotaFiscal[];
@@ -931,7 +932,7 @@ export async function listarPedidosNota(): Promise<PedidoNotaFiscal[]> {
     .order('criado_em', { ascending: false });
 
   if (error) {
-    throw new Error(`Erro ao carregar pedidos de nota: ${error.message}`);
+    throw new Error(`Erro ao carregar pedidos de nota: ${traduzirErro(error)}`);
   }
 
   return (data ?? []) as PedidoNotaFiscal[];
@@ -958,7 +959,7 @@ export async function atualizarPedidoNota(
     .single();
 
   if (error) {
-    throw new Error(`Erro ao atualizar pedido de nota: ${error.message}`);
+    throw new Error(`Erro ao atualizar pedido de nota: ${traduzirErro(error)}`);
   }
 
   return data as PedidoNotaFiscal;
@@ -1009,7 +1010,7 @@ export async function carregarMeuPerfilPublico(): Promise<MeuPerfilPublico | nul
     .select('*')
     .eq('fisio_id', uid)
     .maybeSingle();
-  if (error) throw new Error(`Não foi possível carregar seu perfil: ${error.message}`);
+  if (error) throw new Error(`Não foi possível carregar seu perfil: ${traduzirErro(error)}`);
   if (!data) return null;
   return {
     chamada: data.chamada ?? '',
@@ -1044,5 +1045,5 @@ export async function salvarMeuPerfilPublico(perfil: MeuPerfilPublico): Promise<
     publicado: perfil.publicado,
     atualizado_em: new Date().toISOString(),
   });
-  if (error) throw new Error(`Não foi possível salvar: ${error.message}`);
+  if (error) throw new Error(`Não foi possível salvar: ${traduzirErro(error)}`);
 }

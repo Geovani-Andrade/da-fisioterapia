@@ -5,7 +5,8 @@ import { AgendaView } from './components/AgendaView';
 import { FisiosPendentesView } from './components/FisiosPendentesView';
 import { listarFisiosPendentes } from './services/clinicaService';
 import { LandingView } from './components/LandingView';
-import { LoginView } from './components/LoginView';
+import { LoginView, type ModoAcesso } from './components/LoginView';
+import { NovaSenhaView } from './components/NovaSenhaView';
 import { MinhaNotaView } from './components/MinhaNotaView';
 import { MeuPerfilFisioView } from './components/MeuPerfilFisioView';
 import { MuralView } from './components/MuralView';
@@ -180,6 +181,29 @@ function salvarMenuMobile(aberto: boolean): void {
   window.localStorage.setItem(CHAVE_MENU_MOBILE_STORAGE, String(aberto));
 }
 
+type EstadoRecuperacaoSenha = 'nova-senha' | 'link-expirado' | null;
+
+// O link "esqueci minha senha" do e-mail volta para a raiz do site com
+// #access_token=...&type=recovery (ou #error=... se venceu/já foi usado).
+function detectarRecuperacaoSenha(): EstadoRecuperacaoSenha {
+  if (typeof window === 'undefined') return null;
+  const params = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+  if (params.get('type') === 'recovery') return 'nova-senha';
+  const erro = params.get('error_code') || params.get('error') || '';
+  if (erro.includes('otp_expired') || erro.includes('access_denied')) {
+    return 'link-expirado';
+  }
+  return null;
+}
+
+function limparHashRecuperacao() {
+  window.history.replaceState(
+    null,
+    '',
+    window.location.pathname + window.location.search,
+  );
+}
+
 function limparTelefoneWhatsApp(telefone: string): string {
   const digitos = telefone.replace(/\D/g, '');
   if (!digitos) return '';
@@ -230,8 +254,10 @@ export function App() {
     return salvo !== null ? salvo : true;
   });
   const [abaAtiva, setAbaAtiva] = useState<AbaAtiva>(() => lerAbaSalva() ?? 'inicio');
+  const [recuperacaoSenha, setRecuperacaoSenha] =
+    useState<EstadoRecuperacaoSenha>(() => detectarRecuperacaoSenha());
   const [loginInicial, setLoginInicial] = useState<{
-    modo: 'login' | 'cadastro';
+    modo: ModoAcesso;
     tipo: 'paciente' | 'fisioterapeuta';
     fisioterapeutaId: string;
     chave: number;
@@ -366,6 +392,12 @@ export function App() {
       setSession(sessaoAtual);
       const abaSalva = lerAbaSalva();
 
+      if (sessaoAtual && detectarRecuperacaoSenha()) {
+        // Voltou do link de senha nova: fica na tela de criar senha,
+        // sem cair na agenda com a sessão temporária de recuperação.
+        setCarregandoSessao(false);
+        return;
+      }
       if (sessaoAtual) {
         const perfil = await carregarPerfilUsuario(sessaoAtual);
         if (!ativo) return;
@@ -400,6 +432,12 @@ export function App() {
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((evento, novaSessao) => {
       if (!ativo) return;
+      if (evento === 'PASSWORD_RECOVERY') {
+        setSession(novaSessao);
+        setRecuperacaoSenha('nova-senha');
+        setCarregandoSessao(false);
+        return;
+      }
       setSession(novaSessao);
       if (novaSessao) {
         void carregarPerfilUsuario(novaSessao).then((perfil) => {
@@ -622,7 +660,7 @@ export function App() {
   }
 
   function abrirAcesso(
-    modo: 'login' | 'cadastro',
+    modo: ModoAcesso,
     tipo: 'paciente' | 'fisioterapeuta',
     fisioterapeutaId = '',
   ) {
@@ -645,6 +683,30 @@ export function App() {
     session?.user.email,
   );
   const mostrarMenuPublicoOuFisio = !estaLogado || ehFisioterapeuta;
+
+  if (recuperacaoSenha) {
+    return (
+      <div className="app-shell">
+        <main className="main-content">
+          <NovaSenhaView
+            linkExpirado={recuperacaoSenha === 'link-expirado'}
+            onVoltarLogin={() => {
+              limparHashRecuperacao();
+              setRecuperacaoSenha(null);
+              if (session) selecionarAba('agenda');
+              else abrirAcesso('login', 'paciente');
+            }}
+            onPedirNovoLink={() => {
+              limparHashRecuperacao();
+              setRecuperacaoSenha(null);
+              if (session) selecionarAba('agenda');
+              else abrirAcesso('esqueci', 'paciente');
+            }}
+          />
+        </main>
+      </div>
+    );
+  }
 
   if (fisioAguardando) {
     const recusada = statusAprovacao === 'recusado';
