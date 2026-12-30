@@ -3,7 +3,6 @@ import type { Session } from '@supabase/supabase-js';
 import {
   criarPostMural,
   excluirPostMural,
-  inscreverNewsletter,
   listarInscritosNewsletter,
   listarPostsMural,
   moderarPostMural,
@@ -14,10 +13,7 @@ import {
   type PublicoAlvoMural,
 } from '../services/clinicaService';
 import { supabase } from '../services/supabase';
-import type {
-  NewsletterInscrito,
-  PerfilNewsletter,
-} from '../types/clinica';
+import type { NewsletterInscrito } from '../types/clinica';
 
 const EMAIL_DEV = 'geovani.95.ga@gmail.com';
 
@@ -90,12 +86,11 @@ export function MuralView() {
   const inputFotoRef = useRef<HTMLInputElement | null>(null);
   const [moderandoId, setModerandoId] = useState<string | null>(null);
 
-  const [nomeNews, setNomeNews] = useState('');
-  const [contatoNews, setContatoNews] = useState('');
-  const [perfilNews, setPerfilNews] = useState<PerfilNewsletter>('Paciente');
+  // Inscritos antigos da newsletter: só leitura para o Dev. O formulário
+  // "Receber novidades" foi removido até existir envio de verdade; a tabela
+  // newsletter_inscritos continua existindo (nada foi apagado).
   const [inscritos, setInscritos] = useState<NewsletterInscrito[]>([]);
   const [carregandoInscritos, setCarregandoInscritos] = useState(false);
-  const [salvandoNews, setSalvandoNews] = useState(false);
 
   const [aviso, setAviso] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
@@ -385,39 +380,6 @@ export function MuralView() {
       );
     } finally {
       setModerandoId(null);
-    }
-  }
-
-  async function handleInscreverNewsletter(e: FormEvent) {
-    e.preventDefault();
-    if (!nomeNews.trim() || !contatoNews.trim()) return;
-
-    try {
-      setSalvandoNews(true);
-      setErro(null);
-      setAviso(null);
-
-      const novo = await inscreverNewsletter(
-        nomeNews,
-        contatoNews,
-        perfilNews,
-      );
-
-      if (ehDev && novo) {
-        setInscritos((atual) => [novo, ...atual]);
-      }
-
-      setAviso(
-        `Cadastro salvo com sucesso para ${nomeNews.trim()} (${perfilNews}).`,
-      );
-      setNomeNews('');
-      setContatoNews('');
-    } catch (err) {
-      setErro(
-        err instanceof Error ? err.message : 'Erro ao salvar inscrição.',
-      );
-    } finally {
-      setSalvandoNews(false);
     }
   }
 
@@ -895,61 +857,9 @@ export function MuralView() {
         )}
       </div>
 
-      {!ehFisioterapeuta && (
-      <div className="card" style={{ marginTop: '16px' }}>
-        <h3>Receber novidades</h3>
-        <form onSubmit={handleInscreverNewsletter} className="form-grid">
-          <div className="field">
-            <label htmlFor="news-nome">Nome</label>
-            <input
-              id="news-nome"
-              type="text"
-              value={nomeNews}
-              onChange={(e) => setNomeNews(e.target.value)}
-              placeholder="Nome completo"
-              required
-            />
-          </div>
-
-          <div className="field">
-            <label htmlFor="news-contato">E-mail ou WhatsApp</label>
-            <input
-              id="news-contato"
-              type="text"
-              value={contatoNews}
-              onChange={(e) => setContatoNews(e.target.value)}
-              placeholder="Ex.: nome@email.com ou (35) 99999-9999"
-              required
-            />
-          </div>
-
-          <div className="field">
-            <label htmlFor="news-perfil">Perfil</label>
-            <select
-              id="news-perfil"
-              value={perfilNews}
-              onChange={(e) =>
-                setPerfilNews(e.target.value as PerfilNewsletter)
-              }
-            >
-              <option value="Paciente">Paciente</option>
-              <option value="Fisioterapeuta">Fisioterapeuta</option>
-              <option value="Empresa">Empresa</option>
-            </select>
-          </div>
-
-          <div className="field">
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={salvandoNews}
-            >
-              {salvandoNews ? 'Salvando...' : 'Inscrever'}
-            </button>
-          </div>
-        </form>
-      </div>
-      )}
+      {/* Sem formulário "Receber novidades" por enquanto: ainda não há
+          envio de novidades, então não prometemos esse cadastro.
+          A tabela e os inscritos antigos seguem guardados. */}
 
       {ehDev && (
         <details className="card mur2-inscritos">

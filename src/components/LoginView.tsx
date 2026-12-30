@@ -1,8 +1,14 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { supabase } from '../services/supabase';
 import { listarFisioterapeutas } from '../services/clinicaService';
+import {
+  WHATSAPP_CLINICA_EXIBICAO,
+  urlWhatsAppAjudaAcesso,
+} from '../utils/contato';
+import { traduzirErro } from '../utils/erros';
+import { formatarWhatsApp, validarWhatsApp } from '../utils/whatsapp';
 
-type ModoAcesso = 'login' | 'cadastro';
+export type ModoAcesso = 'login' | 'cadastro' | 'esqueci';
 type TipoPerfilConta = 'paciente' | 'fisioterapeuta';
 
 interface FisioterapeutaOpcao {
@@ -12,7 +18,7 @@ interface FisioterapeutaOpcao {
   telefone: string | null;
 }
 
-function CampoSenha({
+export function CampoSenha({
   id,
   rotulo,
   valor,
@@ -50,7 +56,7 @@ function CampoSenha({
             right: '6px',
             top: '50%',
             transform: 'translateY(-50%)',
-            minHeight: '40px',
+            minHeight: '44px',
             padding: '6px 10px',
             border: 'none',
             borderRadius: '8px',
@@ -135,12 +141,29 @@ export function LoginView({
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!email.trim() || !senha) return;
+    if (!email.trim()) return;
+    if (modo !== 'esqueci' && !senha) return;
 
     try {
       setCarregando(true);
       setErro(null);
       setAvisoSucesso(null);
+
+      if (modo === 'esqueci') {
+        const { error } = await supabase.auth.resetPasswordForEmail(
+          email.trim(),
+          { redirectTo: window.location.origin },
+        );
+        if (error) {
+          setErro(traduzirErro(error, 'Não foi possível enviar o link agora.'));
+          return;
+        }
+        // Mensagem igual exista ou não o cadastro, para não expor e-mails.
+        setAvisoSucesso(
+          'Pronto! Se este e-mail tiver cadastro, enviamos um link para criar uma senha nova. Abra seu e-mail, toque no link e siga as instruções. O link vale por pouco tempo. Se não achar, olhe também a caixa de spam ou lixo eletrônico.',
+        );
+        return;
+      }
 
       if (modo === 'login') {
         const { error } = await supabase.auth.signInWithPassword({
@@ -149,11 +172,7 @@ export function LoginView({
         });
 
         if (error) {
-          setErro(
-            error.message === 'Invalid login credentials'
-              ? 'E-mail ou senha inválidos.'
-              : `Erro ao entrar: ${error.message}`,
-          );
+          setErro(traduzirErro(error, 'Não foi possível entrar agora.'));
         }
         return;
       }
@@ -168,8 +187,11 @@ export function LoginView({
         return;
       }
 
-      if (tipoPerfil === 'fisioterapeuta' && !telefone.trim()) {
-        setErro('Informe o WhatsApp para criar a conta de fisioterapeuta.');
+      const erroWhatsApp = validarWhatsApp(telefone, {
+        obrigatorio: tipoPerfil === 'fisioterapeuta',
+      });
+      if (erroWhatsApp) {
+        setErro(erroWhatsApp);
         return;
       }
 
@@ -214,7 +236,17 @@ export function LoginView({
       });
 
       if (error) {
-        setErro(`Erro ao criar conta: ${error.message}`);
+        setErro(traduzirErro(error, 'Não foi possível criar a conta agora.'));
+        return;
+      }
+
+      // Com confirmação de e-mail ligada, o Supabase não dá erro para
+      // e-mail repetido: devolve usuário sem identidades.
+      if (data.user && (data.user.identities?.length ?? 0) === 0) {
+        setErro(
+          'Este e-mail já tem cadastro. Faça login ou, se esqueceu a senha, toque em "Esqueci minha senha".',
+        );
+        setModo('login');
         return;
       }
 
@@ -276,11 +308,7 @@ export function LoginView({
         setConfirmarSenha('');
       }
     } catch (err) {
-      setErro(
-        err instanceof Error
-          ? err.message
-          : 'Falha inesperada ao processar a solicitação.',
-      );
+      setErro(traduzirErro(err, 'Falha inesperada ao processar a solicitação.'));
     } finally {
       setCarregando(false);
     }
@@ -323,6 +351,7 @@ export function LoginView({
           borderRadius: '16px',
         }}
       >
+        {modo !== 'esqueci' && (
         <div
           style={{
             display: 'grid',
@@ -386,6 +415,7 @@ export function LoginView({
             Cadastro
           </button>
         </div>
+        )}
 
         <h3
           style={{
@@ -394,8 +424,34 @@ export function LoginView({
             fontSize: '1.15rem',
           }}
         >
-          {modo === 'login' ? 'Bem-vindo' : 'Nova Conta'}
+          {modo === 'login'
+            ? 'Bem-vindo'
+            : modo === 'cadastro'
+              ? 'Nova Conta'
+              : 'Esqueci minha senha'}
         </h3>
+
+        {modo === 'esqueci' && (
+          <div
+            style={{
+              fontSize: '1rem',
+              lineHeight: 1.55,
+              marginBottom: '18px',
+            }}
+          >
+            <p style={{ margin: '0 0 10px' }}>
+              Não se preocupe, é simples:
+            </p>
+            <ol style={{ margin: 0, paddingLeft: '22px' }}>
+              <li>Digite abaixo o e-mail que você usa para entrar.</li>
+              <li>Toque no botão para receber o link.</li>
+              <li>
+                Abra seu e-mail, toque no link que enviamos e crie uma senha
+                nova.
+              </li>
+            </ol>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="form-grid">
           {modo === 'cadastro' && (
@@ -493,10 +549,13 @@ export function LoginView({
                   inputMode="tel"
                   autoComplete="tel"
                   value={telefone}
-                  onChange={(e) => setTelefone(e.target.value)}
+                  onChange={(e) => setTelefone(formatarWhatsApp(e.target.value))}
                   placeholder="(35) 9 9999-9999"
                   required={tipoPerfil === 'fisioterapeuta'}
                 />
+                <small style={{ color: 'var(--muted)', fontSize: '0.85rem' }}>
+                  Digite o DDD e o número completo, com o 9 na frente.
+                </small>
               </div>
             </>
           )}
@@ -513,6 +572,7 @@ export function LoginView({
             />
           </div>
 
+          {modo !== 'esqueci' && (
           <CampoSenha
             id="login-senha"
             rotulo="Senha"
@@ -520,6 +580,7 @@ export function LoginView({
             aoMudar={setSenha}
             autoComplete={modo === 'login' ? 'current-password' : 'new-password'}
           />
+          )}
 
           {modo === 'cadastro' && (
             <CampoSenha
@@ -542,10 +603,99 @@ export function LoginView({
                 ? 'Aguarde...'
                 : modo === 'login'
                   ? 'Entrar'
-                  : 'Cadastrar'}
+                  : modo === 'cadastro'
+                    ? 'Cadastrar'
+                    : 'Enviar link para meu e-mail'}
             </button>
           </div>
         </form>
+
+        {modo === 'login' && (
+          <button
+            type="button"
+            onClick={() => {
+              setModo('esqueci');
+              setErro(null);
+              setAvisoSucesso(null);
+            }}
+            style={{
+              display: 'block',
+              width: '100%',
+              minHeight: '48px',
+              marginTop: '10px',
+              padding: '10px',
+              border: 'none',
+              background: 'transparent',
+              color: 'var(--primary, #0f62fe)',
+              fontSize: '1rem',
+              fontWeight: 600,
+              textDecoration: 'underline',
+              cursor: 'pointer',
+            }}
+          >
+            Esqueci minha senha
+          </button>
+        )}
+
+        {modo === 'esqueci' && (
+          <>
+            <div
+              style={{
+                marginTop: '18px',
+                padding: '14px',
+                borderRadius: '12px',
+                backgroundColor: 'var(--bg, #f1f5f9)',
+                fontSize: '1rem',
+                lineHeight: 1.5,
+                textAlign: 'center',
+              }}
+            >
+              <p style={{ margin: '0 0 10px' }}>
+                Não conseguiu? Peça ajuda pelo WhatsApp da clínica:{' '}
+                <strong>{WHATSAPP_CLINICA_EXIBICAO}</strong>
+              </p>
+              <a
+                href={urlWhatsAppAjudaAcesso()}
+                target="_blank"
+                rel="noreferrer"
+                className="btn btn-primary"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  minHeight: '48px',
+                  textDecoration: 'none',
+                }}
+              >
+                Pedir ajuda no WhatsApp
+              </a>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setModo('login');
+                setErro(null);
+                setAvisoSucesso(null);
+              }}
+              style={{
+                display: 'block',
+                width: '100%',
+                minHeight: '48px',
+                marginTop: '10px',
+                padding: '10px',
+                border: 'none',
+                background: 'transparent',
+                color: 'var(--primary, #0f62fe)',
+                fontSize: '1rem',
+                fontWeight: 600,
+                textDecoration: 'underline',
+                cursor: 'pointer',
+              }}
+            >
+              Voltar para o login
+            </button>
+          </>
+        )}
 
         {onAcessarPublico && (
           <div
