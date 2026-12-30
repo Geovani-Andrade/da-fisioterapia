@@ -860,7 +860,7 @@ export function App() {
                     <span className="menu-card-icon"><IconeMenu nome="pacientes" /></span>
                     <span className="menu-card-texts">
                       <span className="menu-card-title">Meu perfil público</span>
-                      <span className="menu-card-desc">Foto, especialidades e onde já trabalhou</span>
+                      <span className="menu-card-desc">Foto, áreas de atuação e onde já trabalhou</span>
                     </span>
                   </button>
                 )}

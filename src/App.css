@@ -2903,3 +2903,25 @@ tr:last-child td {
 .mp2 .lp2-perfil-detalhe { flex-basis: 100%; display: grid; gap: 8px; }
 .mp2 .lp2-perfil-detalhe p { margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
 .lp2-avatar-foto { object-fit: cover; }
+
+/* Áreas de atuação — checkboxes do perfil e selos no cartão público */
+.mp2-areas { margin: 0; padding: 0; border: 0; min-width: 0; }
+.mp2-areas legend { padding: 0; font-weight: 700; font-size: 0.95rem; }
+.mp2-areas-dica { margin: 6px 0 10px; color: var(--muted); font-size: 0.88rem; line-height: 1.4; }
+.mp2-areas-lista { display: grid; gap: 8px; }
+@media (min-width: 560px) {
+  .mp2-areas-lista { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.mp2-area {
+  display: flex; gap: 10px; align-items: center; min-height: 48px;
+  padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px;
+  background: #fff; font-size: 0.95rem; line-height: 1.3; cursor: pointer;
+  box-sizing: border-box;
+}
+.mp2-area input { width: 22px; height: 22px; flex: none; margin: 0; accent-color: #15917b; }
+.mp2-area-marcada { border-color: #15917b; background: #e7f3ee; font-weight: 600; }
+.lp2-areas { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.lp2-area-chip {
+  padding: 4px 10px; border-radius: 999px; background: #e7f3ee;
+  color: #0b5a46 !important; font-size: 0.8rem; font-weight: 600; line-height: 1.35;
+}

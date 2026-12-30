@@ -4,6 +4,7 @@ import {
   salvarMeuPerfilPublico,
   type MeuPerfilPublico,
 } from '../services/clinicaService';
+import { AREAS_ATUACAO, chamadaDasAreas, separarAreas } from '../utils/areasAtuacao';
 
 const VAZIO: MeuPerfilPublico = {
   chamada: '', bio: '', especialidades: '', cidade: '',
@@ -33,10 +34,40 @@ export function MeuPerfilFisioView() {
     };
   }
 
+  const areasSelecionadas = separarAreas(perfil.especialidades);
+  // Áreas antigas digitadas à mão (fora da lista) continuam marcáveis,
+  // para a fisio poder manter ou desmarcar sem perder o que já tinha.
+  const areasAntigas = areasSelecionadas.filter(
+    (area) => !(AREAS_ATUACAO as readonly string[]).includes(area),
+  );
+
+  function alternarArea(area: string, marcada: boolean) {
+    const atuais = separarAreas(perfil.especialidades);
+    const areas = marcada
+      ? [...atuais, area]
+      : atuais.filter((a) => a !== area);
+    setPerfil((p) => ({
+      ...p,
+      especialidades: areas.join(', '),
+      chamada: chamadaDasAreas(areas),
+    }));
+  }
+
   async function salvar(publicado: boolean) {
+    const areas = separarAreas(perfil.especialidades);
+    if (publicado && areas.length === 0) {
+      setMensagem('');
+      setErro('Marque pelo menos uma área de atuação para publicar o perfil.');
+      return;
+    }
     setSalvando(true); setMensagem(''); setErro('');
     try {
-      const novo = { ...perfil, publicado };
+      const novo = {
+        ...perfil,
+        especialidades: areas.join(', '),
+        chamada: chamadaDasAreas(areas),
+        publicado,
+      };
       await salvarMeuPerfilPublico(novo);
       setPerfil(novo);
       setMensagem(publicado
@@ -59,8 +90,28 @@ export function MeuPerfilFisioView() {
       {mensagem && <p className="mp2-msg" role="status">{mensagem}</p>}
       {erro && <p className="mp2-msg mp2-msg-erro" role="alert">{erro}</p>}
       <form className="mp2-form" onSubmit={(e) => { e.preventDefault(); void salvar(perfil.publicado); }}>
-        <label className="mp2-campo"><span>Chamada curta</span><input {...campo('chamada')} placeholder="Ex.: Fisioterapia neurológica e Pilates" /></label>
-        <label className="mp2-campo"><span>Especialidades</span><input {...campo('especialidades')} placeholder="Ex.: Neurológica, ortopedia, domiciliar" /></label>
+        <fieldset className="mp2-areas">
+          <legend>Área de atuação</legend>
+          <p className="mp2-areas-dica">
+            Marque todas as que você atende. A primeira marcada aparece em
+            destaque no seu cartão.
+          </p>
+          <div className="mp2-areas-lista">
+            {[...AREAS_ATUACAO, ...areasAntigas].map((area) => {
+              const marcada = areasSelecionadas.includes(area);
+              return (
+                <label key={area} className={`mp2-area${marcada ? ' mp2-area-marcada' : ''}`}>
+                  <input
+                    type="checkbox"
+                    checked={marcada}
+                    onChange={(e) => alternarArea(area, e.target.checked)}
+                  />
+                  <span>{area}</span>
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
         <label className="mp2-campo"><span>Cidade</span><input {...campo('cidade')} placeholder="Ex.: Itajubá/MG" /></label>
         <label className="mp2-campo"><span>Anos de experiência</span><input {...campo('anos_experiencia')} inputMode="numeric" placeholder="Ex.: 8" /></label>
         <label className="mp2-campo"><span>Sobre você</span><textarea {...campo('bio')} rows={4} placeholder="Conte sua trajetória em poucas linhas, sem prometer resultado." /></label>
@@ -93,9 +144,18 @@ export function MeuPerfilFisioView() {
           : <span className="lp2-avatar" aria-hidden="true">F</span>}
         <div className="lp2-fisio-info">
           <strong>Seu nome</strong>
-          <span>{perfil.chamada || 'Fisioterapeuta'}</span>
-          {(perfil.especialidades || perfil.cidade) && (
-            <span>{[perfil.especialidades, perfil.cidade].filter(Boolean).join(' · ')}</span>
+          <span>
+            {areasSelecionadas.length > 0
+              ? 'Fisioterapeuta'
+              : perfil.chamada || 'Fisioterapeuta'}
+            {perfil.cidade ? ` · ${perfil.cidade}` : ''}
+          </span>
+          {areasSelecionadas.length > 0 && (
+            <span className="lp2-areas">
+              {areasSelecionadas.map((area) => (
+                <span key={area} className="lp2-area-chip">{area}</span>
+              ))}
+            </span>
           )}
         </div>
         <div className="lp2-perfil-detalhe">

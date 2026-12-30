@@ -6,6 +6,7 @@ import {
   type PerfilPublicoFisio,
 } from '../services/clinicaService';
 import { urlWhatsAppGeovani } from '../utils/contato';
+import { separarAreas } from '../utils/areasAtuacao';
 
 interface LandingViewProps {
   estaLogado: boolean;
@@ -193,6 +194,7 @@ export function LandingView({
         <div className="lp2-fisios">
           {fisios.map((fisio) => {
             const perfil = perfis[fisio.id];
+            const areas = separarAreas(perfil?.especialidades);
             const aberto = perfilAberto === fisio.id;
             return (
             <article key={fisio.id} className="lp2-fisio-card">
@@ -206,11 +208,18 @@ export function LandingView({
               <div className="lp2-fisio-info">
                 <strong>{formatarNome(fisio.nome)}</strong>
                 <span>
-                  {perfil?.chamada || 'Fisioterapeuta'}
+                  {areas.length > 0
+                    ? 'Fisioterapeuta'
+                    : perfil?.chamada || 'Fisioterapeuta'}
                   {(perfil?.crefito || fisio.crefito) ? ` · CREFITO ${perfil?.crefito || fisio.crefito}` : ''}
+                  {perfil?.cidade ? ` · ${perfil.cidade}` : ''}
                 </span>
-                {(perfil?.especialidades || perfil?.cidade) && (
-                  <span>{[perfil.especialidades, perfil.cidade].filter(Boolean).join(' · ')}</span>
+                {areas.length > 0 && (
+                  <span className="lp2-areas">
+                    {areas.map((area) => (
+                      <span key={area} className="lp2-area-chip">{area}</span>
+                    ))}
+                  </span>
                 )}
               </div>
               {perfil && (
