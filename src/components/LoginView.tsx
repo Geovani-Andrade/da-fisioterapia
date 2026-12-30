@@ -12,6 +12,62 @@ interface FisioterapeutaOpcao {
   telefone: string | null;
 }
 
+function CampoSenha({
+  id,
+  rotulo,
+  valor,
+  aoMudar,
+  autoComplete,
+}: {
+  id: string;
+  rotulo: string;
+  valor: string;
+  aoMudar: (valor: string) => void;
+  autoComplete: string;
+}) {
+  const [mostrar, setMostrar] = useState(false);
+  return (
+    <div className="field field-full">
+      <label htmlFor={id}>{rotulo}</label>
+      <div style={{ position: 'relative' }}>
+        <input
+          id={id}
+          type={mostrar ? 'text' : 'password'}
+          value={valor}
+          onChange={(e) => aoMudar(e.target.value)}
+          placeholder={rotulo}
+          autoComplete={autoComplete}
+          required
+          style={{ width: '100%', paddingRight: '92px', boxSizing: 'border-box' }}
+        />
+        <button
+          type="button"
+          onClick={() => setMostrar((atual) => !atual)}
+          aria-label={mostrar ? `Ocultar ${rotulo.toLowerCase()}` : `Mostrar ${rotulo.toLowerCase()}`}
+          aria-pressed={mostrar}
+          style={{
+            position: 'absolute',
+            right: '6px',
+            top: '50%',
+            transform: 'translateY(-50%)',
+            minHeight: '40px',
+            padding: '6px 10px',
+            border: 'none',
+            borderRadius: '8px',
+            background: 'transparent',
+            color: 'var(--primary, #0f62fe)',
+            fontSize: '0.9rem',
+            fontWeight: 600,
+            cursor: 'pointer',
+          }}
+        >
+          {mostrar ? 'Ocultar' : 'Mostrar'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 interface LoginViewProps {
   onAcessarPublico?: () => void;
   modoInicial?: ModoAcesso;
@@ -37,6 +93,7 @@ export function LoginView({
   const [telefone, setTelefone] = useState('');
   const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
+  const [confirmarSenha, setConfirmarSenha] = useState('');
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [avisoSucesso, setAvisoSucesso] = useState<string | null>(null);
@@ -112,12 +169,19 @@ export function LoginView({
       }
 
       if (tipoPerfil === 'fisioterapeuta' && !telefone.trim()) {
-        setErro('Informe o telefone/WhatsApp para criar a conta de fisioterapeuta.');
+        setErro('Informe o WhatsApp para criar a conta de fisioterapeuta.');
         return;
       }
 
       if (senha.length < 6) {
         setErro('A senha deve ter pelo menos 6 caracteres.');
+        return;
+      }
+
+      if (senha !== confirmarSenha) {
+        setErro(
+          'As senhas não conferem. Confira a senha e a confirmação e tente de novo.',
+        );
         return;
       }
 
@@ -185,18 +249,18 @@ export function LoginView({
 
       if (tipoPerfil === 'fisioterapeuta') {
         setAvisoSucesso(
-          data.session
-            ? 'Cadastro recebido! Você entra após a aprovação da Viver Melhor Fisioterapia.'
-            : 'Cadastro recebido! Verifique seu e-mail para confirmar a conta. Você entra após a aprovação da Viver Melhor Fisioterapia.',
+          'Cadastro recebido! Você entra após a aprovação da Viver Melhor Fisioterapia.',
         );
         setModo('login');
         setSenha('');
+        setConfirmarSenha('');
       } else if (!data.session) {
         setAvisoSucesso(
-          'Conta criada com sucesso! Verifique seu e-mail para confirmar o cadastro e depois faça login.',
+          'Conta criada com sucesso! Agora faça login com seu e-mail e sua senha.',
         );
         setModo('login');
         setSenha('');
+        setConfirmarSenha('');
       }
     } catch (err) {
       setErro(
@@ -409,17 +473,15 @@ export function LoginView({
               )}
 
               <div className="field field-full">
-                <label htmlFor="cadastro-telefone">Telefone</label>
+                <label htmlFor="cadastro-telefone">WhatsApp</label>
                 <input
                   id="cadastro-telefone"
                   type="tel"
+                  inputMode="tel"
+                  autoComplete="tel"
                   value={telefone}
                   onChange={(e) => setTelefone(e.target.value)}
-                  placeholder={
-                    tipoPerfil === 'fisioterapeuta'
-                      ? 'Telefone/WhatsApp'
-                      : 'Telefone'
-                  }
+                  placeholder="(35) 9 9999-9999"
                   required={tipoPerfil === 'fisioterapeuta'}
                 />
               </div>
@@ -438,17 +500,23 @@ export function LoginView({
             />
           </div>
 
-          <div className="field field-full">
-            <label htmlFor="login-senha">Senha</label>
-            <input
-              id="login-senha"
-              type="password"
-              value={senha}
-              onChange={(e) => setSenha(e.target.value)}
-              placeholder="Senha"
-              required
+          <CampoSenha
+            id="login-senha"
+            rotulo="Senha"
+            valor={senha}
+            aoMudar={setSenha}
+            autoComplete={modo === 'login' ? 'current-password' : 'new-password'}
+          />
+
+          {modo === 'cadastro' && (
+            <CampoSenha
+              id="cadastro-confirmar-senha"
+              rotulo="Confirmar senha"
+              valor={confirmarSenha}
+              aoMudar={setConfirmarSenha}
+              autoComplete="new-password"
             />
-          </div>
+          )}
 
           <div className="field field-full" style={{ marginTop: '6px' }}>
             <button
