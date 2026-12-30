@@ -2871,3 +2871,7 @@ tr:last-child td {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+.lp2-avatar-foto { object-fit: cover; }
+.lp2-perfil-detalhe { flex-basis: 100%; text-align: left; font-size: .9rem; }
+.lp2-perfil-detalhe p { margin: 6px 0; }

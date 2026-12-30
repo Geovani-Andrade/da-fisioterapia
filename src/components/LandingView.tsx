@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import {
   listarFisioterapeutas,
+  listarPerfisPublicos,
   type FisioterapeutaOpcao,
+  type PerfilPublicoFisio,
 } from '../services/clinicaService';
 import { urlWhatsAppGeovani } from '../utils/contato';
 
@@ -47,13 +49,17 @@ export function LandingView({
   onVoltarSistema,
 }: LandingViewProps) {
   const [fisios, setFisios] = useState<FisioterapeutaOpcao[]>([]);
+  const [perfis, setPerfis] = useState<Record<string, PerfilPublicoFisio>>({});
+  const [perfilAberto, setPerfilAberto] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(true);
 
   useEffect(() => {
     let ativo = true;
-    listarFisioterapeutas()
-      .then((lista) => {
-        if (ativo) setFisios(lista);
+    Promise.all([listarFisioterapeutas(), listarPerfisPublicos()])
+      .then(([lista, publicos]) => {
+        if (!ativo) return;
+        setFisios(lista);
+        setPerfis(Object.fromEntries(publicos.map((pp) => [pp.fisio_id, pp])));
       })
       .catch(() => {
         if (ativo) setFisios([]);
@@ -185,18 +191,33 @@ export function LandingView({
         </p>
       ) : (
         <div className="lp2-fisios">
-          {fisios.map((fisio) => (
+          {fisios.map((fisio) => {
+            const perfil = perfis[fisio.id];
+            const aberto = perfilAberto === fisio.id;
+            return (
             <article key={fisio.id} className="lp2-fisio-card">
-              <span className="lp2-avatar" aria-hidden="true">
-                {iniciais(fisio.nome)}
-              </span>
+              {perfil?.foto_url ? (
+                <img className="lp2-avatar lp2-avatar-foto" src={perfil.foto_url} alt="" />
+              ) : (
+                <span className="lp2-avatar" aria-hidden="true">
+                  {iniciais(fisio.nome)}
+                </span>
+              )}
               <div className="lp2-fisio-info">
                 <strong>{formatarNome(fisio.nome)}</strong>
                 <span>
-                  Fisioterapeuta
-                  {fisio.crefito ? ` · CREFITO ${fisio.crefito}` : ''}
+                  {perfil?.chamada || 'Fisioterapeuta'}
+                  {(perfil?.crefito || fisio.crefito) ? ` · CREFITO ${perfil?.crefito || fisio.crefito}` : ''}
                 </span>
+                {(perfil?.especialidades || perfil?.cidade) && (
+                  <span>{[perfil.especialidades, perfil.cidade].filter(Boolean).join(' · ')}</span>
+                )}
               </div>
+              {perfil && (
+                <button type="button" className="lp2-fisio-btn" onClick={() => setPerfilAberto(aberto ? null : fisio.id)}>
+                  {aberto ? 'Fechar' : 'Ver perfil'}
+                </button>
+              )}
               {!estaLogado && (
                 <button
                   type="button"
@@ -206,8 +227,22 @@ export function LandingView({
                   Quero ser paciente
                 </button>
               )}
+              {perfil && aberto && (
+                <div className="lp2-perfil-detalhe">
+                  {perfil.bio && <p>{perfil.bio}</p>}
+                  {perfil.anos_experiencia != null && <p><strong>Experiência:</strong> {perfil.anos_experiencia} anos</p>}
+                  {perfil.formacao && <p><strong>Formação:</strong> {perfil.formacao}</p>}
+                  {perfil.locais_trabalho && <p><strong>Onde já trabalhou:</strong> {perfil.locais_trabalho}</p>}
+                  {perfil.telefone && (
+                    <a className="lp2-fisio-btn" href={`https://wa.me/55${perfil.telefone.replace(/\D/g, '').replace(/^55/, '')}`} target="_blank" rel="noreferrer">
+                      WhatsApp
+                    </a>
+                  )}
+                </div>
+              )}
             </article>
-          ))}
+            );
+          })}
         </div>
       )}
 

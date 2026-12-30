@@ -7,6 +7,7 @@ import { listarFisiosPendentes } from './services/clinicaService';
 import { LandingView } from './components/LandingView';
 import { LoginView } from './components/LoginView';
 import { MinhaNotaView } from './components/MinhaNotaView';
+import { MeuPerfilFisioView } from './components/MeuPerfilFisioView';
 import { MuralView } from './components/MuralView';
 import { NotasFiscaisView } from './components/NotasFiscaisView';
 import { PacientesView } from './components/PacientesView';
@@ -26,6 +27,7 @@ type AbaAtiva =
   | 'notas_fiscais'
   | 'minha_nota'
   | 'fisios_pendentes'
+  | 'meu_perfil'
   | 'login';
 
 type TipoPerfilUsuario = 'paciente' | 'fisioterapeuta' | 'dev';
@@ -90,6 +92,7 @@ const TITULOS_ABAS: Record<AbaAtiva, string> = {
   notas_fiscais: 'Notas Fiscais',
   minha_nota: 'Nota Fiscal',
   fisios_pendentes: 'Fisioterapeutas aguardando aprovação',
+  meu_perfil: 'Meu perfil público',
   login: 'Entrar',
 };
 
@@ -104,6 +107,7 @@ const TODAS_ABAS: AbaAtiva[] = [
   'notas_fiscais',
   'minha_nota',
   'fisios_pendentes',
+  'meu_perfil',
   'login',
 ];
 
@@ -129,6 +133,7 @@ const ABAS_COM_TITULO_PROPRIO: AbaAtiva[] = [
   'mural',
   'minha_nota',
   'fisios_pendentes',
+  'meu_perfil',
 ];
 const BREAKPOINT_MOBILE = 820;
 
@@ -863,6 +868,20 @@ export function App() {
                     </span>
                   </button>
                 ))}
+                {ehFisioterapeuta && (
+                  <button
+                    type="button"
+                    className={`tab-btn menu-card menu-card-wide ${abaAtiva === 'meu_perfil' ? 'active' : ''}`}
+                    onClick={() => selecionarAba('meu_perfil')}
+                    disabled={!isMobile && abaAtiva === 'meu_perfil'}
+                  >
+                    <span className="menu-card-icon"><IconeMenu nome="pacientes" /></span>
+                    <span className="menu-card-texts">
+                      <span className="menu-card-title">Meu perfil público</span>
+                      <span className="menu-card-desc">Foto, especialidades e onde já trabalhou</span>
+                    </span>
+                  </button>
+                )}
                 {podeVerFilaFisios && (
                   <button
                     type="button"
@@ -1053,6 +1072,7 @@ export function App() {
               {abaAtiva === 'mural' && <MuralView />}
               {abaAtiva === 'whatsapp' && ehFisioterapeuta && <WhatsAppView />}
               {abaAtiva === 'notas_fiscais' && ehFisioterapeuta && <NotasFiscaisView />}
+              {abaAtiva === 'meu_perfil' && ehFisioterapeuta && <MeuPerfilFisioView />}
               {abaAtiva === 'fisios_pendentes' && podeVerFilaFisios && (
                 <FisiosPendentesView
                   onMudou={() => setRecarregarFilaTick((t) => t + 1)}
