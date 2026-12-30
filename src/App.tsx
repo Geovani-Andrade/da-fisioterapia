@@ -52,7 +52,7 @@ interface ResumoDia {
 }
 
 type IconeNome =
-  | 'agenda' | 'pacientes' | 'financeiro' | 'notas' | 'telegram'
+  | 'agenda' | 'pacientes' | 'financeiro' | 'notas'
   | 'whatsapp' | 'simulador' | 'mural' | 'inicio' | 'busca';
 
 function IconeMenu({ nome }: { nome: IconeNome }) {
@@ -61,7 +61,6 @@ function IconeMenu({ nome }: { nome: IconeNome }) {
     pacientes: (<><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5M16 5a3.5 3.5 0 0 1 0 7M17.5 15.3c2 .6 3.5 2.2 4 4.7" /></>),
     financeiro: (<><path d="M4 19V5" /><path d="M4 15c3-2 5 1 8-1s5 1 8-1V5c-3 2-5-1-8 1S7 5 4 7" /></>),
     notas: (<><path d="M6 3h9l4 4v14H6z" /><path d="M15 3v4h4M9 12h6M9 16h6" /></>),
-    telegram: (<path d="M21 4 3 11l6 2 2 6 3-4 5 4z" />),
     whatsapp: (<path d="M21 12a9 9 0 1 1-4-7.5L21 4l-1 4a9 9 0 0 1 1 4z" />),
     simulador: (<><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 7h6M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01" /></>),
     mural: (<><path d="M5 4h14v16H5z" /><path d="M9 8h6M9 12h6" /></>),
@@ -77,7 +76,6 @@ function IconeMenu({ nome }: { nome: IconeNome }) {
 }
 
 const EMAIL_DEV = 'geovani.95.ga@gmail.com';
-const TELEGRAM_BOT_URL = 'https://t.me/dafisioterapia_bot';
 const CHAVE_ABA_STORAGE = 'da_fisio_aba_ativa_v1';
 const CHAVE_MENU_MOBILE_STORAGE = 'da_fisio_menu_mobile_v1';
 
@@ -120,7 +118,6 @@ const ABAS_FISIOTERAPEUTA: AbaAtiva[] = [
 
 const ABAS_PACIENTE: AbaAtiva[] = ['agenda', 'minha_nota', 'mural'];
 const ABAS_COM_BUSCA: AbaAtiva[] = ['agenda', 'financeiro'];
-const ABAS_COM_TELEGRAM: AbaAtiva[] = ['agenda', 'whatsapp'];
 const ABAS_COM_TITULO_PROPRIO: AbaAtiva[] = [
   'inicio',
   'agenda',
@@ -671,7 +668,11 @@ export function App() {
   }
 
   return (
-    <div className="app-shell">
+    <div
+      className={`app-shell${
+        !estaLogado && abaAtiva === 'inicio' ? ' app-shell-landing-publica' : ''
+      }`}
+    >
       {mostrarMenu && (
         <aside className="sidebar">
           <div className="sidebar-header">
@@ -776,24 +777,15 @@ export function App() {
                 <div style={{ marginTop: '6px', fontSize: '0.86rem' }}>
                   <div>{contatoFisio.nome}</div>
                   <div style={{ marginTop: '8px', display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                    <a
-                      href={TELEGRAM_BOT_URL}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="btn btn-primary"
-                      style={{ textDecoration: 'none', width: 'auto' }}
-                    >
-                      Agendar no Telegram
-                    </a>
                     {numeroFisioLimpo && (
                       <a
                         href={`https://wa.me/${numeroFisioLimpo}`}
                         target="_blank"
                         rel="noreferrer"
-                        className="btn"
-                        style={{ textDecoration: 'none' }}
+                        className="btn btn-primary"
+                        style={{ textDecoration: 'none', width: 'auto' }}
                       >
-                        WhatsApp (Social)
+                        WhatsApp da sua fisioterapeuta
                       </a>
                     )}
                   </div>
@@ -835,22 +827,6 @@ export function App() {
                 ))}
 
                 <span className="menu-section">Comunicação</span>
-                <a
-                  href={TELEGRAM_BOT_URL}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="tab-btn menu-card menu-card-wide"
-                  style={{ textDecoration: 'none' }}
-                >
-                  <span className="menu-card-icon"><IconeMenu nome="telegram" /></span>
-                  <span className="menu-card-texts">
-                    <span className="menu-card-title">Telegram</span>
-                    <span className="menu-card-desc">Comandos, confirmações e avisos</span>
-                  </span>
-                  {ehFisioterapeuta && resumoDia.pendentes > 0 && (
-                    <span className="menu-badge">{resumoDia.pendentes} pendente{resumoDia.pendentes > 1 ? 's' : ''}</span>
-                  )}
-                </a>
                 <button
                   type="button"
                   className={`tab-btn menu-card menu-card-wide ${abaAtiva === 'whatsapp' ? 'active' : ''}`}
@@ -860,7 +836,7 @@ export function App() {
                   <span className="menu-card-icon"><IconeMenu nome="whatsapp" /></span>
                   <span className="menu-card-texts">
                     <span className="menu-card-title">WhatsApp</span>
-                    <span className="menu-card-desc">Solicitações e confirmações</span>
+                    <span className="menu-card-desc">Solicitações, lembretes e confirmações</span>
                   </span>
                   {ehFisioterapeuta && resumoDia.pendentes > 0 && (
                     <span className="menu-badge">{resumoDia.pendentes} pendente{resumoDia.pendentes > 1 ? 's' : ''}</span>
@@ -1011,40 +987,25 @@ export function App() {
                   ← Voltar
                 </button>
               )}
-              {!(isMobile && ABAS_COM_TITULO_PROPRIO.includes(abaAtiva)) && (
+              {!ABAS_COM_TITULO_PROPRIO.includes(abaAtiva) && (
                 <strong style={{ fontSize: '1rem' }}>{TITULOS_ABAS[abaAtiva]}</strong>
               )}
             </div>
 
-            {ehFisioterapeuta &&
-              (ABAS_COM_BUSCA.includes(abaAtiva) ||
-                ABAS_COM_TELEGRAM.includes(abaAtiva)) && (
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                  {ABAS_COM_BUSCA.includes(abaAtiva) && (
-                    <button
-                      type="button"
-                      className="btn"
-                      onClick={() => {
-                        setTermoBusca('');
-                        setBuscaAberta(true);
-                      }}
-                    >
-                      Buscar paciente
-                    </button>
-                  )}
-                  {ABAS_COM_TELEGRAM.includes(abaAtiva) && (
-                    <a
-                      href={TELEGRAM_BOT_URL}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="btn btn-primary"
-                      style={{ textDecoration: 'none', width: 'auto' }}
-                    >
-                      Telegram Bot
-                    </a>
-                  )}
-                </div>
-              )}
+            {ehFisioterapeuta && ABAS_COM_BUSCA.includes(abaAtiva) && (
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    setTermoBusca('');
+                    setBuscaAberta(true);
+                  }}
+                >
+                  Buscar paciente
+                </button>
+              </div>
+            )}
           </div>
 
           {carregandoSessao ? (
