@@ -2875,3 +2875,31 @@ tr:last-child td {
 .lp2-avatar-foto { object-fit: cover; }
 .lp2-perfil-detalhe { flex-basis: 100%; text-align: left; font-size: .9rem; }
 .lp2-perfil-detalhe p { margin: 6px 0; }
+
+/* Meu perfil público — formulário empilhado, label acima do campo */
+.mp2 { max-width: 640px; }
+.mp2-titulo { margin: 0 0 6px; }
+.mp2-sub { margin: 0 0 18px; color: var(--muted); font-size: 0.95rem; line-height: 1.45; }
+.mp2-msg { margin: 0 0 14px; padding: 12px 14px; border-radius: 12px; background: #e7f3ee; color: #0b5a46; font-size: 0.92rem; }
+.mp2-msg-erro { background: #fdecea; color: #8c2b1f; }
+.mp2-form { display: grid; gap: 16px; }
+.mp2-campo { display: grid; gap: 6px; min-width: 0; }
+.mp2-campo > span { font-weight: 700; font-size: 0.95rem; }
+.mp2-campo input,
+.mp2-campo textarea {
+  width: 100%; min-width: 0; box-sizing: border-box;
+  padding: 13px 14px; border: 1px solid var(--border); border-radius: 12px;
+  background: #fff; color: var(--text); font: inherit; font-size: 1rem;
+}
+.mp2-campo textarea { resize: vertical; line-height: 1.45; }
+.mp2-campo input:focus,
+.mp2-campo textarea:focus { outline: 2px solid #15917b; outline-offset: 1px; border-color: transparent; }
+.mp2-check { display: flex; gap: 10px; align-items: center; font-size: 0.95rem; cursor: pointer; }
+.mp2-check input { width: 22px; height: 22px; flex: none; accent-color: #15917b; }
+.mp2-acoes { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
+.mp2-acoes .btn { flex: 1 1 160px; min-height: 52px; }
+.mp2-previa-titulo { margin: 28px 0 12px; }
+.mp2 .lp2-fisio-card { width: 100%; box-sizing: border-box; }
+.mp2 .lp2-perfil-detalhe { flex-basis: 100%; display: grid; gap: 8px; }
+.mp2 .lp2-perfil-detalhe p { margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
+.lp2-avatar-foto { object-fit: cover; }

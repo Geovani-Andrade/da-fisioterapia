@@ -50,29 +50,29 @@ export function MeuPerfilFisioView() {
   if (carregando) return <p className="lp2-vazio">Carregando seu perfil…</p>;
 
   return (
-    <section>
-      <h2>Meu perfil público</h2>
-      <p className="lp2-sub">
+    <section className="mp2">
+      <h2 className="mp2-titulo">Meu perfil público</h2>
+      <p className="mp2-sub">
         É o cartão que o paciente vê na página de entrada ao escolher a
         fisioterapeuta. {perfil.publicado ? 'Publicado.' : 'Ainda não publicado.'}
       </p>
-      {mensagem && <p role="status">{mensagem}</p>}
-      {erro && <p role="alert">{erro}</p>}
-      <form onSubmit={(e) => { e.preventDefault(); void salvar(perfil.publicado); }}>
-        <label>Chamada curta<input {...campo('chamada')} placeholder="Ex.: Fisioterapia neurológica e Pilates" /></label>
-        <label>Especialidades<input {...campo('especialidades')} placeholder="Ex.: Neurológica, ortopedia, domiciliar" /></label>
-        <label>Cidade<input {...campo('cidade')} placeholder="Ex.: Itajubá/MG" /></label>
-        <label>Anos de experiência<input {...campo('anos_experiencia')} inputMode="numeric" placeholder="Ex.: 8" /></label>
-        <label>Sobre você<textarea {...campo('bio')} rows={4} placeholder="Conte sua trajetória em poucas linhas, sem prometer resultado." /></label>
-        <label>Formação<textarea {...campo('formacao')} rows={3} placeholder="Graduação, pós, cursos" /></label>
-        <label>Onde já trabalhou<textarea {...campo('locais_trabalho')} rows={3} placeholder="Clínicas, hospitais, home care" /></label>
-        <label>Foto (link da imagem)<input {...campo('foto_url')} placeholder="https://…" /></label>
-        <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+      {mensagem && <p className="mp2-msg" role="status">{mensagem}</p>}
+      {erro && <p className="mp2-msg mp2-msg-erro" role="alert">{erro}</p>}
+      <form className="mp2-form" onSubmit={(e) => { e.preventDefault(); void salvar(perfil.publicado); }}>
+        <label className="mp2-campo"><span>Chamada curta</span><input {...campo('chamada')} placeholder="Ex.: Fisioterapia neurológica e Pilates" /></label>
+        <label className="mp2-campo"><span>Especialidades</span><input {...campo('especialidades')} placeholder="Ex.: Neurológica, ortopedia, domiciliar" /></label>
+        <label className="mp2-campo"><span>Cidade</span><input {...campo('cidade')} placeholder="Ex.: Itajubá/MG" /></label>
+        <label className="mp2-campo"><span>Anos de experiência</span><input {...campo('anos_experiencia')} inputMode="numeric" placeholder="Ex.: 8" /></label>
+        <label className="mp2-campo"><span>Sobre você</span><textarea {...campo('bio')} rows={4} placeholder="Conte sua trajetória em poucas linhas, sem prometer resultado." /></label>
+        <label className="mp2-campo"><span>Formação</span><textarea {...campo('formacao')} rows={3} placeholder="Graduação, pós, cursos" /></label>
+        <label className="mp2-campo"><span>Onde já trabalhou</span><textarea {...campo('locais_trabalho')} rows={3} placeholder="Clínicas, hospitais, home care" /></label>
+        <label className="mp2-campo"><span>Foto (link da imagem)</span><input {...campo('foto_url')} placeholder="https://…" /></label>
+        <label className="mp2-check">
           <input type="checkbox" checked={perfil.exibir_whatsapp}
             onChange={(e) => setPerfil((p) => ({ ...p, exibir_whatsapp: e.target.checked }))} />
           Mostrar meu WhatsApp no perfil
         </label>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+        <div className="mp2-acoes">
           <button type="submit" className="btn" disabled={salvando}>Salvar rascunho</button>
           {perfil.publicado ? (
             <button type="button" className="btn" disabled={salvando} onClick={() => void salvar(false)}>
@@ -86,7 +86,7 @@ export function MeuPerfilFisioView() {
         </div>
       </form>
 
-      <h3>Como o paciente vê</h3>
+      <h3 className="mp2-previa-titulo">Como o paciente vê</h3>
       <article className="lp2-fisio-card">
         {perfil.foto_url
           ? <img className="lp2-avatar lp2-avatar-foto" src={perfil.foto_url} alt="" />

@@ -850,11 +850,27 @@ export function App() {
                   )}
                 </button>
 
+                {ehFisioterapeuta && (
+                  <button
+                    type="button"
+                    className={`tab-btn menu-card menu-card-wide ${abaAtiva === 'meu_perfil' ? 'active' : ''}`}
+                    onClick={() => selecionarAba('meu_perfil')}
+                    disabled={!isMobile && abaAtiva === 'meu_perfil'}
+                  >
+                    <span className="menu-card-icon"><IconeMenu nome="pacientes" /></span>
+                    <span className="menu-card-texts">
+                      <span className="menu-card-title">Meu perfil público</span>
+                      <span className="menu-card-desc">Foto, especialidades e onde já trabalhou</span>
+                    </span>
+                  </button>
+                )}
                 <span className="menu-section">Gestão</span>
                 {([
-                  { aba: 'tributario', icone: 'simulador', titulo: 'Simulador PF x PJ', desc: 'Comparativo tributário' },
                   { aba: 'mural', icone: 'mural', titulo: 'Mural', desc: 'Notícias, avisos e fotos' },
-                  { aba: 'inicio', icone: 'inicio', titulo: 'Página de entrada', desc: 'Como o público vê o site' },
+                  ...(contaRealEhDev
+                    ? [{ aba: 'inicio', icone: 'inicio', titulo: 'Página de entrada', desc: 'Como o público vê o site' } as const]
+                    : []),
+                  { aba: 'tributario', icone: 'simulador', titulo: 'Simulador PF x PJ', desc: 'Comparativo tributário' },
                 ] as const).map((item) => (
                   <button
                     key={item.aba}
@@ -870,20 +886,6 @@ export function App() {
                     </span>
                   </button>
                 ))}
-                {ehFisioterapeuta && (
-                  <button
-                    type="button"
-                    className={`tab-btn menu-card menu-card-wide ${abaAtiva === 'meu_perfil' ? 'active' : ''}`}
-                    onClick={() => selecionarAba('meu_perfil')}
-                    disabled={!isMobile && abaAtiva === 'meu_perfil'}
-                  >
-                    <span className="menu-card-icon"><IconeMenu nome="pacientes" /></span>
-                    <span className="menu-card-texts">
-                      <span className="menu-card-title">Meu perfil público</span>
-                      <span className="menu-card-desc">Foto, especialidades e onde já trabalhou</span>
-                    </span>
-                  </button>
-                )}
                 {podeVerFilaFisios && (
                   <button
                     type="button"
@@ -941,16 +943,6 @@ export function App() {
                   <span className="menu-card-icon"><IconeMenu nome="mural" /></span>
                   <span className="menu-card-title">Mural</span>
                   <span className="menu-card-desc">Notícias, avisos e fotos</span>
-                </button>
-                <button
-                  type="button"
-                  className={`tab-btn menu-card ${abaAtiva === 'inicio' ? 'active' : ''}`}
-                  onClick={() => selecionarAba('inicio')}
-                  disabled={!isMobile && abaAtiva === 'inicio'}
-                >
-                  <span className="menu-card-icon"><IconeMenu nome="inicio" /></span>
-                  <span className="menu-card-title">Página de entrada</span>
-                  <span className="menu-card-desc">Como o público vê o site</span>
                 </button>
               </>
             )}
