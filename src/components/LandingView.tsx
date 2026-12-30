@@ -46,6 +46,33 @@ function formatarNome(nome: string): string {
 // Página de entrada pública (só para quem chega deslogado; logado pode
 // visitar pelo menu). Não muda o sistema de quem já usa: agenda, pacientes
 // e o resto continuam exatamente como estavam.
+function IconeWhatsApp() {
+  return (
+    <svg className="lp2-rodape-icone" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm5.2 14.2c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.4-.7-2.9-1.2-4.7-4.1-4.9-4.3-.1-.2-1.1-1.5-1.1-2.9s.7-2 1-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.9 2.1c.1.2.1.4 0 .6l-.4.6-.4.5c-.1.1-.3.3-.1.6.2.3.8 1.4 1.8 2.2 1.2 1.1 2.3 1.5 2.6 1.6.3.1.5.1.7-.1l1-1.2c.2-.3.4-.2.7-.1l2.1 1c.3.2.5.3.6.4 0 .1 0 .7-.2 1.3Z"/>
+    </svg>
+  );
+}
+
+function IconeInstagram() {
+  return (
+    <svg className="lp2-rodape-icone" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth="2">
+      <rect x="3" y="3" width="18" height="18" rx="5" />
+      <circle cx="12" cy="12" r="4" />
+      <circle cx="17.2" cy="6.8" r="0.6" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+function IconeEmail() {
+  return (
+    <svg className="lp2-rodape-icone" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth="2">
+      <rect x="3" y="5" width="18" height="14" rx="2" />
+      <path d="m3 7 9 6 9-6" />
+    </svg>
+  );
+}
+
 export function LandingView({
   estaLogado,
   onSouPaciente,
@@ -278,16 +305,16 @@ export function LandingView({
         <strong>Viver Melhor Fisioterapia</strong>
         <nav className="lp2-rodape-links" aria-label="Contato da clínica">
           <a href={urlWhatsAppClinica()} target="_blank" rel="noreferrer">
-            WhatsApp (35) 98477-4932
+            <IconeWhatsApp /> WhatsApp (35) 98477-4932
           </a>
           <a
             href={`https://www.instagram.com/${INSTAGRAM_CLINICA}/`}
             target="_blank"
             rel="noreferrer"
           >
-            @{INSTAGRAM_CLINICA}
+            <IconeInstagram /> @{INSTAGRAM_CLINICA}
           </a>
-          <a href={`mailto:${EMAIL_CLINICA}`}>{EMAIL_CLINICA}</a>
+          <a href={`mailto:${EMAIL_CLINICA}`}><IconeEmail /> {EMAIL_CLINICA}</a>
         </nav>
       </footer>
     </section>

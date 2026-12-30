@@ -2945,3 +2945,14 @@ tr:last-child td {
   padding: 4px 10px; border-radius: 999px; background: #e7f3ee;
   color: #0b5a46 !important; font-size: 0.8rem; font-weight: 600; line-height: 1.35;
 }
+.lp2-rodape-links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 2px;
+}
+.lp2-rodape-icone {
+  width: 1.15em;
+  height: 1.15em;
+  flex: none;
+}
