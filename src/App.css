@@ -2956,3 +2956,39 @@ tr:last-child td {
   height: 1.15em;
   flex: none;
 }
+
+/* =========================================================
+   AUDITORIA 2026-12-30 (item 9): letras e toque no celular
+   Barra inferior e selos com no mínimo ~13px (0.8125rem);
+   alvos de toque da barra inferior com pelo menos 44px.
+   Só mobile (<= 820px); desktop intocado.
+   ========================================================= */
+@media (max-width: 820px) {
+  .bottom-nav button {
+    font-size: 0.8125rem;
+    min-height: 56px;
+    padding: 8px 2px;
+    justify-content: center;
+  }
+  .bottom-nav button svg { width: 22px; height: 22px; }
+
+  /* Selos/etiquetas */
+  .badge,
+  .menu-badge,
+  .ped2-badge,
+  .ped2-pill,
+  .lp2-area-chip {
+    font-size: 0.8125rem;
+    padding: 4px 10px;
+    line-height: 1.35;
+  }
+
+  /* Rótulos pequenos da home e dos horários */
+  .menu-section,
+  .daily-summary-card .summary-label,
+  .summary-stats > span,
+  .agenda2-chip small {
+    font-size: 0.8125rem;
+  }
+  .agenda2-chip { min-height: 52px; }
+}
