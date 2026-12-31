@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   atualizarMeuEndereco,
+  atualizarMinhaPreferenciaLocal,
   atualizarMeuWhatsApp,
   criarPedidoTrocaFisioterapeuta,
   formatarWhatsAppBr,
@@ -19,6 +20,8 @@ import {
 } from '../utils/endereco';
 import { useRascunhoFormulario } from '../utils/rascunho';
 import { CamposEndereco } from './CamposEndereco';
+import { SeletorLocal } from './SeletorLocal';
+import type { TipoAtendimento } from '../types/clinica';
 
 // Área do paciente: corrigir o próprio WhatsApp e pedir troca de
 // fisioterapeuta. A troca NÃO acontece na hora: o pedido vai para a
@@ -35,6 +38,8 @@ export function MeuCadastroPacienteView() {
   const [enderecoPartes, setEnderecoPartes] =
     useState<EnderecoPartes>(ENDERECO_VAZIO);
   const [salvandoEndereco, setSalvandoEndereco] = useState(false);
+  const [preferenciaLocal, setPreferenciaLocal] =
+    useState<TipoAtendimento>('clinica');
   const [enviandoPedido, setEnviandoPedido] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -51,6 +56,9 @@ export function MeuCadastroPacienteView() {
         setPaciente(eu);
         setWhatsapp(eu?.telefone ? formatarWhatsAppBr(eu.telefone) : '');
         if (eu) {
+          setPreferenciaLocal(
+            eu.tipoAtendimento === 'domiciliar' ? 'domiciliar' : 'clinica',
+          );
           setEnderecoPartes({
             cidade: eu.cidade?.trim() || 'Itajubá',
             bairro: eu.bairro ?? '',
@@ -87,10 +95,13 @@ export function MeuCadastroPacienteView() {
   // cadastro, para o formulário vazio não apagar o rascunho guardado.
   const rascunhoEndereco = useRascunhoFormulario(
     'rascunho-meu-endereco',
-    carregando ? {} : { enderecoPartes },
+    carregando ? {} : { enderecoPartes, preferenciaLocal },
     (r) => {
       if (r.enderecoPartes && typeof r.enderecoPartes === 'object') {
         setEnderecoPartes({ ...ENDERECO_VAZIO, ...r.enderecoPartes });
+      }
+      if (r.preferenciaLocal === 'domiciliar' || r.preferenciaLocal === 'clinica') {
+        setPreferenciaLocal(r.preferenciaLocal);
       }
     },
   );
@@ -131,17 +142,24 @@ export function MeuCadastroPacienteView() {
     e.preventDefault();
     setErro(null);
     setAviso(null);
-    const erroEndereco = validarEnderecoDomiciliar(enderecoPartes);
-    if (erroEndereco) {
-      setErro(erroEndereco);
-      return;
+    if (preferenciaLocal === 'domiciliar') {
+      const erroEndereco = validarEnderecoDomiciliar(enderecoPartes);
+      if (erroEndereco) {
+        setErro(erroEndereco);
+        return;
+      }
     }
     try {
       setSalvandoEndereco(true);
-      await atualizarMeuEndereco(enderecoPartes);
+      await atualizarMinhaPreferenciaLocal(preferenciaLocal);
+      if (preferenciaLocal === 'domiciliar') {
+        await atualizarMeuEndereco(enderecoPartes);
+      }
       rascunhoEndereco.limpar();
       setAviso(
-        'Endereço atualizado! Assim a fisioterapeuta acha sua casa sem demora.',
+        preferenciaLocal === 'domiciliar'
+          ? 'Preferência e endereço atualizados! Assim a fisioterapeuta acha sua casa sem demora.'
+          : 'Preferência atualizada: atendimento na clínica.',
       );
     } catch (err) {
       setErro(
@@ -247,10 +265,11 @@ export function MeuCadastroPacienteView() {
       </div>
 
       <div className="card" style={{ marginBottom: '16px' }}>
-        <h3 style={{ marginTop: 0 }}>Meu endereço</h3>
+        <h3 style={{ marginTop: 0 }}>Onde você prefere ser atendido?</h3>
         <p style={{ color: 'var(--muted)', fontSize: '0.9rem' }}>
-          É onde a fisioterapeuta vai na consulta em casa. Confira cidade,
-          bairro, rua e número — e, se tiver, um ponto de referência.
+          É só a sua preferência: cada sessão pode ser em outro local,
+          é só combinar. Se for em domicílio, confira cidade, bairro,
+          rua e número — e, se tiver, um ponto de referência.
         </p>
         {paciente?.endereco &&
           !paciente.rua &&
@@ -277,6 +296,12 @@ export function MeuCadastroPacienteView() {
           </div>
         )}
         <form onSubmit={handleSalvarEndereco} className="form-grid">
+          <SeletorLocal
+            idBase="meu-local"
+            rotulo="Preferência de local"
+            valor={preferenciaLocal}
+            onChange={setPreferenciaLocal}
+          />
           <CamposEndereco
             prefixoId="meu"
             valor={enderecoPartes}
@@ -289,7 +314,7 @@ export function MeuCadastroPacienteView() {
               style={{ width: '100%', minHeight: '48px' }}
               disabled={salvandoEndereco}
             >
-              {salvandoEndereco ? 'Salvando...' : 'Salvar endereço'}
+              {salvandoEndereco ? 'Salvando...' : 'Salvar preferência e endereço'}
             </button>
           </div>
         </form>

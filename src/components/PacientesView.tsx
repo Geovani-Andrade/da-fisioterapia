@@ -26,6 +26,7 @@ import {
 } from '../utils/endereco';
 import { useRascunhoFormulario } from '../utils/rascunho';
 import { CamposEndereco } from './CamposEndereco';
+import { SeletorLocal } from './SeletorLocal';
 import type {
   Paciente,
   ResumoFinanceiroPaciente,
@@ -1018,17 +1019,12 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
               placeholder="Opcional"
             />
           </div>
-          <div className="field">
-            <label htmlFor="edit-tipo">Tipo de atendimento</label>
-            <select
-              id="edit-tipo"
-              value={editTipo}
-              onChange={(e) => setEditTipo(e.target.value as TipoAtendimento)}
-            >
-              <option value="clinica">Clínica</option>
-              <option value="domiciliar">Domiciliar</option>
-            </select>
-          </div>
+          <SeletorLocal
+            idBase="edit-local"
+            rotulo="Preferência de local"
+            valor={editTipo}
+            onChange={setEditTipo}
+          />
           {editTipo === 'domiciliar' && (
             <>
               {editEnderecoAntigo && (
@@ -1212,19 +1208,12 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
                 placeholder="Opcional"
               />
             </div>
-            <div className="field">
-              <label htmlFor="tipo-atendimento">Tipo de atendimento</label>
-              <select
-                id="tipo-atendimento"
-                value={tipoAtendimento}
-                onChange={(e) =>
-                  setTipoAtendimento(e.target.value as TipoAtendimento)
-                }
-              >
-                <option value="clinica">Clínica</option>
-                <option value="domiciliar">Domiciliar</option>
-              </select>
-            </div>
+            <SeletorLocal
+              idBase="novo-local"
+              rotulo="Preferência de local"
+              valor={tipoAtendimento}
+              onChange={setTipoAtendimento}
+            />
             {tipoAtendimento === 'domiciliar' && (
               <CamposEndereco
                 prefixoId="novo"

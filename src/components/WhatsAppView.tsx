@@ -17,6 +17,8 @@ import {
   type StatusListaEspera,
   type SolicitacaoAgendamento,
 } from '../services/clinicaService';
+import { SeletorLocal, rotuloLocal } from './SeletorLocal';
+import type { TipoAtendimento } from '../types/clinica';
 import type { Paciente } from '../types/clinica';
 
 function limparTelefoneParaWhatsApp(telefone: string | null): string | null {
@@ -89,6 +91,8 @@ export function WhatsAppView() {
   // nada é aprovado só com o toque em "Aprovar".
   const [confirmandoId, setConfirmandoId] = useState<string | null>(null);
   const [valorSessaoTexto, setValorSessaoTexto] = useState('');
+  const [localAprovacao, setLocalAprovacao] =
+    useState<TipoAtendimento>('clinica');
 
   const [pacienteWhatsId, setPacienteWhatsId] = useState('');
   const [dataHoraSessaoTexto, setDataHoraSessaoTexto] = useState(
@@ -169,6 +173,11 @@ export function WhatsAppView() {
     setErro(null);
     setAviso(null);
     setValorSessaoTexto('');
+    setLocalAprovacao(
+      s.tipo_atendimento === 'domiciliar' || s.tipo_atendimento === 'clinica'
+        ? s.tipo_atendimento
+        : (pacienteCadastrado(s)?.tipo_atendimento ?? 'clinica'),
+    );
     setConfirmandoId(s.id);
   }
 
@@ -195,11 +204,10 @@ export function WhatsAppView() {
       setErro(null);
       setAviso(null);
 
-      const paciente = pacienteCadastrado(s);
       const resultado = await aprovarSolicitacaoAgendamento(
         s,
         valorInformado,
-        paciente?.tipo_atendimento ?? 'clinica',
+        localAprovacao,
       );
 
       const recusadas =
@@ -447,7 +455,12 @@ export function WhatsAppView() {
                   <strong>{formatarDataHoraBr(s.data_hora)}</strong>
                   <span>
                     {s.paciente_nome}
-                    {s.paciente_telefone && ` · ${s.paciente_telefone}`}
+                    {s.paciente_telefone && ` · ${s.paciente_telefone}`}{' '}
+                    <span
+                      className={`badge ${s.tipo_atendimento === 'domiciliar' ? 'badge-local-domicilio' : 'badge-local-clinica'}`}
+                    >
+                      {rotuloLocal(s.tipo_atendimento)}
+                    </span>
                   </span>
                 </div>
 
@@ -479,6 +492,12 @@ export function WhatsAppView() {
                       {s.paciente_nome} para {formatarDataHoraBr(s.data_hora)},
                       o atendimento entra na agenda.
                     </p>
+
+                    <SeletorLocal
+                      idBase={`aprovacao-local-${s.id}`}
+                      valor={localAprovacao}
+                      onChange={setLocalAprovacao}
+                    />
 
                     {concorrentes.length > 0 ? (
                       <p style={{ margin: '0 0 8px' }}>

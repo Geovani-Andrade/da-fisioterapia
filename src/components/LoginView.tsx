@@ -1,6 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { supabase } from '../services/supabase';
-import { listarFisioterapeutas } from '../services/clinicaService';
+import {
+  atualizarMinhaPreferenciaLocal,
+  listarFisioterapeutas,
+} from '../services/clinicaService';
+import { SeletorLocal } from './SeletorLocal';
+import type { TipoAtendimento } from '../types/clinica';
 import {
   WHATSAPP_CLINICA_EXIBICAO,
   urlWhatsAppAjudaAcesso,
@@ -98,6 +103,8 @@ export function LoginView({
   const [fisioterapeutaId, setFisioterapeutaId] = useState(fisioterapeutaInicialId);
   const [crefito, setCrefito] = useState('');
   const [telefone, setTelefone] = useState('');
+  const [preferenciaLocal, setPreferenciaLocal] =
+    useState<TipoAtendimento>('clinica');
   const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
   const [confirmarSenha, setConfirmarSenha] = useState('');
@@ -111,7 +118,15 @@ export function LoginView({
   const rascunhoCadastro = useRascunhoFormulario(
     'rascunho-cadastro-conta',
     modo === 'cadastro'
-      ? { nomeCompleto, tipoPerfil, fisioterapeutaId, crefito, telefone, email }
+      ? {
+          nomeCompleto,
+          tipoPerfil,
+          fisioterapeutaId,
+          crefito,
+          telefone,
+          email,
+          preferenciaLocal,
+        }
       : {},
     (r) => {
       if (typeof r.nomeCompleto === 'string') setNomeCompleto(r.nomeCompleto);
@@ -122,6 +137,8 @@ export function LoginView({
       if (typeof r.crefito === 'string') setCrefito(r.crefito);
       if (typeof r.telefone === 'string') setTelefone(r.telefone);
       if (typeof r.email === 'string') setEmail(r.email);
+      if (r.preferenciaLocal === 'domiciliar' || r.preferenciaLocal === 'clinica')
+        setPreferenciaLocal(r.preferenciaLocal);
     },
   );
 
@@ -250,6 +267,8 @@ export function LoginView({
             tipo_perfil: tipoPerfil,
             crefito: tipoPerfil === 'fisioterapeuta' ? crefito.trim() : '',
             telefone: telefone.trim(),
+            tipo_atendimento:
+              tipoPerfil === 'paciente' ? preferenciaLocal : null,
             fisioterapeuta_id:
               tipoPerfil === 'paciente' ? fisioterapeutaId || null : null,
             fisioterapeuta_nome:
@@ -317,6 +336,14 @@ export function LoginView({
             // Conta já criada: não trava o cadastro. A reserva por nome
             // exato cobre até a equipe conferir o vínculo.
             console.error('Vínculo paciente não gravado:', erroVinculo.message);
+          } else {
+            // Preferência de local escolhida no cadastro (clínica ou
+            // domicílio). Se não gravar agora, ele ajusta em Meu cadastro.
+            try {
+              await atualizarMinhaPreferenciaLocal(preferenciaLocal);
+            } catch {
+              console.error('Preferência de local não gravada no cadastro.');
+            }
           }
         }
       }
@@ -563,6 +590,15 @@ export function LoginView({
                     </select>
                   )}
                 </div>
+              )}
+
+              {tipoPerfil === 'paciente' && (
+                <SeletorLocal
+                  idBase="cadastro-local"
+                  rotulo="Onde você prefere ser atendido?"
+                  valor={preferenciaLocal}
+                  onChange={setPreferenciaLocal}
+                />
               )}
 
               {tipoPerfil === 'fisioterapeuta' && (

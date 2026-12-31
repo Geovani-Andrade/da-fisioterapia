@@ -3074,3 +3074,18 @@ tr:last-child td {
 .rascunho-limpar {
   min-height: 44px;
 }
+
+/* Seletor grande Clínica / Domicílio (local é por sessão) */
+.seletor-local-rotulo { display:block; font-weight:600; margin-bottom:6px; }
+.seletor-local { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.seletor-local-opcao {
+  min-height:56px; font-size:1.05rem; font-weight:700; border-radius:14px;
+  border:2px solid var(--border, #d8d2c4); background:var(--surface, #fff);
+  color:inherit; cursor:pointer; padding:12px;
+}
+.seletor-local-opcao.on {
+  background:#47624f; border-color:#47624f; color:#fff;
+}
+.badge-local-clinica { background:#e4ecf5; color:#2f4a67; }
+.badge-local-domicilio { background:#f3e5cf; color:#7a5514; }
+.agenda2-endereco { font-size:.92rem; color:var(--muted); margin-top:2px; }
