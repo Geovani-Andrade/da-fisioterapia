@@ -233,7 +233,7 @@ Deno.serve(async (req: Request) => {
   let consulta = supabase
     .from("atendimentos")
     .select(
-      "id, paciente_id, paciente_telefone, data_hora, status, confirmacao_status, pacientes(nome_completo, telefone, fisioterapeuta_id)",
+      "id, paciente_id, data_hora, status, confirmacao_status, pacientes(nome_completo, telefone, fisioterapeuta_id)",
     )
     .neq("status", "cancelado")
     .neq("status", "faltou")
@@ -254,6 +254,7 @@ Deno.serve(async (req: Request) => {
   if (erroBusca) {
     console.error("Falha ao buscar sessões de amanhã.", {
       codigo: erroBusca.code ?? "desconhecido",
+      detalhe: erroBusca.message ?? "",
     });
     return Response.json({ erro: "falha_busca" }, { status: 500 });
   }
@@ -267,9 +268,9 @@ Deno.serve(async (req: Request) => {
     const paciente = comoRegistro(atendimento.pacientes);
     const nomeCompleto = paciente ? comoTexto(paciente.nome_completo) : "";
     const primeiroNome = nomeCompleto.trim().split(/\s+/)[0] || "paciente";
-    const telefoneBruto =
-      comoTexto(atendimento.paciente_telefone) ||
-      (paciente ? comoTexto(paciente.telefone) : "");
+    // Telefone vem do cadastro do paciente (atendimentos não tem
+    // coluna paciente_telefone — ela é das solicitações).
+    const telefoneBruto = paciente ? comoTexto(paciente.telefone) : "";
 
     if (!telefoneBruto || somenteDigitos(telefoneBruto).length < 10) {
       relatorio.push({ atendimento_id: atendimentoId, resultado: "sem_telefone" });

@@ -295,9 +295,6 @@ function formatarDataHoraBR(iso: string): string {
 
 function telefoneDoPaciente(atendimento: Registro): string[] {
   const telefones: string[] = [];
-  const telefoneAtendimento = comoTexto(atendimento.paciente_telefone);
-  if (telefoneAtendimento) telefones.push(telefoneAtendimento);
-
   const relacao = atendimento.pacientes;
   const pacientes = Array.isArray(relacao)
     ? relacao
@@ -335,7 +332,7 @@ async function processarBotao(
   const { data: atendimentoBruto, error: erroBusca } = await supabase
     .from("atendimentos")
     .select(
-      "id, paciente_id, paciente_telefone, data_hora, status, pacientes(telefone)",
+      "id, paciente_id, data_hora, status, pacientes(telefone)",
     )
     .eq("id", atendimentoId)
     .maybeSingle();
@@ -899,7 +896,7 @@ async function processarTextoPaciente(
   const { data: atendimentos, error } = await supabase
     .from("atendimentos")
     .select(
-      "id, paciente_id, paciente_telefone, data_hora, status, pacientes(telefone)",
+      "id, paciente_id, data_hora, status, pacientes(telefone)",
     )
     .gte("data_hora", agora.toISOString())
     .lte("data_hora", limite.toISOString())
