@@ -163,6 +163,25 @@ function classeBadgeStatus(status: StatusExibicaoAgenda): string {
   return 'badge badge-agendado';
 }
 
+
+/** Selo da resposta ao lembrete de WhatsApp (Fase 1). */
+function seloConfirmacao(item: {
+  confirmacao_status?: string | null;
+  confirmacao_resolvido_em?: string | null;
+}): { texto: string; classe: string } | null {
+  if (item.confirmacao_status === 'confirmado') {
+    return { texto: 'Confirmado ✓', classe: 'badge badge-confirmado' };
+  }
+  if (item.confirmacao_resolvido_em) return null;
+  if (item.confirmacao_status === 'remarcar_solicitado') {
+    return { texto: 'Quer remarcar', classe: 'badge badge-quer-remarcar' };
+  }
+  if (item.confirmacao_status === 'cancelar_solicitado') {
+    return { texto: 'Quer cancelar', classe: 'badge badge-quer-cancelar' };
+  }
+  return null;
+}
+
 function dataInputPadrao(ano: number, mesIndexZero: number): string {
   const hoje = new Date();
   if (hoje.getFullYear() === ano && hoje.getMonth() === mesIndexZero) {
@@ -1169,6 +1188,11 @@ export function AgendaView({
                         <span className={classeBadgeStatus(statusExibicao)}>
                           {formatarStatusExibicao(statusExibicao)}
                         </span>
+                        {seloConfirmacao(item) && (
+                          <span className={seloConfirmacao(item)!.classe}>
+                            {seloConfirmacao(item)!.texto}
+                          </span>
+                        )}
                         <span
                           className={`badge ${
                             item.pago ? 'badge-pago' : 'badge-pendente'
@@ -1508,6 +1532,11 @@ export function AgendaView({
                               >
                                 {formatarStatusExibicao(statusExibicao)}
                               </span>
+                              {seloConfirmacao(item) && (
+                                <span className={seloConfirmacao(item)!.classe}>
+                                  {seloConfirmacao(item)!.texto}
+                                </span>
+                              )}
                               {!somenteLeituraPaciente && (
                                 <span
                                   className={`badge ${

@@ -2,6 +2,13 @@ export type TipoAtendimento = 'clinica' | 'domiciliar';
 
 export type StatusAtendimento = 'agendado' | 'realizado' | 'cancelado' | 'faltou';
 
+/** Resposta do paciente ao lembrete de WhatsApp (Fase 1). */
+export type ConfirmacaoStatus =
+  | 'pendente'
+  | 'confirmado'
+  | 'remarcar_solicitado'
+  | 'cancelar_solicitado';
+
 export interface Paciente {
   id: string;
   nome_completo: string;
@@ -34,6 +41,9 @@ export interface Atendimento {
   pago: boolean;
   data_pagamento: string | null;
   observacoes: string | null;
+  confirmacao_status?: ConfirmacaoStatus | null;
+  confirmacao_em?: string | null;
+  confirmacao_resolvido_em?: string | null;
   criado_em: string;
 }
 
