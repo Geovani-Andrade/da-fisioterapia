@@ -25,6 +25,10 @@ import {
   type EnderecoPartes,
 } from '../utils/endereco';
 import { useRascunhoFormulario } from '../utils/rascunho';
+import {
+  formularioEstavaAberto,
+  gravarFormularioAberto,
+} from '../utils/telaSessao';
 import { CamposEndereco } from './CamposEndereco';
 import { SeletorLocal } from './SeletorLocal';
 import type {
@@ -145,7 +149,14 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
   const [buscaPaciente, setBuscaPaciente] = useState('');
   const [filtroPaciente, setFiltroPaciente] =
     useState<FiltroPaciente>('todos');
-  const [mostrarFormNovo, setMostrarFormNovo] = useState(false);
+  // Se o formulário estava aberto nesta sessão (saiu para outro app e a
+  // página recarregou), volta aberto, com o rascunho já restaurado.
+  const [mostrarFormNovo, setMostrarFormNovo] = useState(() =>
+    formularioEstavaAberto('novo-paciente'),
+  );
+  useEffect(() => {
+    gravarFormularioAberto('novo-paciente', mostrarFormNovo);
+  }, [mostrarFormNovo]);
   const [avisoDuplicado, setAvisoDuplicado] = useState<string | null>(null);
 
   const [buscaFinanceiro, setBuscaFinanceiro] = useState('');

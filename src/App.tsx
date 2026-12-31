@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { AgendaView } from './components/AgendaView';
@@ -163,16 +163,11 @@ function salvarAba(aba: AbaAtiva): void {
   window.sessionStorage.setItem(CHAVE_ABA_STORAGE, aba);
 }
 
-// Atualizar a página (F5/refresh) mantém a aba; abrir de novo, não.
-// Alguns navegadores de celular restauram o sessionStorage ao reabrir,
-// então só confiamos na aba salva quando foi uma atualização.
-function foiAtualizacaoDePagina(): boolean {
-  if (typeof window === 'undefined') return false;
-  const navegacao = window.performance?.getEntriesByType?.('navigation')?.[0] as
-    | PerformanceNavigationTiming
-    | undefined;
-  return navegacao?.type === 'reload';
-}
+// A aba salva fica no sessionStorage: dura a sessão do navegador.
+// Recarregar ou sair para outro app e voltar (o celular pode recarregar
+// a página ao retornar, sem ser "reload") mantém a tela onde a pessoa
+// estava. Fechar e reabrir o navegador limpa a sessão e volta ao
+// Início do papel.
 
 function lerMenuMobileSalvo(): boolean | null {
   if (typeof window === 'undefined') return null;
@@ -403,6 +398,11 @@ export function App() {
     return perfilResolvido;
   }
 
+  // Verdadeiro só até a primeira carga terminar: um SIGNED_IN emitido
+  // nessa hora é a sessão restaurada ao recarregar, não um login novo,
+  // e não pode jogar a pessoa de volta ao Início.
+  const cargaInicialRef = useRef(true);
+
   useEffect(() => {
     let ativo = true;
     async function carregarSessaoInicial() {
@@ -416,6 +416,7 @@ export function App() {
         // Voltou do link de senha nova: fica na tela de criar senha,
         // sem cair na agenda com a sessão temporária de recuperação.
         setCarregandoSessao(false);
+        cargaInicialRef.current = false;
         return;
       }
       if (sessaoAtual) {
@@ -425,16 +426,16 @@ export function App() {
         // saudação e resumo do dia); o conteúdo por trás dela é a Agenda.
         // Paciente cai na Minha Agenda. Nunca em Pacientes.
         const manterAbaSalva =
-          foiAtualizacaoDePagina() &&
-          abaSalva &&
-          abaSalva !== 'login' &&
-          abaSalva !== 'inicio';
+          abaSalva && abaSalva !== 'login' && abaSalva !== 'inicio';
         if (manterAbaSalva) {
           atualizarAba(
             perfil === 'paciente' && !ABAS_PACIENTE.includes(abaSalva)
               ? 'agenda'
               : abaSalva,
           );
+          // Voltou para uma tela de trabalho: o menu do celular não
+          // pode cobrir o formulário que estava aberto.
+          if (verificarTelaMobile()) atualizarMenuMobile(false);
         } else {
           atualizarAba('agenda');
           if (verificarTelaMobile()) {
@@ -447,6 +448,7 @@ export function App() {
         if (verificarTelaMobile()) atualizarMenuMobile(false);
       }
       setCarregandoSessao(false);
+      cargaInicialRef.current = false;
     }
     void carregarSessaoInicial();
 
@@ -460,12 +462,13 @@ export function App() {
       }
       setSession(novaSessao);
       if (novaSessao) {
+        const eraCargaInicial = cargaInicialRef.current;
         void carregarPerfilUsuario(novaSessao).then((perfil) => {
           if (!ativo) return;
           // Login novo sempre cai no Início/home do papel, mesmo que a
           // sessão anterior do navegador tenha parado em outra página
           // (ex.: Pacientes). Renovar o token não muda a página.
-          if (evento === 'SIGNED_IN') {
+          if (evento === 'SIGNED_IN' && !eraCargaInicial) {
             atualizarAba('agenda');
             if (verificarTelaMobile()) {
               atualizarMenuMobile(perfil !== 'paciente');
