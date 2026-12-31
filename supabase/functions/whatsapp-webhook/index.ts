@@ -9,7 +9,10 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 // - processar respostas aos botões do lembrete de sessão;
 // - acompanhar entrega/leitura/falha das mensagens enviadas;
 // - aceitar comandos de texto somente de números da equipe;
-// - saudar quem escreve pela primeira vez no dia (1x a cada 24h).
+// - saudar quem escreve pela primeira vez no dia (1x a cada 24h);
+// - avisar a fisioterapeuta no WhatsApp quando o paciente pede
+//   remarcar/cancelar (texto livre; se a janela de 24h estiver
+//   fechada, modelo utilidade "aviso_sessao_equipe").
 //
 // Nenhum segredo fica no código: tudo vem das variáveis de ambiente
 // (Secrets) da Edge Function no Supabase.
@@ -231,11 +234,19 @@ async function enviarTextoWhatsApp(
   destinatario: string,
   texto: string,
 ): Promise<boolean> {
+  return (await enviarTextoDetalhado(destinatario, texto)).ok;
+}
+
+/** Como enviarTextoWhatsApp, mas devolve o código de erro da Meta. */
+async function enviarTextoDetalhado(
+  destinatario: string,
+  texto: string,
+): Promise<{ ok: boolean; codigoMeta: number | null }> {
   const para = somenteDigitos(destinatario);
 
   if (!WHATSAPP_TOKEN || !PHONE_NUMBER_ID || !para) {
     console.warn("Envio de resposta do WhatsApp não configurado.");
-    return false;
+    return { ok: false, codigoMeta: null };
   }
 
   try {
@@ -261,17 +272,149 @@ async function enviarTextoWhatsApp(
     );
 
     if (!resposta.ok) {
-      // Não registra corpo da resposta da Meta: pode conter identificadores.
+      // Só o código do erro (ex. 131047 = janela de 24h fechada);
+      // nunca o corpo inteiro, que pode conter identificadores.
+      const corpo = comoRegistro(await resposta.json().catch(() => null));
+      const erro = comoRegistro(corpo?.error);
+      const codigo = typeof erro?.code === "number" ? erro.code : null;
       console.error("Meta recusou o envio de resposta do WhatsApp.", {
         status: resposta.status,
+        codigo_meta: codigo,
       });
-      return false;
+      return { ok: false, codigoMeta: codigo };
     }
 
-    return true;
+    return { ok: true, codigoMeta: null };
   } catch {
     console.error("Falha de rede ao enviar resposta do WhatsApp.");
-    return false;
+    return { ok: false, codigoMeta: null };
+  }
+}
+
+/** Telefone no formato que a Meta espera: 55 + DDD + número. */
+function telefoneParaMeta(valor: string): string {
+  const digitos = somenteDigitos(valor);
+  if (digitos.startsWith("55") && digitos.length >= 12) return digitos;
+  return `55${digitos}`;
+}
+
+/**
+ * Aviso para a fisioterapeuta quando o paciente pede remarcar ou
+ * cancelar. Primeiro texto livre (só passa com janela de 24h aberta,
+ * ou seja, se a fisio escreveu para a clínica no último dia); se a
+ * Meta recusar por janela fechada (131047), usa o modelo utilidade
+ * aprovado "aviso_sessao_equipe". Em modo de teste, só envia se o
+ * número da fisio estiver em WHATSAPP_NUMEROS_TESTE; senão registra
+ * que o aviso foi segurado e não envia nada.
+ */
+async function avisarFisioterapeuta(
+  atendimento: Registro,
+  acao: "remarcar" | "cancelar",
+): Promise<void> {
+  const paciente = comoRegistro(atendimento.pacientes);
+  const fisioId = paciente ? comoTexto(paciente.fisioterapeuta_id) : "";
+  if (!fisioId) {
+    console.warn("Aviso à fisio não enviado: paciente sem fisioterapeuta.");
+    return;
+  }
+
+  const { data: perfilBruto } = await getSupabase()
+    .from("perfis")
+    .select("nome_completo, telefone")
+    .eq("id", fisioId)
+    .maybeSingle();
+  const perfil = comoRegistro(perfilBruto);
+  const telefoneFisio = perfil ? comoTexto(perfil.telefone) : "";
+  if (!telefoneFisio || somenteDigitos(telefoneFisio).length < 10) {
+    console.warn("Aviso à fisio não enviado: perfil sem telefone válido.");
+    return;
+  }
+
+  const modoTeste =
+    (Deno.env.get("WHATSAPP_MODO_TESTE") ?? "true").trim().toLowerCase() !==
+      "false";
+  if (modoTeste) {
+    const numerosTeste = (Deno.env.get("WHATSAPP_NUMEROS_TESTE") ?? "")
+      .split(",").map((n) => n.trim()).filter(Boolean);
+    if (!numerosTeste.some((n) => telefonesEquivalentes(telefoneFisio, n))) {
+      console.log(
+        "Aviso à fisio segurado pelo modo de teste (número fora da lista).",
+      );
+      return;
+    }
+  }
+
+  const nomeFisio = (perfil ? comoTexto(perfil.nome_completo) : "")
+    .trim().split(/\s+/)[0] || "equipe";
+  const nomePaciente = (paciente ? comoTexto(paciente.nome_completo) : "")
+    .trim() || "Um paciente";
+  const dataHora = comoTexto(atendimento.data_hora);
+  const dataTexto = new Intl.DateTimeFormat("pt-BR", {
+    timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit",
+  }).format(new Date(dataHora));
+  const horaTexto = new Intl.DateTimeFormat("pt-BR", {
+    timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit",
+    hour12: false,
+  }).format(new Date(dataHora));
+
+  const texto = `Olá, ${nomeFisio}! ${nomePaciente} pediu para ${acao} ` +
+    `a sessão de ${dataTexto} às ${horaTexto}. ` +
+    "Veja na Agenda da Viver Melhor para resolver.";
+
+  const tentativa = await enviarTextoDetalhado(telefoneFisio, texto);
+  if (tentativa.ok) return;
+  // 131047 = fora da janela de 24h; outros erros não adianta modelo.
+  if (tentativa.codigoMeta !== 131047) {
+    console.error("Aviso à fisio falhou sem ser janela fechada.", {
+      codigo_meta: tentativa.codigoMeta,
+    });
+    return;
+  }
+
+  const parametro = (valor: string, reserva: string) =>
+    valor.replace(/[\r\n\t]+/g, " ").replace(/ {4,}/g, "   ").trim() ||
+    reserva;
+  try {
+    const resposta = await fetch(
+      `https://graph.facebook.com/${GRAPH_API_VERSION}/${PHONE_NUMBER_ID}/messages`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${WHATSAPP_TOKEN}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          messaging_product: "whatsapp",
+          recipient_type: "individual",
+          to: telefoneParaMeta(telefoneFisio),
+          type: "template",
+          template: {
+            name: "aviso_sessao_equipe",
+            language: { code: "pt_BR" },
+            components: [{
+              type: "body",
+              parameters: [
+                { type: "text", text: parametro(nomeFisio, "equipe") },
+                { type: "text", text: parametro(nomePaciente, "Um paciente") },
+                { type: "text", text: acao },
+                { type: "text", text: parametro(dataTexto, "data combinada") },
+                { type: "text", text: parametro(horaTexto, "horário combinado") },
+              ],
+            }],
+          },
+        }),
+      },
+    );
+    if (!resposta.ok) {
+      const corpo = comoRegistro(await resposta.json().catch(() => null));
+      const erro = comoRegistro(corpo?.error);
+      console.error("Meta recusou o modelo de aviso à fisio.", {
+        status: resposta.status,
+        codigo_meta: typeof erro?.code === "number" ? erro.code : null,
+      });
+    }
+  } catch {
+    console.error("Falha de rede ao enviar modelo de aviso à fisio.");
   }
 }
 
@@ -333,7 +476,7 @@ async function processarBotao(
   const { data: atendimentoBruto, error: erroBusca } = await supabase
     .from("atendimentos")
     .select(
-      "id, paciente_id, data_hora, status, pacientes(telefone)",
+      "id, paciente_id, data_hora, status, confirmacao_status, confirmacao_resolvido_em, pacientes(nome_completo, telefone, fisioterapeuta_id)",
     )
     .eq("id", atendimentoId)
     .maybeSingle();
@@ -432,6 +575,17 @@ async function processarBotao(
   };
 
   await enviarTextoWhatsApp(remetente, textos[acao]);
+
+  // Avisa a fisio em remarcar/cancelar. Se o mesmo pedido já estava
+  // aberto (toque repetido), não avisa de novo.
+  if (acao === "remarcar" || acao === "cancelar") {
+    const jaEstavaAberto =
+      comoTexto(atendimento.confirmacao_status) === confirmacaoStatus &&
+      !atendimento.confirmacao_resolvido_em;
+    if (!jaEstavaAberto) {
+      await avisarFisioterapeuta(atendimento, acao);
+    }
+  }
 }
 
 async function processarStatus(statusBruto: unknown): Promise<void> {
