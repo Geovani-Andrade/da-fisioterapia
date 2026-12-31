@@ -3030,3 +3030,62 @@ tr:last-child td {
   background-color: #fee2e2;
   color: #991b1b;
 }
+
+/* Endereço do paciente em partes + rascunho automático de formulário */
+.endereco-titulo {
+  margin: 6px 0 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+.endereco-titulo small {
+  font-weight: 500;
+  color: var(--muted);
+}
+.endereco-referencia label small {
+  color: var(--muted);
+  font-weight: 500;
+}
+.endereco-antigo {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-muted, #f1f5f9);
+  font-size: 0.98rem;
+  line-height: 1.45;
+}
+.endereco-mapa-link {
+  font-weight: 700;
+  white-space: nowrap;
+}
+.rascunho-aviso {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-muted, #f1f5f9);
+  font-size: 0.98rem;
+}
+.rascunho-aviso span {
+  flex: 1 1 200px;
+}
+.rascunho-limpar {
+  min-height: 44px;
+}
+
+/* Seletor grande Clínica / Domicílio (local é por sessão) */
+.seletor-local-rotulo { display:block; font-weight:600; margin-bottom:6px; }
+.seletor-local { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.seletor-local-opcao {
+  min-height:56px; font-size:1.05rem; font-weight:700; border-radius:14px;
+  border:2px solid var(--border, #d8d2c4); background:var(--surface, #fff);
+  color:inherit; cursor:pointer; padding:12px;
+}
+.seletor-local-opcao.on {
+  background:#47624f; border-color:#47624f; color:#fff;
+}
+.badge-local-clinica { background:#e4ecf5; color:#2f4a67; }
+.badge-local-domicilio { background:#f3e5cf; color:#7a5514; }
+.agenda2-endereco { font-size:.92rem; color:var(--muted); margin-top:2px; }

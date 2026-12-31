@@ -16,6 +16,17 @@ import {
 import { formatarCpfCnpj, validarCpfCnpj } from '../utils/documento';
 import { traduzirErro } from '../utils/erros';
 import { formatarWhatsApp, validarWhatsApp } from '../utils/whatsapp';
+import {
+  ENDERECO_VAZIO,
+  enderecoParaExibir,
+  linkMapa,
+  montarEndereco,
+  validarEnderecoDomiciliar,
+  type EnderecoPartes,
+} from '../utils/endereco';
+import { useRascunhoFormulario } from '../utils/rascunho';
+import { CamposEndereco } from './CamposEndereco';
+import { SeletorLocal } from './SeletorLocal';
 import type {
   Paciente,
   ResumoFinanceiroPaciente,
@@ -171,10 +182,53 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
   const [cpfCnpj, setCpfCnpj] = useState('');
   const [tipoAtendimento, setTipoAtendimento] =
     useState<TipoAtendimento>('clinica');
-  const [endereco, setEndereco] = useState('');
+  const [enderecoPartes, setEnderecoPartes] =
+    useState<EnderecoPartes>(ENDERECO_VAZIO);
   const [valorSessao, setValorSessao] = useState('');
   const [observacoes, setObservacoes] = useState('');
   const [salvando, setSalvando] = useState(false);
+
+  // Rascunho automático do cadastro: o que foi digitado fica guardado no
+  // aparelho e volta se a pessoa sair para outro app ou recarregar.
+  // Só apaga depois de cadastrar com sucesso (ou no botão limpar).
+  const rascunhoNovoPaciente = useRascunhoFormulario(
+    'rascunho-novo-paciente',
+    {
+      nomeCompleto,
+      telefone,
+      fisioterapeutaId,
+      cpfCnpj,
+      tipoAtendimento,
+      enderecoPartes,
+      valorSessao,
+      observacoes,
+    },
+    (r) => {
+      if (typeof r.nomeCompleto === 'string') setNomeCompleto(r.nomeCompleto);
+      if (typeof r.telefone === 'string') setTelefone(r.telefone);
+      if (typeof r.fisioterapeutaId === 'string')
+        setFisioterapeutaId(r.fisioterapeutaId);
+      if (typeof r.cpfCnpj === 'string') setCpfCnpj(r.cpfCnpj);
+      if (r.tipoAtendimento === 'clinica' || r.tipoAtendimento === 'domiciliar')
+        setTipoAtendimento(r.tipoAtendimento);
+      if (r.enderecoPartes && typeof r.enderecoPartes === 'object')
+        setEnderecoPartes({ ...ENDERECO_VAZIO, ...r.enderecoPartes });
+      if (typeof r.valorSessao === 'string') setValorSessao(r.valorSessao);
+      if (typeof r.observacoes === 'string') setObservacoes(r.observacoes);
+    },
+  );
+
+  function limparRascunhoNovoPaciente() {
+    rascunhoNovoPaciente.limpar();
+    setNomeCompleto('');
+    setTelefone('');
+    setCpfCnpj('');
+    setTipoAtendimento('clinica');
+    setEnderecoPartes(ENDERECO_VAZIO);
+    setValorSessao('');
+    setObservacoes('');
+    setAvisoDuplicado(null);
+  }
 
   // Edição de paciente existente
   const [pacienteEditandoId, setPacienteEditandoId] = useState<string | null>(
@@ -193,7 +247,11 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
   } | null>(null);
   const [editCpfCnpj, setEditCpfCnpj] = useState('');
   const [editTipo, setEditTipo] = useState<TipoAtendimento>('clinica');
-  const [editEndereco, setEditEndereco] = useState('');
+  const [editEnderecoPartes, setEditEnderecoPartes] =
+    useState<EnderecoPartes>(ENDERECO_VAZIO);
+  // Endereço antigo em texto único, mostrado na edição para a equipe
+  // passar para os campos separados sem perder o que já estava gravado.
+  const [editEnderecoAntigo, setEditEnderecoAntigo] = useState('');
   const [editValorSessao, setEditValorSessao] = useState('');
   const [editObservacoes, setEditObservacoes] = useState('');
   const [editAtivo, setEditAtivo] = useState(true);
@@ -464,7 +522,18 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
     );
     setEditCpfCnpj(paciente.cpf_cnpj ?? '');
     setEditTipo(paciente.tipo_atendimento);
-    setEditEndereco(paciente.endereco ?? '');
+    setEditEnderecoPartes({
+      cidade: paciente.cidade?.trim() || 'Itajubá',
+      bairro: paciente.bairro ?? '',
+      rua: paciente.rua ?? '',
+      numero: paciente.numero ?? '',
+      pontoReferencia: paciente.ponto_referencia ?? '',
+    });
+    setEditEnderecoAntigo(
+      paciente.rua?.trim() || paciente.bairro?.trim()
+        ? ''
+        : (paciente.endereco ?? ''),
+    );
     setEditValorSessao(String(paciente.valor_sessao));
     setEditObservacoes(paciente.observacoes ?? '');
     setEditAtivo(paciente.ativo);
@@ -497,6 +566,14 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
       return;
     }
 
+    if (editTipo === 'domiciliar') {
+      const erroEndereco = validarEnderecoDomiciliar(editEnderecoPartes);
+      if (erroEndereco) {
+        setErro(erroEndereco);
+        return;
+      }
+    }
+
     try {
       setSalvandoEdicao(true);
       setErro(null);
@@ -506,7 +583,30 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
         nome_completo: editNome.trim(),
         telefone: editTelefone.trim() || null,
         tipo_atendimento: editTipo,
-        endereco: editTipo === 'domiciliar' ? editEndereco.trim() || null : null,
+        endereco:
+          editTipo === 'domiciliar'
+            ? montarEndereco(editEnderecoPartes)
+            : null,
+        cidade:
+          editTipo === 'domiciliar'
+            ? editEnderecoPartes.cidade.trim() || null
+            : null,
+        bairro:
+          editTipo === 'domiciliar'
+            ? editEnderecoPartes.bairro.trim() || null
+            : null,
+        rua:
+          editTipo === 'domiciliar'
+            ? editEnderecoPartes.rua.trim() || null
+            : null,
+        numero:
+          editTipo === 'domiciliar'
+            ? editEnderecoPartes.numero.trim() || null
+            : null,
+        ponto_referencia:
+          editTipo === 'domiciliar'
+            ? editEnderecoPartes.pontoReferencia.trim() || null
+            : null,
         valor_sessao: valorNumerico,
         ativo: editAtivo,
         observacoes: editObservacoes.trim() || null,
@@ -547,6 +647,14 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
       return;
     }
 
+    if (tipoAtendimento === 'domiciliar') {
+      const erroEndereco = validarEnderecoDomiciliar(enderecoPartes);
+      if (erroEndereco) {
+        setErro(erroEndereco);
+        return;
+      }
+    }
+
     try {
       setSalvando(true);
       setErro(null);
@@ -557,7 +665,29 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
         telefone: telefone.trim() || null,
         tipo_atendimento: tipoAtendimento,
         endereco:
-          tipoAtendimento === 'domiciliar' ? endereco.trim() || null : null,
+          tipoAtendimento === 'domiciliar'
+            ? montarEndereco(enderecoPartes)
+            : null,
+        cidade:
+          tipoAtendimento === 'domiciliar'
+            ? enderecoPartes.cidade.trim() || null
+            : null,
+        bairro:
+          tipoAtendimento === 'domiciliar'
+            ? enderecoPartes.bairro.trim() || null
+            : null,
+        rua:
+          tipoAtendimento === 'domiciliar'
+            ? enderecoPartes.rua.trim() || null
+            : null,
+        numero:
+          tipoAtendimento === 'domiciliar'
+            ? enderecoPartes.numero.trim() || null
+            : null,
+        ponto_referencia:
+          tipoAtendimento === 'domiciliar'
+            ? enderecoPartes.pontoReferencia.trim() || null
+            : null,
         valor_sessao: valorNumerico,
         ativo: true,
         observacoes: observacoes.trim() || null,
@@ -571,7 +701,8 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
         fisioterapeutas.length === 1 ? fisioterapeutas[0].id : '',
       );
       setCpfCnpj('');
-      setEndereco('');
+      setEnderecoPartes(ENDERECO_VAZIO);
+      rascunhoNovoPaciente.limpar();
       setValorSessao('');
       setObservacoes('');
       setAvisoDuplicado(null);
@@ -888,27 +1019,29 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
               placeholder="Opcional"
             />
           </div>
-          <div className="field">
-            <label htmlFor="edit-tipo">Tipo de atendimento</label>
-            <select
-              id="edit-tipo"
-              value={editTipo}
-              onChange={(e) => setEditTipo(e.target.value as TipoAtendimento)}
-            >
-              <option value="clinica">Clínica</option>
-              <option value="domiciliar">Domiciliar</option>
-            </select>
-          </div>
+          <SeletorLocal
+            idBase="edit-local"
+            rotulo="Preferência de local"
+            valor={editTipo}
+            onChange={setEditTipo}
+          />
           {editTipo === 'domiciliar' && (
-            <div className="field">
-              <label htmlFor="edit-endereco">Endereço</label>
-              <input
-                id="edit-endereco"
-                type="text"
-                value={editEndereco}
-                onChange={(e) => setEditEndereco(e.target.value)}
+            <>
+              {editEnderecoAntigo && (
+                <div className="field field-full">
+                  <p className="endereco-antigo">
+                    Endereço gravado antes: <strong>{editEnderecoAntigo}</strong>
+                    <br />
+                    Passe para os campos abaixo para ficar separado.
+                  </p>
+                </div>
+              )}
+              <CamposEndereco
+                prefixoId="edit"
+                valor={editEnderecoPartes}
+                onChange={setEditEnderecoPartes}
               />
-            </div>
+            </>
           )}
           <div className="field">
             <label htmlFor="edit-valor">Valor da sessão (R$)</label>
@@ -1002,6 +1135,18 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
       {mostrarCadastro && mostrarFormNovo && (
         <form onSubmit={handleSubmit} className="card">
           <h3>Novo Paciente</h3>
+          {rascunhoNovoPaciente.restaurado && (
+            <div className="rascunho-aviso" role="status">
+              <span>Rascunho restaurado — continue de onde parou.</span>
+              <button
+                type="button"
+                className="btn rascunho-limpar"
+                onClick={limparRascunhoNovoPaciente}
+              >
+                Limpar rascunho
+              </button>
+            </div>
+          )}
           <div className="form-grid">
             <div className="field">
               <label htmlFor="nome-paciente">Nome completo</label>
@@ -1063,30 +1208,18 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
                 placeholder="Opcional"
               />
             </div>
-            <div className="field">
-              <label htmlFor="tipo-atendimento">Tipo de atendimento</label>
-              <select
-                id="tipo-atendimento"
-                value={tipoAtendimento}
-                onChange={(e) =>
-                  setTipoAtendimento(e.target.value as TipoAtendimento)
-                }
-              >
-                <option value="clinica">Clínica</option>
-                <option value="domiciliar">Domiciliar</option>
-              </select>
-            </div>
+            <SeletorLocal
+              idBase="novo-local"
+              rotulo="Preferência de local"
+              valor={tipoAtendimento}
+              onChange={setTipoAtendimento}
+            />
             {tipoAtendimento === 'domiciliar' && (
-              <div className="field">
-                <label htmlFor="endereco-paciente">Endereço</label>
-                <input
-                  id="endereco-paciente"
-                  type="text"
-                  value={endereco}
-                  onChange={(e) => setEndereco(e.target.value)}
-                  placeholder="Rua, número e bairro"
-                />
-              </div>
+              <CamposEndereco
+                prefixoId="novo"
+                valor={enderecoPartes}
+                onChange={setEnderecoPartes}
+              />
             )}
             <div className="field">
               <label htmlFor="valor-sessao">Valor da sessão (R$)</label>
@@ -1259,11 +1392,20 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
                               ? 'Fisio: vinculada'
                               : 'Sem fisio responsável'}
                         </span>
-                        {p.tipo_atendimento === 'domiciliar' && p.endereco && (
-                          <span className="pac2-meta pac2-endereco">
-                            {p.endereco}
-                          </span>
-                        )}
+                        {p.tipo_atendimento === 'domiciliar' &&
+                          enderecoParaExibir(p) && (
+                            <span className="pac2-meta pac2-endereco">
+                              {enderecoParaExibir(p)}{' '}
+                              <a
+                                href={linkMapa(enderecoParaExibir(p) ?? '')}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="endereco-mapa-link"
+                              >
+                                Abrir no mapa
+                              </a>
+                            </span>
+                          )}
                         {p.observacoes && !editando && (
                           <p className="pac2-obs">{p.observacoes}</p>
                         )}

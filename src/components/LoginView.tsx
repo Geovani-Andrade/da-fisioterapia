@@ -1,12 +1,18 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { supabase } from '../services/supabase';
-import { listarFisioterapeutas } from '../services/clinicaService';
+import {
+  atualizarMinhaPreferenciaLocal,
+  listarFisioterapeutas,
+} from '../services/clinicaService';
+import { SeletorLocal } from './SeletorLocal';
+import type { TipoAtendimento } from '../types/clinica';
 import {
   WHATSAPP_CLINICA_EXIBICAO,
   urlWhatsAppAjudaAcesso,
 } from '../utils/contato';
 import { traduzirErro } from '../utils/erros';
 import { formatarWhatsApp, validarWhatsApp } from '../utils/whatsapp';
+import { useRascunhoFormulario } from '../utils/rascunho';
 
 export type ModoAcesso = 'login' | 'cadastro' | 'esqueci';
 type TipoPerfilConta = 'paciente' | 'fisioterapeuta';
@@ -97,12 +103,52 @@ export function LoginView({
   const [fisioterapeutaId, setFisioterapeutaId] = useState(fisioterapeutaInicialId);
   const [crefito, setCrefito] = useState('');
   const [telefone, setTelefone] = useState('');
+  const [preferenciaLocal, setPreferenciaLocal] =
+    useState<TipoAtendimento>('clinica');
   const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
   const [confirmarSenha, setConfirmarSenha] = useState('');
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [avisoSucesso, setAvisoSucesso] = useState<string | null>(null);
+
+  // Rascunho automático do cadastro de conta: nome, WhatsApp e e-mail
+  // ficam guardados no aparelho se a pessoa sair para outro app.
+  // A SENHA nunca entra no rascunho.
+  const rascunhoCadastro = useRascunhoFormulario(
+    'rascunho-cadastro-conta',
+    modo === 'cadastro'
+      ? {
+          nomeCompleto,
+          tipoPerfil,
+          fisioterapeutaId,
+          crefito,
+          telefone,
+          email,
+          preferenciaLocal,
+        }
+      : {},
+    (r) => {
+      if (typeof r.nomeCompleto === 'string') setNomeCompleto(r.nomeCompleto);
+      if (r.tipoPerfil === 'paciente' || r.tipoPerfil === 'fisioterapeuta')
+        setTipoPerfil(r.tipoPerfil);
+      if (typeof r.fisioterapeutaId === 'string' && r.fisioterapeutaId)
+        setFisioterapeutaId(r.fisioterapeutaId);
+      if (typeof r.crefito === 'string') setCrefito(r.crefito);
+      if (typeof r.telefone === 'string') setTelefone(r.telefone);
+      if (typeof r.email === 'string') setEmail(r.email);
+      if (r.preferenciaLocal === 'domiciliar' || r.preferenciaLocal === 'clinica')
+        setPreferenciaLocal(r.preferenciaLocal);
+    },
+  );
+
+  function limparRascunhoCadastro() {
+    rascunhoCadastro.limpar();
+    setNomeCompleto('');
+    setCrefito('');
+    setTelefone('');
+    setEmail('');
+  }
 
   useEffect(() => {
     if (modo !== 'cadastro' || tipoPerfil !== 'paciente') return;
@@ -221,6 +267,8 @@ export function LoginView({
             tipo_perfil: tipoPerfil,
             crefito: tipoPerfil === 'fisioterapeuta' ? crefito.trim() : '',
             telefone: telefone.trim(),
+            tipo_atendimento:
+              tipoPerfil === 'paciente' ? preferenciaLocal : null,
             fisioterapeuta_id:
               tipoPerfil === 'paciente' ? fisioterapeutaId || null : null,
             fisioterapeuta_nome:
@@ -288,6 +336,14 @@ export function LoginView({
             // Conta já criada: não trava o cadastro. A reserva por nome
             // exato cobre até a equipe conferir o vínculo.
             console.error('Vínculo paciente não gravado:', erroVinculo.message);
+          } else {
+            // Preferência de local escolhida no cadastro (clínica ou
+            // domicílio). Se não gravar agora, ele ajusta em Meu cadastro.
+            try {
+              await atualizarMinhaPreferenciaLocal(preferenciaLocal);
+            } catch {
+              console.error('Preferência de local não gravada no cadastro.');
+            }
           }
         }
       }
@@ -296,6 +352,7 @@ export function LoginView({
         setAvisoSucesso(
           'Cadastro recebido! Você entra após a aprovação da Viver Melhor Fisioterapia.',
         );
+        rascunhoCadastro.limpar();
         setModo('login');
         setSenha('');
         setConfirmarSenha('');
@@ -303,6 +360,7 @@ export function LoginView({
         setAvisoSucesso(
           'Conta criada com sucesso! Agora faça login com seu e-mail e sua senha.',
         );
+        rascunhoCadastro.limpar();
         setModo('login');
         setSenha('');
         setConfirmarSenha('');
@@ -454,6 +512,23 @@ export function LoginView({
         )}
 
         <form onSubmit={handleSubmit} className="form-grid">
+          {modo === 'cadastro' && rascunhoCadastro.restaurado && (
+            <div className="field field-full">
+              <div className="rascunho-aviso" role="status">
+                <span>
+                  Rascunho restaurado — continue de onde parou. Só a senha
+                  precisa digitar de novo.
+                </span>
+                <button
+                  type="button"
+                  className="btn rascunho-limpar"
+                  onClick={limparRascunhoCadastro}
+                >
+                  Limpar rascunho
+                </button>
+              </div>
+            </div>
+          )}
           {modo === 'cadastro' && (
             <>
               <div className="field field-full">
@@ -515,6 +590,15 @@ export function LoginView({
                     </select>
                   )}
                 </div>
+              )}
+
+              {tipoPerfil === 'paciente' && (
+                <SeletorLocal
+                  idBase="cadastro-local"
+                  rotulo="Onde você prefere ser atendido?"
+                  valor={preferenciaLocal}
+                  onChange={setPreferenciaLocal}
+                />
               )}
 
               {tipoPerfil === 'fisioterapeuta' && (

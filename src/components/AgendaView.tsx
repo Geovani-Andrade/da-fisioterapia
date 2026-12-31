@@ -9,13 +9,16 @@ import {
   listarResumoFinanceiroPacientes,
   reagendarAtendimento,
   registrarAtendimento,
+  resolverPacienteLogado,
   type AtendimentoAgenda,
   type HorarioBloqueado,
 } from '../services/clinicaService';
 import type {
   ResumoFinanceiroPaciente,
   StatusAtendimento,
+  TipoAtendimento,
 } from '../types/clinica';
+import { SeletorLocal, rotuloLocal } from './SeletorLocal';
 
 type ModoPrincipal = 'agendar' | 'checar' | 'calendario';
 type SubModoCalendario = 'grade' | 'lista';
@@ -182,6 +185,17 @@ function seloConfirmacao(item: {
   return null;
 }
 
+function seloLocal(item: { tipo_atendimento?: string | null }) {
+  const domicilio = item.tipo_atendimento === 'domiciliar';
+  return (
+    <span
+      className={`badge ${domicilio ? 'badge-local-domicilio' : 'badge-local-clinica'}`}
+    >
+      {domicilio ? 'Domicílio' : 'Clínica'}
+    </span>
+  );
+}
+
 function dataInputPadrao(ano: number, mesIndexZero: number): string {
   const hoje = new Date();
   if (hoje.getFullYear() === ano && hoje.getMonth() === mesIndexZero) {
@@ -221,6 +235,12 @@ export function AgendaView({
   );
   const [horaCheia, setHoraCheia] = useState<number>(13);
   const [jaPago, setJaPago] = useState<boolean>(false);
+  // Local DESTA sessão: pré-selecionado pela preferência do paciente,
+  // mas a fisio sempre pode trocar na hora de agendar.
+  const [localSessao, setLocalSessao] = useState<TipoAtendimento>('clinica');
+  // Local escolhido pelo paciente ao solicitar horário.
+  const [localSolicitacao, setLocalSolicitacao] =
+    useState<TipoAtendimento>('clinica');
 
   const [reagendandoItem, setReagendandoItem] =
     useState<AtendimentoAgenda | null>(null);
@@ -298,6 +318,7 @@ export function AgendaView({
         setAtendimentos(listaAtendimentos);
         if (!pacienteId && listaPacientes.length > 0) {
           setPacienteId(listaPacientes[0].id);
+          setLocalSessao(listaPacientes[0].tipo_atendimento);
         }
       }
     } catch (err) {
@@ -310,6 +331,23 @@ export function AgendaView({
   useEffect(() => {
     void carregarAgenda();
   }, [ano, mes, somenteLeituraPaciente, nomePacienteLogado, pacienteIdLogado]);
+
+  // Solicitação do paciente: pré-seleciona o local pela preferência
+  // do cadastro dele; ele troca se quiser outro local nesta sessão.
+  useEffect(() => {
+    if (!somenteLeituraPaciente) return;
+    let ativo = true;
+    void resolverPacienteLogado()
+      .then((eu) => {
+        if (ativo && eu?.tipoAtendimento === 'domiciliar') {
+          setLocalSolicitacao('domiciliar');
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      ativo = false;
+    };
+  }, [somenteLeituraPaciente]);
 
   function mudarMes(delta: number) {
     const novaData = new Date(ano, mes + delta, 1);
@@ -350,7 +388,17 @@ export function AgendaView({
 
   function abrirAgendar() {
     setDataAgendamento(diaSelecionado);
+    const paciente = pacientes.find((p) => p.id === pacienteId);
+    if (paciente) setLocalSessao(paciente.tipo_atendimento);
     setModoAtivo('agendar');
+  }
+
+  function trocarPacienteAgendamento(id: string) {
+    setPacienteId(id);
+    const paciente = pacientes.find((p) => p.id === id);
+    // Pré-seleciona pela preferência; a fisio troca se esta sessão
+    // for em outro local.
+    if (paciente) setLocalSessao(paciente.tipo_atendimento);
   }
 
   const atendimentosPorDia = useMemo(() => {
@@ -481,10 +529,11 @@ export function AgendaView({
         paciente_nome: nomeSolicitante,
         paciente_telefone: telefonePacienteLogado,
         data_hora: iso,
+        tipo_atendimento: localSolicitacao,
       });
 
       setMensagemSucesso(
-        `Solicitação enviada para ${formatarHoraCheia(horaVaga)} em ${formatarDataBr(diaSelecionado)}. A equipe recebeu sua solicitação e confirma pelo WhatsApp.`,
+        `Solicitação enviada para ${formatarHoraCheia(horaVaga)} em ${formatarDataBr(diaSelecionado)}, ${localSolicitacao === 'domiciliar' ? 'em domicílio' : 'na clínica'}. A equipe recebeu sua solicitação e confirma pelo WhatsApp.`,
       );
       await carregarAgenda();
     } catch (err) {
@@ -569,7 +618,7 @@ export function AgendaView({
         paciente_id: paciente.id,
         data_hora: dataHoraLocal.toISOString(),
         duracao_minutos: 50,
-        tipo_atendimento: paciente.tipo_atendimento,
+        tipo_atendimento: localSessao,
         status: 'realizado',
         valor: paciente.valor_sessao,
         pago: jaPago,
@@ -580,7 +629,7 @@ export function AgendaView({
       const nomeFormatado = formatarNomeMaiusculo(paciente.nome_completo);
       setDiaSelecionado(dataAgendamento);
       setMensagemSucesso(
-        `Sessão agendada para ${nomeFormatado} às ${formatarHoraCheia(horaCheia)}.`,
+        `Sessão agendada para ${nomeFormatado} às ${formatarHoraCheia(horaCheia)}, ${localSessao === 'domiciliar' ? 'em domicílio' : 'na clínica'}.`,
       );
       await carregarAgenda();
     } catch (err) {
@@ -1091,6 +1140,12 @@ export function AgendaView({
           {somenteLeituraPaciente ? (
             <div className="card">
               <h3>Horários Vagos</h3>
+              <SeletorLocal
+                idBase="solicitacao-local"
+                rotulo="Onde você quer ser atendido?"
+                valor={localSolicitacao}
+                onChange={setLocalSolicitacao}
+              />
               {carregando ? (
                 <p>Carregando horários vagos...</p>
               ) : horariosVagosDia.length === 0 ? (
@@ -1193,6 +1248,7 @@ export function AgendaView({
                             {seloConfirmacao(item)!.texto}
                           </span>
                         )}
+                        {seloLocal(item)}
                         <span
                           className={`badge ${
                             item.pago ? 'badge-pago' : 'badge-pendente'
@@ -1201,14 +1257,21 @@ export function AgendaView({
                           {item.pago ? 'Pago' : 'A Receber'}
                         </span>
                       </div>
-                      <div className="agenda2-meta">
-                        {item.tipo_atendimento === 'domiciliar'
-                          ? 'Domiciliar'
-                          : 'Clínica'}
-                        {proximoFuturo?.id === item.id
-                          ? ' · próximo atendimento'
-                          : ''}
-                      </div>
+                      {proximoFuturo?.id === item.id && (
+                        <div className="agenda2-meta">
+                          próximo atendimento
+                        </div>
+                      )}
+                      {item.tipo_atendimento === 'domiciliar' &&
+                        (item.paciente_endereco ||
+                          item.paciente_ponto_referencia) && (
+                          <div className="agenda2-endereco">
+                            {item.paciente_endereco}
+                            {item.paciente_ponto_referencia
+                              ? ` (ref.: ${item.paciente_ponto_referencia})`
+                              : ''}
+                          </div>
+                        )}
 
                       {statusExibicao !== 'cancelado' && (
                         <div className="agenda2-actions">
@@ -1537,6 +1600,7 @@ export function AgendaView({
                                   {seloConfirmacao(item)!.texto}
                                 </span>
                               )}
+                              {seloLocal(item)}
                               {!somenteLeituraPaciente && (
                                 <span
                                   className={`badge ${
@@ -1570,14 +1634,12 @@ export function AgendaView({
               <select
                 id="agenda-paciente"
                 value={pacienteId}
-                onChange={(e) => setPacienteId(e.target.value)}
+                onChange={(e) => trocarPacienteAgendamento(e.target.value)}
               >
                 {pacientes.map((p) => (
                   <option key={p.id} value={p.id}>
                     {formatarNomeMaiusculo(p.nome_completo)} (
-                    {p.tipo_atendimento === 'domiciliar'
-                      ? 'Domiciliar'
-                      : 'Clínica'}
+                    {rotuloLocal(p.tipo_atendimento)}
                     )
                   </option>
                 ))}
@@ -1595,6 +1657,11 @@ export function AgendaView({
                 required
               />
             </div>
+            <SeletorLocal
+              idBase="agenda-local"
+              valor={localSessao}
+              onChange={setLocalSessao}
+            />
             <div className="field">
               <label htmlFor="agenda-pagamento">Pagamento da sessão</label>
               <select

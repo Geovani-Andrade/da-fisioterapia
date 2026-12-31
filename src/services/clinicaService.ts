@@ -14,6 +14,9 @@ import type {
 
 export interface AtendimentoAgenda extends Atendimento {
   paciente_nome: string;
+  /** Endereço do paciente, para a sessão em domicílio. */
+  paciente_endereco?: string | null;
+  paciente_ponto_referencia?: string | null;
 }
 
 export interface NovaNotaFiscalInput {
@@ -75,6 +78,8 @@ export interface SolicitacaoAgendamento {
   paciente_nome: string;
   paciente_telefone: string | null;
   data_hora: string;
+  /** Local escolhido pelo paciente ao solicitar (clínica ou domicílio). */
+  tipo_atendimento?: 'clinica' | 'domiciliar' | null;
   status: StatusSolicitacao;
   criado_em: string;
 }
@@ -404,12 +409,25 @@ export async function listarAtendimentosMes(
   const inicioMes = new Date(ano, mesIndexZero, 1, 0, 0, 0, 0).toISOString();
   const fimMes = new Date(ano, mesIndexZero + 1, 1, 0, 0, 0, 0).toISOString();
 
-  const { data, error } = await supabase
+  // Endereço junto para mostrar na sessão em domicílio. Se o SQL do
+  // endereço separado ainda não rodou, cai para a consulta antiga.
+  let consulta = await supabase
     .from('atendimentos')
-    .select('*, pacientes(nome_completo)')
+    .select(
+      '*, pacientes(nome_completo, endereco, cidade, bairro, rua, numero, ponto_referencia)',
+    )
     .gte('data_hora', inicioMes)
     .lt('data_hora', fimMes)
     .order('data_hora', { ascending: true });
+  if (consulta.error) {
+    consulta = await supabase
+      .from('atendimentos')
+      .select('*, pacientes(nome_completo, endereco)')
+      .gte('data_hora', inicioMes)
+      .lt('data_hora', fimMes)
+      .order('data_hora', { ascending: true });
+  }
+  const { data, error } = consulta;
 
   if (error) {
     throw new Error(`Erro ao carregar agenda do mês: ${traduzirErro(error)}`);
@@ -417,12 +435,27 @@ export async function listarAtendimentosMes(
 
   return (data ?? []).map((item) => {
     const registro = item as Atendimento & {
-      pacientes: { nome_completo: string } | null;
+      pacientes: {
+        nome_completo: string;
+        endereco?: string | null;
+        cidade?: string | null;
+        bairro?: string | null;
+        rua?: string | null;
+        numero?: string | null;
+        ponto_referencia?: string | null;
+      } | null;
     };
 
+    const pac = registro.pacientes;
+    const enderecoMontado =
+      pac?.rua && pac?.numero
+        ? `${pac.rua}, ${pac.numero}${pac.bairro ? ` - ${pac.bairro}` : ''}${pac.cidade ? ` - ${pac.cidade}` : ''}`
+        : (pac?.endereco ?? null);
     return {
       ...registro,
-      paciente_nome: registro.pacientes?.nome_completo ?? 'Paciente',
+      paciente_nome: pac?.nome_completo ?? 'Paciente',
+      paciente_endereco: enderecoMontado,
+      paciente_ponto_referencia: pac?.ponto_referencia ?? null,
     };
   });
 }
@@ -713,21 +746,33 @@ export async function criarSolicitacaoAgendamento(input: {
   paciente_nome: string;
   paciente_telefone?: string | null;
   data_hora: string;
+  /** Local escolhido pelo paciente: clínica ou domicílio. */
+  tipo_atendimento?: 'clinica' | 'domiciliar';
 }): Promise<SolicitacaoAgendamento> {
   const inicioBloco = new Date(input.data_hora);
   inicioBloco.setMinutes(0, 0, 0);
 
-  const { data, error } = await supabase
+  const base = {
+    paciente_id: input.paciente_id,
+    paciente_nome: input.paciente_nome.trim(),
+    paciente_telefone: input.paciente_telefone?.trim() || null,
+    data_hora: inicioBloco.toISOString(),
+    status: 'pendente',
+  };
+  let resultado = await supabase
     .from('solicitacoes_agendamento')
-    .insert({
-      paciente_id: input.paciente_id,
-      paciente_nome: input.paciente_nome.trim(),
-      paciente_telefone: input.paciente_telefone?.trim() || null,
-      data_hora: inicioBloco.toISOString(),
-      status: 'pendente',
-    })
+    .insert({ ...base, tipo_atendimento: input.tipo_atendimento ?? 'clinica' })
     .select()
     .single();
+  if (resultado.error && /tipo_atendimento/.test(resultado.error.message)) {
+    // SQL do local ainda não rodou: grava sem a coluna nova.
+    resultado = await supabase
+      .from('solicitacoes_agendamento')
+      .insert(base)
+      .select()
+      .single();
+  }
+  const { data, error } = resultado;
 
   if (error) {
     throw new Error(`Erro ao criar solicitação: ${traduzirErro(error)}`);
@@ -767,7 +812,7 @@ function normalizarNomeComparacao(nome: string): string {
 export async function aprovarSolicitacaoAgendamento(
   solicitacao: SolicitacaoAgendamento,
   valorSessaoInformado?: number | null,
-  tipoAtendimento: 'clinica' | 'domiciliar' = 'clinica',
+  tipoAtendimento?: 'clinica' | 'domiciliar',
 ): Promise<ResultadoAprovacaoSolicitacao> {
   const inicioBloco = new Date(solicitacao.data_hora);
   inicioBloco.setMinutes(0, 0, 0);
@@ -782,7 +827,15 @@ export async function aprovarSolicitacaoAgendamento(
   let pacienteNome = solicitacao.paciente_nome;
   let pacienteCriado = false;
   let valorSessao: number | null = null;
-  let tipoResolvido = tipoAtendimento;
+  // Local da sessão: quem aprova escolhe (a tela pré-seleciona pelo
+  // local que o paciente pediu). Sem escolha de quem aprova, vale o
+  // pedido do paciente; sem pedido gravado, a preferência do cadastro.
+  let tipoResolvido: 'clinica' | 'domiciliar' =
+    tipoAtendimento ??
+    (solicitacao.tipo_atendimento === 'domiciliar' ? 'domiciliar' : 'clinica');
+  const localJaEscolhido = Boolean(
+    tipoAtendimento || solicitacao.tipo_atendimento,
+  );
 
   if (pacienteId) {
     const { data: paciente, error: erroPaciente } = await supabase
@@ -800,8 +853,12 @@ export async function aprovarSolicitacaoAgendamento(
     if (paciente) {
       pacienteNome = paciente.nome_completo;
       valorSessao = Number(paciente.valor_sessao);
-      tipoResolvido =
-        paciente.tipo_atendimento === 'domiciliar' ? 'domiciliar' : 'clinica';
+      if (!localJaEscolhido) {
+        tipoResolvido =
+          paciente.tipo_atendimento === 'domiciliar'
+            ? 'domiciliar'
+            : 'clinica';
+      }
     }
   } else {
     const nomeAlvo = normalizarNomeComparacao(solicitacao.paciente_nome);
@@ -815,7 +872,9 @@ export async function aprovarSolicitacaoAgendamento(
       pacienteId = encontrados[0].id;
       pacienteNome = encontrados[0].nome_completo;
       valorSessao = Number(encontrados[0].valor_sessao);
-      tipoResolvido = encontrados[0].tipo_atendimento;
+      if (!localJaEscolhido) {
+        tipoResolvido = encontrados[0].tipo_atendimento;
+      }
     } else {
       if (
         valorSessaoInformado === null ||
@@ -1161,6 +1220,14 @@ export interface PacienteLogado {
   fisioterapeutaId: string | null;
   fisioterapeutaNome: string | null;
   fisioterapeutaWhatsapp: string | null;
+  /** Endereço em partes, para o paciente conferir/corrigir em Meu cadastro. */
+  endereco: string | null;
+  cidade: string | null;
+  bairro: string | null;
+  rua: string | null;
+  numero: string | null;
+  pontoReferencia: string | null;
+  tipoAtendimento: string | null;
   /** true quando veio da reserva temporária por nome exato único
    *  (conta antiga, perfis.paciente_id ainda nulo). */
   viaNome: boolean;
@@ -1181,6 +1248,26 @@ interface LinhaPerfilPaciente {
  * ainda não existir no banco (SQL não rodado), cai para a leitura antiga
  * sem quebrar a tela.
  */
+function camposEnderecoPaciente(paciente: {
+  endereco?: string | null;
+  cidade?: string | null;
+  bairro?: string | null;
+  rua?: string | null;
+  numero?: string | null;
+  ponto_referencia?: string | null;
+  tipo_atendimento?: string | null;
+}) {
+  return {
+    endereco: paciente.endereco ?? null,
+    cidade: paciente.cidade ?? null,
+    bairro: paciente.bairro ?? null,
+    rua: paciente.rua ?? null,
+    numero: paciente.numero ?? null,
+    pontoReferencia: paciente.ponto_referencia ?? null,
+    tipoAtendimento: paciente.tipo_atendimento ?? null,
+  };
+}
+
 export async function resolverPacienteLogado(): Promise<PacienteLogado | null> {
   const { data: sessao } = await supabase.auth.getSession();
   const usuario = sessao.session?.user;
@@ -1221,18 +1308,55 @@ export async function resolverPacienteLogado(): Promise<PacienteLogado | null> {
     fisioterapeutaWhatsapp:
       (usuario.user_metadata?.fisioterapeuta_whatsapp as string | undefined) ??
       null,
+    endereco: null,
+    cidade: null,
+    bairro: null,
+    rua: null,
+    numero: null,
+    pontoReferencia: null,
+    tipoAtendimento: null,
     viaNome: false,
   };
 
   const colunasPaciente =
-    'id, nome_completo, telefone, fisioterapeuta_id, fisioterapeuta_nome, fisioterapeuta_whatsapp';
+    'id, nome_completo, telefone, fisioterapeuta_id, fisioterapeuta_nome, fisioterapeuta_whatsapp, endereco, cidade, bairro, rua, numero, ponto_referencia, tipo_atendimento';
+  // Se o SQL do endereço separado ainda não rodou, as colunas novas não
+  // existem e a consulta falha: cai para as colunas antigas sem quebrar.
+  const colunasAntigas =
+    'id, nome_completo, telefone, fisioterapeuta_id, fisioterapeuta_nome, fisioterapeuta_whatsapp, endereco, tipo_atendimento';
 
-  if (perfil?.paciente_id) {
-    const { data: paciente } = await supabase
+  async function buscarPacientePorId(id: string) {
+    const completa = await supabase
       .from('pacientes')
       .select(colunasPaciente)
-      .eq('id', perfil.paciente_id)
+      .eq('id', id)
       .maybeSingle();
+    if (!completa.error) return completa.data;
+    const antiga = await supabase
+      .from('pacientes')
+      .select(colunasAntigas)
+      .eq('id', id)
+      .maybeSingle();
+    return antiga.data;
+  }
+
+  async function buscarPacientesPorNome(nomeBusca: string) {
+    const completa = await supabase
+      .from('pacientes')
+      .select(colunasPaciente)
+      .ilike('nome_completo', nomeBusca)
+      .limit(2);
+    if (!completa.error) return completa.data;
+    const antiga = await supabase
+      .from('pacientes')
+      .select(colunasAntigas)
+      .ilike('nome_completo', nomeBusca)
+      .limit(2);
+    return antiga.data;
+  }
+
+  if (perfil?.paciente_id) {
+    const paciente = await buscarPacientePorId(perfil.paciente_id);
     if (paciente) {
       return {
         pacienteId: paciente.id,
@@ -1243,6 +1367,7 @@ export async function resolverPacienteLogado(): Promise<PacienteLogado | null> {
           paciente.fisioterapeuta_nome ?? base.fisioterapeutaNome,
         fisioterapeutaWhatsapp:
           paciente.fisioterapeuta_whatsapp ?? base.fisioterapeutaWhatsapp,
+        ...camposEnderecoPaciente(paciente),
         viaNome: false,
       };
     }
@@ -1253,11 +1378,7 @@ export async function resolverPacienteLogado(): Promise<PacienteLogado | null> {
 
   // Reserva temporária por nome: exato e único, só sem vínculo.
   if (nome.trim()) {
-    const { data: candidatos } = await supabase
-      .from('pacientes')
-      .select(colunasPaciente)
-      .ilike('nome_completo', nome.trim())
-      .limit(2);
+    const candidatos = await buscarPacientesPorNome(nome.trim());
     if (candidatos && candidatos.length === 1) {
       const paciente = candidatos[0];
       return {
@@ -1269,6 +1390,7 @@ export async function resolverPacienteLogado(): Promise<PacienteLogado | null> {
           paciente.fisioterapeuta_nome ?? base.fisioterapeutaNome,
         fisioterapeutaWhatsapp:
           paciente.fisioterapeuta_whatsapp ?? base.fisioterapeutaWhatsapp,
+        ...camposEnderecoPaciente(paciente),
         viaNome: true,
       };
     }
@@ -1304,6 +1426,62 @@ export async function atualizarMeuWhatsApp(entrada: string): Promise<string> {
     );
   }
   return formatarWhatsAppBr(digitos);
+}
+
+/**
+ * Paciente corrige o próprio endereço (cidade, bairro, rua, número e
+ * ponto de referência). Passa pela função atualizar_meu_endereco() no
+ * banco, que só mexe no registro do próprio paciente e mantém o campo
+ * antigo `endereco` com o texto montado.
+ */
+export async function atualizarMeuEndereco(partes: {
+  cidade: string;
+  bairro: string;
+  rua: string;
+  numero: string;
+  pontoReferencia: string;
+}): Promise<void> {
+  const { data, error } = await supabase.rpc('atualizar_meu_endereco', {
+    p_cidade: partes.cidade.trim(),
+    p_bairro: partes.bairro.trim(),
+    p_rua: partes.rua.trim(),
+    p_numero: partes.numero.trim(),
+    p_ponto_referencia: partes.pontoReferencia.trim(),
+  });
+  if (error) {
+    throw new Error(
+      'Não foi possível salvar agora. Se continuar, fale com a clínica pelo WhatsApp.',
+    );
+  }
+  if (data !== true) {
+    throw new Error(
+      'Não encontramos seu cadastro de paciente para atualizar. Fale com a clínica pelo WhatsApp.',
+    );
+  }
+}
+
+/**
+ * Paciente grava a própria preferência de local (clínica ou domicílio).
+ * É só preferência: cada sessão pode ser em outro local, quem agenda
+ * escolhe na hora.
+ */
+export async function atualizarMinhaPreferenciaLocal(
+  tipo: 'clinica' | 'domiciliar',
+): Promise<void> {
+  const { data, error } = await supabase.rpc(
+    'atualizar_minha_preferencia_local',
+    { p_tipo_atendimento: tipo },
+  );
+  if (error) {
+    throw new Error(
+      'Não foi possível salvar agora. Se continuar, fale com a clínica pelo WhatsApp.',
+    );
+  }
+  if (data !== true) {
+    throw new Error(
+      'Não encontramos seu cadastro de paciente para atualizar. Fale com a clínica pelo WhatsApp.',
+    );
+  }
 }
 
 // --- Pedido de troca de fisioterapeuta (fila da equipe) --------------------
