@@ -6,10 +6,13 @@ import {
   formatarWhatsAppBr,
   listarListaEspera,
   listarPacientes,
+  listarPedidosRemarcarCancelar,
   listarPedidosTrocaPendentes,
+  resolverPedidoRemarcarCancelar,
   listarSolicitacoesPendentes,
   recusarSolicitacaoAgendamento,
   type ItemListaEspera,
+  type PedidoRemarcarCancelar,
   type PedidoTrocaFisioterapeuta,
   type StatusListaEspera,
   type SolicitacaoAgendamento,
@@ -76,6 +79,7 @@ export function WhatsAppView() {
   const [solicitacoes, setSolicitacoes] = useState<SolicitacaoAgendamento[]>([]);
   const [pedidosTroca, setPedidosTroca] = useState<PedidoTrocaFisioterapeuta[]>([]);
   const [listaEspera, setListaEspera] = useState<ItemListaEspera[]>([]);
+  const [pedidosLembrete, setPedidosLembrete] = useState<PedidoRemarcarCancelar[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [processandoId, setProcessandoId] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
@@ -109,6 +113,12 @@ export function WhatsAppView() {
         setListaEspera(await listarListaEspera());
       } catch {
         setListaEspera([]);
+      }
+      // Fila do lembrete: extra, igual às outras filas desta tela.
+      try {
+        setPedidosLembrete(await listarPedidosRemarcarCancelar());
+      } catch {
+        setPedidosLembrete([]);
       }
       const ativos = listaPacientes.filter((p) => p.ativo);
       setPacientes(ativos);
@@ -307,6 +317,39 @@ export function WhatsAppView() {
     window.open(url, '_blank', 'noopener,noreferrer');
   }
 
+  async function handleResolverPedidoLembrete(pedido: PedidoRemarcarCancelar) {
+    try {
+      setProcessandoId(pedido.id);
+      setErro(null);
+      setAviso(null);
+      await resolverPedidoRemarcarCancelar(pedido.id);
+      setPedidosLembrete((atuais) => atuais.filter((p) => p.id !== pedido.id));
+      setAviso(`Pedido de ${pedido.paciente_nome} marcado como resolvido.`);
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : 'Erro ao resolver pedido.');
+    } finally {
+      setProcessandoId(null);
+    }
+  }
+
+  function chamarPacientePedido(pedido: PedidoRemarcarCancelar) {
+    const numero = limparTelefoneParaWhatsApp(pedido.paciente_telefone);
+    if (!numero) {
+      setErro(`O paciente ${pedido.paciente_nome} não possui telefone cadastrado.`);
+      return;
+    }
+    const primeiroNome = pedido.paciente_nome.trim().split(/\s+/)[0];
+    const texto =
+      pedido.confirmacao_status === 'remarcar_solicitado'
+        ? `Olá, ${primeiroNome}! Recebemos seu pedido para remarcar a sessão de ${formatarDataHoraBr(pedido.data_hora)}. Qual horário funciona melhor para você?`
+        : `Olá, ${primeiroNome}! Recebemos seu pedido de cancelamento da sessão de ${formatarDataHoraBr(pedido.data_hora)}. Podemos confirmar o cancelamento ou prefere remarcar?`;
+    window.open(
+      `https://wa.me/${numero}?text=${encodeURIComponent(texto)}`,
+      '_blank',
+      'noopener,noreferrer',
+    );
+  }
+
   return (
     <section className="wpp2">
       <h2 className="wpp2-titulo">WhatsApp</h2>
@@ -322,6 +365,59 @@ export function WhatsAppView() {
       {erro && (
         <div className="alert-error" role="alert">
           {erro}
+        </div>
+      )}
+
+
+      <h3 className="wpp2-secao">
+        Pedidos do lembrete: remarcar / cancelar
+        {pedidosLembrete.length > 0 && ` (${pedidosLembrete.length})`}
+      </h3>
+      {carregando ? (
+        <p className="wpp2-linha-vazia">Carregando pedidos...</p>
+      ) : pedidosLembrete.length === 0 ? (
+        <p className="wpp2-linha-vazia">
+          Nenhum pedido de remarcar ou cancelar aguardando.
+        </p>
+      ) : (
+        <div className="wpp2-lista">
+          {pedidosLembrete.map((pedido) => (
+            <div key={pedido.id} className="card wpp2-card">
+              <div className="wpp2-card-info">
+                <strong>
+                  {pedido.confirmacao_status === 'remarcar_solicitado'
+                    ? 'Quer remarcar'
+                    : 'Quer cancelar'}{' '}
+                  · {formatarDataHoraBr(pedido.data_hora)}
+                </strong>
+                <span>
+                  {pedido.paciente_nome}
+                  {pedido.paciente_telefone && ` · ${pedido.paciente_telefone}`}
+                </span>
+                <span>
+                  A sessão continua na agenda até a equipe resolver.
+                </span>
+              </div>
+              <div className="actions-group wpp2-acoes">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={processandoId === pedido.id}
+                  onClick={() => chamarPacientePedido(pedido)}
+                >
+                  Chamar no WhatsApp
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={processandoId === pedido.id}
+                  onClick={() => void handleResolverPedidoLembrete(pedido)}
+                >
+                  Marcar resolvido
+                </button>
+              </div>
+            </div>
+          ))}
         </div>
       )}
 

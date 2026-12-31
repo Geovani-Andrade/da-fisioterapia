@@ -169,13 +169,13 @@ async function assinaturaValida(
   cabecalhoAssinatura: string | null,
 ): Promise<boolean> {
   if (!APP_SECRET) {
-    // Sem o segredo do app não há como validar. Aceita para não travar
-    // a integração durante a implantação, mas deixa o aviso no log.
-    // O aviso não contém corpo, telefone nem qualquer dado do evento.
-    console.warn(
-      "WHATSAPP_APP_SECRET não configurado; evento aceito sem validação de assinatura.",
+    // Sem o segredo do app não há como provar que o evento veio da
+    // Meta: recusa (fecha a porta) em vez de aceitar qualquer um.
+    // Configure WHATSAPP_APP_SECRET antes de assinar o webhook.
+    console.error(
+      "WHATSAPP_APP_SECRET não configurado; evento recusado.",
     );
-    return true;
+    return false;
   }
 
   if (!cabecalhoAssinatura?.startsWith("sha256=")) return false;
@@ -387,6 +387,8 @@ async function processarBotao(
     .update({
       confirmacao_status: confirmacaoStatus,
       confirmacao_em: agora,
+      // Novo pedido reabre a fila da equipe (remarcar/cancelar).
+      confirmacao_resolvido_em: null,
     })
     .eq("id", atendimentoId);
 
@@ -855,12 +857,99 @@ async function processarComandoEquipe(
   await enviarTextoWhatsApp(remetente, TEXTO_AJUDA_EQUIPE);
 }
 
+
+/** Reconhece resposta escrita simples do paciente. */
+function acaoDoTexto(texto: string): AcaoBotao | null {
+  const limpo = texto
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase()
+    .replace(/[!.,]+$/g, "");
+  if (["confirmar", "confirmo", "confirmado"].includes(limpo)) {
+    return "confirmar";
+  }
+  if (
+    ["remarcar", "quero remarcar", "preciso remarcar"].includes(limpo)
+  ) {
+    return "remarcar";
+  }
+  if (
+    ["cancelar", "quero cancelar", "preciso cancelar"].includes(limpo)
+  ) {
+    return "cancelar";
+  }
+  return null;
+}
+
+/**
+ * Paciente respondeu escrevendo (sem tocar no botão): acha a próxima
+ * sessão dele (até 7 dias) pelo telefone cadastrado e aplica a ação.
+ * Sem sessão localizada, responde pedindo para falar com a equipe —
+ * nunca inventa nem cancela sozinho.
+ */
+async function processarTextoPaciente(
+  remetente: string,
+  acao: AcaoBotao,
+): Promise<void> {
+  const supabase = getSupabase();
+  const agora = new Date();
+  const limite = new Date(agora.getTime() + 7 * 24 * 60 * 60 * 1000);
+
+  const { data: atendimentos, error } = await supabase
+    .from("atendimentos")
+    .select(
+      "id, paciente_id, paciente_telefone, data_hora, status, pacientes(telefone)",
+    )
+    .gte("data_hora", agora.toISOString())
+    .lte("data_hora", limite.toISOString())
+    .neq("status", "cancelado")
+    .neq("status", "faltou")
+    .order("data_hora", { ascending: true })
+    .limit(50);
+
+  if (error) {
+    console.error("Falha ao buscar sessão para resposta escrita.", {
+      codigo: error.code ?? "desconhecido",
+    });
+    throw new Error("falha_busca_texto_paciente");
+  }
+
+  const candidatos = (atendimentos ?? [])
+    .map((item: unknown) => comoRegistro(item))
+    .filter((item: Registro | null): item is Registro => item !== null)
+    .filter((item: Registro) =>
+      telefoneDoPaciente(item).some((telefone) =>
+        telefonesEquivalentes(remetente, telefone)
+      )
+    );
+
+  if (candidatos.length !== 1) {
+    await enviarTextoWhatsApp(
+      remetente,
+      candidatos.length === 0
+        ? "Obrigado pela mensagem. Não localizamos uma sessão próxima para este telefone; por favor, fale com a equipe para confirmarmos."
+        : "Obrigado pela mensagem. Você tem mais de uma sessão próxima; por favor, toque no botão do lembrete da sessão certa ou fale com a equipe.",
+    );
+    return;
+  }
+
+  await processarBotao(
+    { from: remetente },
+    `${acao}:${comoTexto(candidatos[0].id)}`,
+  );
+}
+
 function payloadDoBotao(mensagem: Registro): string {
   const tipo = comoTexto(mensagem.type);
 
   if (tipo === "button") {
     const botao = comoRegistro(mensagem.button);
-    return botao ? comoTexto(botao.payload) : "";
+    if (!botao) return "";
+    const payload = comoTexto(botao.payload);
+    if (payload) return payload;
+    // Sem payload personalizado, usa o texto do botão ("Confirmar"...).
+    return comoTexto(botao.text);
   }
 
   // Compatibilidade com botões interativos, caso sejam usados depois.
@@ -893,21 +982,37 @@ async function processarMensagem(mensagemBruta: unknown): Promise<void> {
 
   const payloadBotao = payloadDoBotao(mensagem);
   if (payloadBotao) {
-    await processarBotao(mensagem, payloadBotao);
+    if (/^(confirmar|remarcar|cancelar):/i.test(payloadBotao.trim())) {
+      await processarBotao(mensagem, payloadBotao);
+      return;
+    }
+    const acaoBotaoTexto = acaoDoTexto(payloadBotao);
+    if (acaoBotaoTexto) {
+      await processarTextoPaciente(remetente, acaoBotaoTexto);
+      return;
+    }
+    console.warn("Botão do WhatsApp com payload não reconhecido.");
     return;
   }
 
   if (tipo !== "text") return;
 
-  // Texto comum de paciente/terceiro é ignorado em silêncio. Comandos
-  // só existem para números configurados em WHATSAPP_NUMEROS_EQUIPE.
-  if (!numeroEhDaEquipe(remetente)) return;
-
   const textoRegistro = comoRegistro(mensagem.text);
   const texto = textoRegistro ? comoTexto(textoRegistro.body) : "";
   if (!texto.trim()) return;
 
-  await processarComandoEquipe(remetente, texto);
+  // Comandos só existem para números da equipe. Paciente só consegue
+  // confirmar/remarcar/cancelar a própria próxima sessão, escrevendo
+  // a palavra; qualquer outro texto de terceiro é ignorado em silêncio.
+  if (numeroEhDaEquipe(remetente)) {
+    await processarComandoEquipe(remetente, texto);
+    return;
+  }
+
+  const acaoTexto = acaoDoTexto(texto);
+  if (acaoTexto) {
+    await processarTextoPaciente(remetente, acaoTexto);
+  }
 }
 
 Deno.serve(async (req: Request) => {

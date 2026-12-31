@@ -456,7 +456,8 @@ tr:last-child td {
 }
 
 .badge-pago,
-.badge-realizado {
+.badge-realizado,
+.badge-confirmado {
   background-color: var(--primary-soft);
   color: var(--primary-hover);
 }
@@ -3019,3 +3020,13 @@ tr:last-child td {
 .lp2-conheca details { border: 1px solid var(--border); border-radius: 14px; background: #fff; padding: 14px 16px; margin-bottom: 10px; }
 .lp2-conheca summary { font-weight: 800; cursor: pointer; min-height: 44px; display: flex; align-items: center; }
 .lp2-conheca details p { margin: 8px 0 0; color: var(--muted); }
+
+/* Pedidos do lembrete de WhatsApp na Agenda (Fase 1) */
+.badge-quer-remarcar {
+  background-color: #fef3c7;
+  color: #92400e;
+}
+.badge-quer-cancelar {
+  background-color: #fee2e2;
+  color: #991b1b;
+}

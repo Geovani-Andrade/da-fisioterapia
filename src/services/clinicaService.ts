@@ -1485,3 +1485,73 @@ export async function atualizarStatusListaEspera(
     .eq('id', id);
   if (error) throw new Error(`Não foi possível atualizar: ${traduzirErro(error)}`);
 }
+
+// ---------------------------------------------------------------------------
+// Fila do lembrete de WhatsApp: pedidos de remarcar/cancelar (Fase 1)
+// O paciente toca no botão do lembrete; NADA é cancelado sozinho.
+// O pedido fica aqui até a equipe resolver e marcar como resolvido.
+// SQL: supabase/sql/whatsapp_fase1.sql (e whatsapp_lembretes.sql).
+// ---------------------------------------------------------------------------
+
+export interface PedidoRemarcarCancelar {
+  id: string;
+  paciente_id: string;
+  paciente_nome: string;
+  paciente_telefone: string | null;
+  data_hora: string;
+  confirmacao_status: 'remarcar_solicitado' | 'cancelar_solicitado';
+  confirmacao_em: string | null;
+}
+
+export async function listarPedidosRemarcarCancelar(): Promise<
+  PedidoRemarcarCancelar[]
+> {
+  const { data, error } = await supabase
+    .from('atendimentos')
+    .select(
+      'id, paciente_id, paciente_telefone, data_hora, confirmacao_status, confirmacao_em, pacientes(nome_completo, telefone)',
+    )
+    .in('confirmacao_status', ['remarcar_solicitado', 'cancelar_solicitado'])
+    .is('confirmacao_resolvido_em', null)
+    .neq('status', 'cancelado')
+    .order('confirmacao_em', { ascending: true });
+
+  if (error) {
+    throw new Error(`Erro ao carregar pedidos do lembrete: ${traduzirErro(error)}`);
+  }
+
+  return (data ?? []).map((item) => {
+    const registro = item as unknown as {
+      id: string;
+      paciente_id: string;
+      paciente_telefone: string | null;
+      data_hora: string;
+      confirmacao_status: 'remarcar_solicitado' | 'cancelar_solicitado';
+      confirmacao_em: string | null;
+      pacientes: { nome_completo: string; telefone: string | null } | null;
+    };
+    return {
+      id: registro.id,
+      paciente_id: registro.paciente_id,
+      paciente_nome: registro.pacientes?.nome_completo ?? 'Paciente',
+      paciente_telefone:
+        registro.paciente_telefone ?? registro.pacientes?.telefone ?? null,
+      data_hora: registro.data_hora,
+      confirmacao_status: registro.confirmacao_status,
+      confirmacao_em: registro.confirmacao_em,
+    };
+  });
+}
+
+export async function resolverPedidoRemarcarCancelar(
+  atendimentoId: string,
+): Promise<void> {
+  const { error } = await supabase
+    .from('atendimentos')
+    .update({ confirmacao_resolvido_em: new Date().toISOString() })
+    .eq('id', atendimentoId);
+
+  if (error) {
+    throw new Error(`Não foi possível marcar como resolvido: ${traduzirErro(error)}`);
+  }
+}
