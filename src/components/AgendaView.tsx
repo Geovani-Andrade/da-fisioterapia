@@ -19,6 +19,7 @@ import type {
   TipoAtendimento,
 } from '../types/clinica';
 import { SeletorLocal, rotuloLocal } from './SeletorLocal';
+import { gravarTelaSessao, lerTelaSessao } from '../utils/telaSessao';
 
 type ModoPrincipal = 'agendar' | 'checar' | 'calendario';
 type SubModoCalendario = 'grade' | 'lista';
@@ -214,7 +215,15 @@ export function AgendaView({
   const chaveHoje = chaveDataLocal(hoje);
 
   const [isMobile, setIsMobile] = useState<boolean>(() => verificarTelaMobile());
-  const [modoAtivo, setModoAtivo] = useState<ModoPrincipal>('checar');
+  // Lembra o modo da Agenda nesta sessão: se o Novo Agendamento estava
+  // aberto e a página recarregou ao voltar de outro app, volta nele.
+  const [modoAtivo, setModoAtivo] = useState<ModoPrincipal>(() => {
+    const salvo = lerTelaSessao('agenda-modo');
+    return salvo === 'agendar' || salvo === 'calendario' ? salvo : 'checar';
+  });
+  useEffect(() => {
+    gravarTelaSessao('agenda-modo', modoAtivo);
+  }, [modoAtivo]);
   const [ano, setAno] = useState<number>(hoje.getFullYear());
   const [mes, setMes] = useState<number>(hoje.getMonth());
   const [subModoCalendario, setSubModoCalendario] =
