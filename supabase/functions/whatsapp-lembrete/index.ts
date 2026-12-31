@@ -154,7 +154,15 @@ async function enviarTemplate(
   nomeFisio: string,
   dataTexto: string,
   horaTexto: string,
-): Promise<string | null> {
+): Promise<{ wamid: string | null; erroMeta?: string }> {
+  // Parâmetro de modelo não pode ir vazio nem com quebra de linha/tab:
+  // a Meta recusa com 400 (132012/131008). Limpa e usa reserva.
+  const parametro = (valor: string, reserva: string) =>
+    valor.replace(/[\r\n\t]+/g, " ").replace(/ {4,}/g, "   ").trim() || reserva;
+  nomePaciente = parametro(nomePaciente, "paciente");
+  nomeFisio = parametro(nomeFisio, "sua fisioterapeuta");
+  dataTexto = parametro(dataTexto, "amanhã");
+  horaTexto = parametro(horaTexto, "horário combinado");
   const resposta = await fetch(
     `https://graph.facebook.com/${GRAPH_API_VERSION}/${PHONE_NUMBER_ID}/messages`,
     {
@@ -198,15 +206,28 @@ async function enviarTemplate(
     },
   );
 
-  if (!resposta.ok) {
-    // Não registra corpo da resposta da Meta (pode ter identificadores).
-    console.error("Meta recusou o lembrete.", { status: resposta.status });
-    return null;
-  }
   const corpo = comoRegistro(await resposta.json().catch(() => null));
+  if (!resposta.ok) {
+    // Registra código e mensagem da Meta (sem token e sem telefone)
+    // para o próximo 400 não ficar mudo: ex. 132000 = nº de
+    // parâmetros, 132001 = modelo/idioma, 131030 = destinatário
+    // fora da lista permitida, 132012 = formato do parâmetro.
+    const erro = comoRegistro(corpo?.error);
+    const detalhe = comoRegistro(erro?.error_data);
+    const erroMeta = [
+      comoTexto(erro?.code) || String(erro?.code ?? ""),
+      comoTexto(erro?.message),
+      comoTexto(detalhe?.details),
+    ].filter(Boolean).join(" - ");
+    console.error("Meta recusou o lembrete.", {
+      status: resposta.status,
+      erro_meta: erroMeta,
+    });
+    return { wamid: null, erroMeta: erroMeta || `HTTP ${resposta.status}` };
+  }
   const mensagens = Array.isArray(corpo?.messages) ? corpo.messages : [];
   const primeira = comoRegistro(mensagens[0]);
-  return primeira ? comoTexto(primeira.id) || null : null;
+  return { wamid: primeira ? comoTexto(primeira.id) || null : null };
 }
 
 Deno.serve(async (req: Request) => {
@@ -339,7 +360,7 @@ Deno.serve(async (req: Request) => {
     }
 
     const dataHora = comoTexto(atendimento.data_hora);
-    const wamid = await enviarTemplate(
+    const { wamid, erroMeta } = await enviarTemplate(
       telefoneParaMeta(telefoneBruto),
       atendimentoId,
       primeiroNome,
@@ -360,6 +381,7 @@ Deno.serve(async (req: Request) => {
     relatorio.push({
       atendimento_id: atendimentoId,
       resultado: wamid ? "enviado" : "falhou",
+      ...(erroMeta ? { erro_meta: erroMeta } : {}),
     });
   }
 
