@@ -15,6 +15,13 @@ export interface Paciente {
   telefone: string | null;
   tipo_atendimento: TipoAtendimento;
   endereco: string | null;
+  // Endereço em partes (consulta domiciliar). O campo `endereco` acima
+  // guarda o texto montado, para compatibilidade com cadastros antigos.
+  cidade?: string | null;
+  bairro?: string | null;
+  rua?: string | null;
+  numero?: string | null;
+  ponto_referencia?: string | null;
   valor_sessao: number;
   ativo: boolean;
   observacoes: string | null;

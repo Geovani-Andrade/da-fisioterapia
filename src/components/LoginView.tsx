@@ -7,6 +7,7 @@ import {
 } from '../utils/contato';
 import { traduzirErro } from '../utils/erros';
 import { formatarWhatsApp, validarWhatsApp } from '../utils/whatsapp';
+import { useRascunhoFormulario } from '../utils/rascunho';
 
 export type ModoAcesso = 'login' | 'cadastro' | 'esqueci';
 type TipoPerfilConta = 'paciente' | 'fisioterapeuta';
@@ -103,6 +104,34 @@ export function LoginView({
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [avisoSucesso, setAvisoSucesso] = useState<string | null>(null);
+
+  // Rascunho automático do cadastro de conta: nome, WhatsApp e e-mail
+  // ficam guardados no aparelho se a pessoa sair para outro app.
+  // A SENHA nunca entra no rascunho.
+  const rascunhoCadastro = useRascunhoFormulario(
+    'rascunho-cadastro-conta',
+    modo === 'cadastro'
+      ? { nomeCompleto, tipoPerfil, fisioterapeutaId, crefito, telefone, email }
+      : {},
+    (r) => {
+      if (typeof r.nomeCompleto === 'string') setNomeCompleto(r.nomeCompleto);
+      if (r.tipoPerfil === 'paciente' || r.tipoPerfil === 'fisioterapeuta')
+        setTipoPerfil(r.tipoPerfil);
+      if (typeof r.fisioterapeutaId === 'string' && r.fisioterapeutaId)
+        setFisioterapeutaId(r.fisioterapeutaId);
+      if (typeof r.crefito === 'string') setCrefito(r.crefito);
+      if (typeof r.telefone === 'string') setTelefone(r.telefone);
+      if (typeof r.email === 'string') setEmail(r.email);
+    },
+  );
+
+  function limparRascunhoCadastro() {
+    rascunhoCadastro.limpar();
+    setNomeCompleto('');
+    setCrefito('');
+    setTelefone('');
+    setEmail('');
+  }
 
   useEffect(() => {
     if (modo !== 'cadastro' || tipoPerfil !== 'paciente') return;
@@ -296,6 +325,7 @@ export function LoginView({
         setAvisoSucesso(
           'Cadastro recebido! Você entra após a aprovação da Viver Melhor Fisioterapia.',
         );
+        rascunhoCadastro.limpar();
         setModo('login');
         setSenha('');
         setConfirmarSenha('');
@@ -303,6 +333,7 @@ export function LoginView({
         setAvisoSucesso(
           'Conta criada com sucesso! Agora faça login com seu e-mail e sua senha.',
         );
+        rascunhoCadastro.limpar();
         setModo('login');
         setSenha('');
         setConfirmarSenha('');
@@ -454,6 +485,23 @@ export function LoginView({
         )}
 
         <form onSubmit={handleSubmit} className="form-grid">
+          {modo === 'cadastro' && rascunhoCadastro.restaurado && (
+            <div className="field field-full">
+              <div className="rascunho-aviso" role="status">
+                <span>
+                  Rascunho restaurado — continue de onde parou. Só a senha
+                  precisa digitar de novo.
+                </span>
+                <button
+                  type="button"
+                  className="btn rascunho-limpar"
+                  onClick={limparRascunhoCadastro}
+                >
+                  Limpar rascunho
+                </button>
+              </div>
+            </div>
+          )}
           {modo === 'cadastro' && (
             <>
               <div className="field field-full">

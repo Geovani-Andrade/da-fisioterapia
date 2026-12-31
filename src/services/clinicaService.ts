@@ -1161,6 +1161,14 @@ export interface PacienteLogado {
   fisioterapeutaId: string | null;
   fisioterapeutaNome: string | null;
   fisioterapeutaWhatsapp: string | null;
+  /** Endereço em partes, para o paciente conferir/corrigir em Meu cadastro. */
+  endereco: string | null;
+  cidade: string | null;
+  bairro: string | null;
+  rua: string | null;
+  numero: string | null;
+  pontoReferencia: string | null;
+  tipoAtendimento: string | null;
   /** true quando veio da reserva temporária por nome exato único
    *  (conta antiga, perfis.paciente_id ainda nulo). */
   viaNome: boolean;
@@ -1181,6 +1189,26 @@ interface LinhaPerfilPaciente {
  * ainda não existir no banco (SQL não rodado), cai para a leitura antiga
  * sem quebrar a tela.
  */
+function camposEnderecoPaciente(paciente: {
+  endereco?: string | null;
+  cidade?: string | null;
+  bairro?: string | null;
+  rua?: string | null;
+  numero?: string | null;
+  ponto_referencia?: string | null;
+  tipo_atendimento?: string | null;
+}) {
+  return {
+    endereco: paciente.endereco ?? null,
+    cidade: paciente.cidade ?? null,
+    bairro: paciente.bairro ?? null,
+    rua: paciente.rua ?? null,
+    numero: paciente.numero ?? null,
+    pontoReferencia: paciente.ponto_referencia ?? null,
+    tipoAtendimento: paciente.tipo_atendimento ?? null,
+  };
+}
+
 export async function resolverPacienteLogado(): Promise<PacienteLogado | null> {
   const { data: sessao } = await supabase.auth.getSession();
   const usuario = sessao.session?.user;
@@ -1221,18 +1249,55 @@ export async function resolverPacienteLogado(): Promise<PacienteLogado | null> {
     fisioterapeutaWhatsapp:
       (usuario.user_metadata?.fisioterapeuta_whatsapp as string | undefined) ??
       null,
+    endereco: null,
+    cidade: null,
+    bairro: null,
+    rua: null,
+    numero: null,
+    pontoReferencia: null,
+    tipoAtendimento: null,
     viaNome: false,
   };
 
   const colunasPaciente =
-    'id, nome_completo, telefone, fisioterapeuta_id, fisioterapeuta_nome, fisioterapeuta_whatsapp';
+    'id, nome_completo, telefone, fisioterapeuta_id, fisioterapeuta_nome, fisioterapeuta_whatsapp, endereco, cidade, bairro, rua, numero, ponto_referencia, tipo_atendimento';
+  // Se o SQL do endereço separado ainda não rodou, as colunas novas não
+  // existem e a consulta falha: cai para as colunas antigas sem quebrar.
+  const colunasAntigas =
+    'id, nome_completo, telefone, fisioterapeuta_id, fisioterapeuta_nome, fisioterapeuta_whatsapp, endereco, tipo_atendimento';
 
-  if (perfil?.paciente_id) {
-    const { data: paciente } = await supabase
+  async function buscarPacientePorId(id: string) {
+    const completa = await supabase
       .from('pacientes')
       .select(colunasPaciente)
-      .eq('id', perfil.paciente_id)
+      .eq('id', id)
       .maybeSingle();
+    if (!completa.error) return completa.data;
+    const antiga = await supabase
+      .from('pacientes')
+      .select(colunasAntigas)
+      .eq('id', id)
+      .maybeSingle();
+    return antiga.data;
+  }
+
+  async function buscarPacientesPorNome(nomeBusca: string) {
+    const completa = await supabase
+      .from('pacientes')
+      .select(colunasPaciente)
+      .ilike('nome_completo', nomeBusca)
+      .limit(2);
+    if (!completa.error) return completa.data;
+    const antiga = await supabase
+      .from('pacientes')
+      .select(colunasAntigas)
+      .ilike('nome_completo', nomeBusca)
+      .limit(2);
+    return antiga.data;
+  }
+
+  if (perfil?.paciente_id) {
+    const paciente = await buscarPacientePorId(perfil.paciente_id);
     if (paciente) {
       return {
         pacienteId: paciente.id,
@@ -1243,6 +1308,7 @@ export async function resolverPacienteLogado(): Promise<PacienteLogado | null> {
           paciente.fisioterapeuta_nome ?? base.fisioterapeutaNome,
         fisioterapeutaWhatsapp:
           paciente.fisioterapeuta_whatsapp ?? base.fisioterapeutaWhatsapp,
+        ...camposEnderecoPaciente(paciente),
         viaNome: false,
       };
     }
@@ -1253,11 +1319,7 @@ export async function resolverPacienteLogado(): Promise<PacienteLogado | null> {
 
   // Reserva temporária por nome: exato e único, só sem vínculo.
   if (nome.trim()) {
-    const { data: candidatos } = await supabase
-      .from('pacientes')
-      .select(colunasPaciente)
-      .ilike('nome_completo', nome.trim())
-      .limit(2);
+    const candidatos = await buscarPacientesPorNome(nome.trim());
     if (candidatos && candidatos.length === 1) {
       const paciente = candidatos[0];
       return {
@@ -1269,6 +1331,7 @@ export async function resolverPacienteLogado(): Promise<PacienteLogado | null> {
           paciente.fisioterapeuta_nome ?? base.fisioterapeutaNome,
         fisioterapeutaWhatsapp:
           paciente.fisioterapeuta_whatsapp ?? base.fisioterapeutaWhatsapp,
+        ...camposEnderecoPaciente(paciente),
         viaNome: true,
       };
     }
@@ -1304,6 +1367,38 @@ export async function atualizarMeuWhatsApp(entrada: string): Promise<string> {
     );
   }
   return formatarWhatsAppBr(digitos);
+}
+
+/**
+ * Paciente corrige o próprio endereço (cidade, bairro, rua, número e
+ * ponto de referência). Passa pela função atualizar_meu_endereco() no
+ * banco, que só mexe no registro do próprio paciente e mantém o campo
+ * antigo `endereco` com o texto montado.
+ */
+export async function atualizarMeuEndereco(partes: {
+  cidade: string;
+  bairro: string;
+  rua: string;
+  numero: string;
+  pontoReferencia: string;
+}): Promise<void> {
+  const { data, error } = await supabase.rpc('atualizar_meu_endereco', {
+    p_cidade: partes.cidade.trim(),
+    p_bairro: partes.bairro.trim(),
+    p_rua: partes.rua.trim(),
+    p_numero: partes.numero.trim(),
+    p_ponto_referencia: partes.pontoReferencia.trim(),
+  });
+  if (error) {
+    throw new Error(
+      'Não foi possível salvar agora. Se continuar, fale com a clínica pelo WhatsApp.',
+    );
+  }
+  if (data !== true) {
+    throw new Error(
+      'Não encontramos seu cadastro de paciente para atualizar. Fale com a clínica pelo WhatsApp.',
+    );
+  }
 }
 
 // --- Pedido de troca de fisioterapeuta (fila da equipe) --------------------

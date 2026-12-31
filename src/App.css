@@ -3030,3 +3030,47 @@ tr:last-child td {
   background-color: #fee2e2;
   color: #991b1b;
 }
+
+/* Endereço do paciente em partes + rascunho automático de formulário */
+.endereco-titulo {
+  margin: 6px 0 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+.endereco-titulo small {
+  font-weight: 500;
+  color: var(--muted);
+}
+.endereco-referencia label small {
+  color: var(--muted);
+  font-weight: 500;
+}
+.endereco-antigo {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-muted, #f1f5f9);
+  font-size: 0.98rem;
+  line-height: 1.45;
+}
+.endereco-mapa-link {
+  font-weight: 700;
+  white-space: nowrap;
+}
+.rascunho-aviso {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-muted, #f1f5f9);
+  font-size: 0.98rem;
+}
+.rascunho-aviso span {
+  flex: 1 1 200px;
+}
+.rascunho-limpar {
+  min-height: 44px;
+}

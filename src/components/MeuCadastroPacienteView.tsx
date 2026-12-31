@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
+  atualizarMeuEndereco,
   atualizarMeuWhatsApp,
   criarPedidoTrocaFisioterapeuta,
   formatarWhatsAppBr,
@@ -11,6 +12,13 @@ import {
   type PacienteLogado,
   type PedidoTrocaFisioterapeuta,
 } from '../services/clinicaService';
+import {
+  ENDERECO_VAZIO,
+  validarEnderecoDomiciliar,
+  type EnderecoPartes,
+} from '../utils/endereco';
+import { useRascunhoFormulario } from '../utils/rascunho';
+import { CamposEndereco } from './CamposEndereco';
 
 // Área do paciente: corrigir o próprio WhatsApp e pedir troca de
 // fisioterapeuta. A troca NÃO acontece na hora: o pedido vai para a
@@ -24,6 +32,9 @@ export function MeuCadastroPacienteView() {
   const [pedidos, setPedidos] = useState<PedidoTrocaFisioterapeuta[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [salvandoWhats, setSalvandoWhats] = useState(false);
+  const [enderecoPartes, setEnderecoPartes] =
+    useState<EnderecoPartes>(ENDERECO_VAZIO);
+  const [salvandoEndereco, setSalvandoEndereco] = useState(false);
   const [enviandoPedido, setEnviandoPedido] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -39,6 +50,15 @@ export function MeuCadastroPacienteView() {
         if (!ativo) return;
         setPaciente(eu);
         setWhatsapp(eu?.telefone ? formatarWhatsAppBr(eu.telefone) : '');
+        if (eu) {
+          setEnderecoPartes({
+            cidade: eu.cidade?.trim() || 'Itajubá',
+            bairro: eu.bairro ?? '',
+            rua: eu.rua ?? '',
+            numero: eu.numero ?? '',
+            pontoReferencia: eu.pontoReferencia ?? '',
+          });
+        }
         setFisios(listaFisios);
         // Pedidos antigos são um extra: se a tabela ainda não existir
         // no banco, a tela continua funcionando sem a lista.
@@ -61,6 +81,19 @@ export function MeuCadastroPacienteView() {
       ativo = false;
     };
   }, []);
+
+  // Rascunho automático do endereço: se sair para outro app no meio da
+  // digitação, o que foi escrito volta. Só começa depois de carregar o
+  // cadastro, para o formulário vazio não apagar o rascunho guardado.
+  const rascunhoEndereco = useRascunhoFormulario(
+    'rascunho-meu-endereco',
+    carregando ? {} : { enderecoPartes },
+    (r) => {
+      if (r.enderecoPartes && typeof r.enderecoPartes === 'object') {
+        setEnderecoPartes({ ...ENDERECO_VAZIO, ...r.enderecoPartes });
+      }
+    },
+  );
 
   const pedidoPendente = pedidos.find((p) => p.status === 'pendente');
   const opcoesTroca = fisios.filter(
@@ -91,6 +124,31 @@ export function MeuCadastroPacienteView() {
       );
     } finally {
       setSalvandoWhats(false);
+    }
+  }
+
+  async function handleSalvarEndereco(e: FormEvent) {
+    e.preventDefault();
+    setErro(null);
+    setAviso(null);
+    const erroEndereco = validarEnderecoDomiciliar(enderecoPartes);
+    if (erroEndereco) {
+      setErro(erroEndereco);
+      return;
+    }
+    try {
+      setSalvandoEndereco(true);
+      await atualizarMeuEndereco(enderecoPartes);
+      rascunhoEndereco.limpar();
+      setAviso(
+        'Endereço atualizado! Assim a fisioterapeuta acha sua casa sem demora.',
+      );
+    } catch (err) {
+      setErro(
+        err instanceof Error ? err.message : 'Erro ao salvar o endereço.',
+      );
+    } finally {
+      setSalvandoEndereco(false);
     }
   }
 
@@ -183,6 +241,55 @@ export function MeuCadastroPacienteView() {
               disabled={salvandoWhats}
             >
               {salvandoWhats ? 'Salvando...' : 'Salvar WhatsApp'}
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <div className="card" style={{ marginBottom: '16px' }}>
+        <h3 style={{ marginTop: 0 }}>Meu endereço</h3>
+        <p style={{ color: 'var(--muted)', fontSize: '0.9rem' }}>
+          É onde a fisioterapeuta vai na consulta em casa. Confira cidade,
+          bairro, rua e número — e, se tiver, um ponto de referência.
+        </p>
+        {paciente?.endereco &&
+          !paciente.rua &&
+          !paciente.bairro && (
+            <p className="endereco-antigo">
+              Endereço gravado antes: <strong>{paciente.endereco}</strong>
+              <br />
+              Passe para os campos abaixo para ficar separado.
+            </p>
+          )}
+        {rascunhoEndereco.restaurado && (
+          <div className="rascunho-aviso" role="status">
+            <span>Rascunho restaurado — continue de onde parou.</span>
+            <button
+              type="button"
+              className="btn rascunho-limpar"
+              onClick={() => {
+                rascunhoEndereco.limpar();
+                setEnderecoPartes(ENDERECO_VAZIO);
+              }}
+            >
+              Limpar rascunho
+            </button>
+          </div>
+        )}
+        <form onSubmit={handleSalvarEndereco} className="form-grid">
+          <CamposEndereco
+            prefixoId="meu"
+            valor={enderecoPartes}
+            onChange={setEnderecoPartes}
+          />
+          <div className="field field-full">
+            <button
+              type="submit"
+              className="btn btn-primary"
+              style={{ width: '100%', minHeight: '48px' }}
+              disabled={salvandoEndereco}
+            >
+              {salvandoEndereco ? 'Salvando...' : 'Salvar endereço'}
             </button>
           </div>
         </form>
