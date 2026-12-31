@@ -8,7 +8,8 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 //   estiver configurado;
 // - processar respostas aos botões do lembrete de sessão;
 // - acompanhar entrega/leitura/falha das mensagens enviadas;
-// - aceitar comandos de texto somente de números da equipe.
+// - aceitar comandos de texto somente de números da equipe;
+// - saudar quem escreve pela primeira vez no dia (1x a cada 24h).
 //
 // Nenhum segredo fica no código: tudo vem das variáveis de ambiente
 // (Secrets) da Edge Function no Supabase.
@@ -998,9 +999,9 @@ async function processarMensagem(mensagemBruta: unknown): Promise<void> {
   const texto = textoRegistro ? comoTexto(textoRegistro.body) : "";
   if (!texto.trim()) return;
 
-  // Comandos só existem para números da equipe. Paciente só consegue
-  // confirmar/remarcar/cancelar a própria próxima sessão, escrevendo
-  // a palavra; qualquer outro texto de terceiro é ignorado em silêncio.
+  // Comandos só existem para números da equipe. Paciente consegue
+  // confirmar/remarcar/cancelar a própria próxima sessão escrevendo a
+  // palavra; qualquer outro texto recebe a saudação (1x a cada 24h).
   if (numeroEhDaEquipe(remetente)) {
     await processarComandoEquipe(remetente, texto);
     return;
@@ -1009,7 +1010,63 @@ async function processarMensagem(mensagemBruta: unknown): Promise<void> {
   const acaoTexto = acaoDoTexto(texto);
   if (acaoTexto) {
     await processarTextoPaciente(remetente, acaoTexto);
+    return;
   }
+
+  await saudarSePrimeiroContato(remetente);
+}
+
+const TEXTO_SAUDACAO = [
+  "Olá! Você chegou à Viver Melhor Fisioterapia 🌿",
+  "Atendemos em Itajubá e região, na clínica e a domicílio.",
+  "Para entrar na lista de espera ou agendar, é só acessar: https://vivermelhorfisio.com.br",
+  "Se preferir, escreva por aqui que a equipe responde nesta conversa.",
+].join("\n");
+
+/**
+ * Saudação automática para quem não é equipe e não respondeu a um
+ * lembrete: no máximo uma vez a cada 24h por número, controlado na
+ * tabela whatsapp_saudacoes (SQL whatsapp_saudacao.sql). Se a tabela
+ * ainda não existir, não envia — melhor silêncio do que repetir a
+ * saudação a cada mensagem.
+ */
+async function saudarSePrimeiroContato(remetente: string): Promise<void> {
+  const telefone = somenteDigitos(remetente);
+  if (!telefone) return;
+
+  const supabase = getSupabase();
+  const { data, error } = await supabase
+    .from("whatsapp_saudacoes")
+    .select("ultima_saudacao_em")
+    .eq("telefone", telefone)
+    .maybeSingle();
+
+  if (error) {
+    console.error("Falha ao conferir última saudação do WhatsApp.", {
+      codigo: error.code ?? "desconhecido",
+    });
+    return;
+  }
+
+  const ultima = data?.ultima_saudacao_em
+    ? new Date(data.ultima_saudacao_em).getTime()
+    : 0;
+  if (Date.now() - ultima < 24 * 60 * 60 * 1000) return;
+
+  const { error: erroGravar } = await supabase
+    .from("whatsapp_saudacoes")
+    .upsert(
+      { telefone, ultima_saudacao_em: new Date().toISOString() },
+      { onConflict: "telefone" },
+    );
+  if (erroGravar) {
+    console.error("Falha ao registrar saudação do WhatsApp.", {
+      codigo: erroGravar.code ?? "desconhecido",
+    });
+    return;
+  }
+
+  await enviarTextoWhatsApp(remetente, TEXTO_SAUDACAO);
 }
 
 Deno.serve(async (req: Request) => {
