@@ -36,9 +36,9 @@ function temConteudo(valor: unknown): boolean {
 export interface RascunhoFormulario {
   /** true quando um rascunho guardado foi restaurado ao abrir a tela. */
   restaurado: boolean;
-  /** Apaga o rascunho do aparelho (botão "Limpar rascunho"). */
+  /** Apaga o rascunho do aparelho (usado após salvar com sucesso). */
   limpar: () => void;
-  /** Esconde o aviso sem apagar (a pessoa já viu). */
+  /** Marca o aviso como dispensado (sem uso na interface atual). */
   dispensarAviso: () => void;
 }
 
@@ -46,7 +46,8 @@ export interface RascunhoFormulario {
  * Liga um formulário ao rascunho automático:
  * - ao abrir, se houver rascunho guardado, chama `restaurar` com ele;
  * - a cada mudança em `valorAtual`, guarda no aparelho;
- * - `limpar()` apaga (usar no botão e após salvar com sucesso).
+ * - `limpar()` apaga (usar após salvar com sucesso). A restauração é
+ *   silenciosa: nenhum aviso é mostrado na tela.
  *
  * `valorAtual` deve ser um objeto simples com os campos do formulário
  * (sem senha). Campos vazios não geram rascunho.

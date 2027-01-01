@@ -280,21 +280,6 @@ export function MeuCadastroPacienteView() {
               Passe para os campos abaixo para ficar separado.
             </p>
           )}
-        {rascunhoEndereco.restaurado && (
-          <div className="rascunho-aviso" role="status">
-            <span>Rascunho restaurado — continue de onde parou.</span>
-            <button
-              type="button"
-              className="btn rascunho-limpar"
-              onClick={() => {
-                rascunhoEndereco.limpar();
-                setEnderecoPartes(ENDERECO_VAZIO);
-              }}
-            >
-              Limpar rascunho
-            </button>
-          </div>
-        )}
         <form onSubmit={handleSalvarEndereco} className="form-grid">
           <SeletorLocal
             idBase="meu-local"
