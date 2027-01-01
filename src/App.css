@@ -2800,6 +2800,17 @@ tr:last-child td {
   color: rgba(255, 255, 255, 0.92);
   text-shadow: 0 1px 8px rgba(34, 49, 43, 0.5);
 }
+/* "Já tenho conta · Entrar" sobre a foto do topo: texto claro da paleta
+   com sombra suave para ler bem sobre a parte escura da foto. Só vale
+   dentro do hero; a mesma frase fora dele (fundo claro) não muda. */
+.lp2-hero .lp2-entrar {
+  color: var(--marca-areia);
+  text-shadow: 0 1px 8px rgba(34, 49, 43, 0.55);
+}
+.lp2-hero .lp2-link {
+  color: #fff;
+  text-shadow: 0 1px 8px rgba(34, 49, 43, 0.55);
+}
 @media (min-width: 821px) {
   .lp2-hero { margin: -24px -14px 4px; padding-top: 40px; padding-bottom: 40px; }
   .lp2-hero-foto { object-position: center 32%; }
