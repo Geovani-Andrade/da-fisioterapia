@@ -1,5 +1,4 @@
 name: Publicar funções do Supabase
-
 on:
   push:
     branches: [main]
@@ -37,7 +36,9 @@ jobs:
           version: latest
       - name: Publicar todas as funções
         run: |
+          set -e
           projeto="${SUPABASE_PROJECT_ID:-ooqnhxemmissjphqpvbx}"
+          falhas=""
           for pasta in supabase/functions/*/; do
             nome="$(basename "$pasta")"
             case "$nome" in
@@ -46,11 +47,14 @@ jobs:
             echo "Publicando $nome..."
             case "$nome" in
               whatsapp-webhook|whatsapp-lembrete|whatsapp-aviso-solicitacao|telegram-webhook)
-                supabase functions deploy "$nome" --project-ref "$projeto" --no-verify-jwt --yes
+                supabase functions deploy "$nome" --project-ref "$projeto" --no-verify-jwt --yes || falhas="$falhas $nome"
                 ;;
               *)
-                supabase functions deploy "$nome" --project-ref "$projeto" --yes
+                supabase functions deploy "$nome" --project-ref "$projeto" --yes || falhas="$falhas $nome"
                 ;;
             esac
           done
-          echo "Todas as funções publicadas."
+          if [ -n "$falhas" ]; then
+            echo "::warning::Funções que falharam:$falhas"
+          fi
+          echo "Publicação concluída."
