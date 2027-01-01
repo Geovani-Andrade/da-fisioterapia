@@ -113,6 +113,15 @@ export function LandingView({
 
   return (
     <section className="lp2" ref={raizRef}>
+      <div className="lp2-hero">
+        <img
+          className="lp2-hero-foto"
+          src="/fotos/hero.jpg"
+          alt=""
+          fetchPriority="high"
+        />
+        <div className="lp2-hero-veil" aria-hidden="true" />
+        <div className="lp2-hero-conteudo">
       <div
         className="lp2-logo-wrap lp2-reveal"
         role="img"
@@ -231,6 +240,8 @@ export function LandingView({
           </p>
         </div>
       )}
+        </div>
+      </div>
 
       <h3 className="lp2-titulo-fisios lp2-reveal">Nossas fisioterapeutas</h3>
       {carregando ? (
@@ -318,15 +329,39 @@ export function LandingView({
         </button>
       </p>
 
-      <section className="lp2-destaque-sobre lp2-reveal" aria-label="Conheça a Viver Melhor">
-        <h3>Conheça a Viver Melhor</h3>
-        <p>
-          Como funciona o atendimento, as áreas atendidas e as respostas
-          para as dúvidas mais comuns.
+      <section
+        className="lp2-faixa-pilates lp2-reveal"
+        aria-label="Pilates e reabilitação"
+      >
+        <img
+          className="lp2-faixa-foto"
+          src="/fotos/pilates.webp"
+          alt=""
+          loading="lazy"
+        />
+        <div className="lp2-faixa-veil" aria-hidden="true" />
+        <p className="lp2-faixa-frase">
+          Cuidado em todas as fases da vida — do Pilates à reabilitação
         </p>
-        <button type="button" className="lp2-btn lp2-btn-dourado" onClick={onSobre}>
-          Conhecer a Viver Melhor
-        </button>
+      </section>
+
+      <section className="lp2-destaque-sobre lp2-reveal" aria-label="Conheça a Viver Melhor">
+        <img
+          className="lp2-sobre-foto"
+          src="/fotos/conheca.webp"
+          alt=""
+          loading="lazy"
+        />
+        <div className="lp2-sobre-cartao">
+          <h3>Conheça a Viver Melhor</h3>
+          <p>
+            Como funciona o atendimento, as áreas atendidas e as respostas
+            para as dúvidas mais comuns.
+          </p>
+          <button type="button" className="lp2-btn lp2-btn-dourado" onClick={onSobre}>
+            Conhecer a Viver Melhor
+          </button>
+        </div>
       </section>
 
       <footer className="lp2-rodape lp2-reveal">
