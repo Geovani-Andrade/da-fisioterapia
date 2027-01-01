@@ -555,7 +555,7 @@ export function LoginView({
                       value={fisioterapeutaId}
                       onChange={(e) => setFisioterapeutaId(e.target.value)}
                     >
-                      <option value="">Pendente</option>
+                      <option value="">Ainda não sei / escolher depois</option>
                       {fisioterapeutas.map((fisio) => (
                         <option key={fisio.id} value={fisio.id}>
                           {fisio.nome_completo}
@@ -613,7 +613,9 @@ export function LoginView({
                   required={tipoPerfil === 'fisioterapeuta'}
                 />
                 <small style={{ color: 'var(--muted)', fontSize: '0.85rem' }}>
-                  Digite o DDD e o número completo, com o 9 na frente.
+                  {tipoPerfil === 'paciente'
+                    ? 'Opcional — é por ele que confirmamos sua sessão. Digite o DDD e o número completo, com o 9 na frente.'
+                    : 'Digite o DDD e o número completo, com o 9 na frente.'}
                 </small>
               </div>
             </>
