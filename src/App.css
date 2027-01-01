@@ -2707,17 +2707,41 @@ tr:last-child td {
   color: var(--marca-grafite);
 }
 
-/* Bloco de destaque do "Conheça a Viver Melhor" na página inicial */
+/* Bloco de destaque do "Conheça a Viver Melhor" na página inicial:
+   foto no topo (metade nas telas grandes) e o cartão de texto sobre a
+   faixa, com o véu areia da marca. */
 .lp2-destaque-sobre {
   margin: 30px auto 0;
   max-width: 460px;
-  padding: 22px 20px;
+  padding: 0;
   border: 1px solid var(--marca-dourado);
   border-radius: 18px;
   background: var(--marca-areia);
   display: grid;
-  gap: 10px;
+  gap: 0;
   text-align: center;
+  overflow: hidden;
+}
+.lp2-sobre-foto {
+  display: block;
+  width: 100%;
+  height: 190px;
+  object-fit: cover;
+  object-position: center 32%;
+}
+.lp2-sobre-cartao {
+  display: grid;
+  gap: 10px;
+  padding: 20px;
+  background: linear-gradient(180deg, rgba(243, 234, 216, 0.92), var(--marca-areia));
+}
+@media (min-width: 821px) {
+  .lp2-destaque-sobre {
+    max-width: 640px;
+    grid-template-columns: 1fr 1fr;
+  }
+  .lp2-sobre-foto { height: 100%; min-height: 210px; }
+  .lp2-sobre-cartao { align-content: center; }
 }
 .lp2-destaque-sobre h3 { margin: 0; font-size: 1.3rem; color: var(--marca-verde); }
 .lp2-destaque-sobre p { margin: 0; color: var(--marca-grafite); font-size: 1.02rem; line-height: 1.5; }
@@ -2726,6 +2750,107 @@ tr:last-child td {
   border-color: transparent;
   color: var(--marca-grafite);
 }
+/* Topo com foto de fundo em tela cheia (estilo vitrine): a foto cobre
+   todo o bloco e o degradê verde da marca garante a leitura do texto,
+   mantendo a sensação de leveza. */
+.lp2-hero {
+  position: relative;
+  margin: -24px -4px 4px;
+  padding: 30px 16px 32px;
+  border-radius: 24px 24px 28px 28px;
+  overflow: hidden;
+  isolation: isolate;
+}
+.lp2-hero-foto {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 28%;
+  z-index: -2;
+}
+.lp2-hero-veil {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(
+    180deg,
+    rgba(30, 107, 79, 0.58) 0%,
+    rgba(30, 107, 79, 0.34) 46%,
+    rgba(34, 49, 43, 0.55) 100%
+  );
+}
+.lp2-hero-conteudo { position: relative; }
+.lp2-hero .lp2-logo-wrap {
+  background: rgba(255, 255, 255, 0.88);
+  border-radius: 22px;
+  padding: 16px 10px 12px;
+  box-shadow: 0 8px 28px rgba(34, 49, 43, 0.25);
+}
+.lp2-hero .lp2-frase {
+  color: #fff;
+  text-shadow: 0 1px 12px rgba(34, 49, 43, 0.55);
+}
+.lp2-hero .lp2-sub {
+  color: rgba(255, 255, 255, 0.94);
+  text-shadow: 0 1px 8px rgba(34, 49, 43, 0.5);
+}
+.lp2-hero .lp2-espera-nota {
+  color: rgba(255, 255, 255, 0.92);
+  text-shadow: 0 1px 8px rgba(34, 49, 43, 0.5);
+}
+@media (min-width: 821px) {
+  .lp2-hero { margin: -24px -14px 4px; padding-top: 40px; padding-bottom: 40px; }
+  .lp2-hero-foto { object-position: center 32%; }
+}
+
+/* Faixa temática Pilates/idosos: foto de fundo com frase de destaque */
+.lp2-faixa-pilates {
+  position: relative;
+  margin: 30px auto 0;
+  border-radius: 18px;
+  overflow: hidden;
+  isolation: isolate;
+  min-height: 230px;
+  display: flex;
+  align-items: flex-end;
+  text-align: left;
+}
+.lp2-faixa-foto {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 30%;
+  z-index: -2;
+}
+.lp2-faixa-veil {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(
+    185deg,
+    rgba(243, 234, 216, 0) 42%,
+    rgba(30, 107, 79, 0.82) 100%
+  );
+}
+.lp2-faixa-frase {
+  position: relative;
+  margin: 0;
+  padding: 72px 20px 18px;
+  color: #fff;
+  font-size: 1.28rem;
+  font-weight: 800;
+  line-height: 1.35;
+  text-shadow: 0 1px 10px rgba(34, 49, 43, 0.55);
+}
+@media (min-width: 821px) {
+  .lp2-faixa-pilates { min-height: 260px; }
+  .lp2-faixa-frase { font-size: 1.45rem; }
+}
+
 .lp2-logo-wrap {
   width: min(380px, 92vw);
   margin: 0 auto 18px;
