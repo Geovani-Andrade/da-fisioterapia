@@ -3134,24 +3134,6 @@ tr:last-child td {
   font-weight: 700;
   white-space: nowrap;
 }
-.rascunho-aviso {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  margin: 0 0 14px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--surface-muted, #f1f5f9);
-  font-size: 0.98rem;
-}
-.rascunho-aviso span {
-  flex: 1 1 200px;
-}
-.rascunho-limpar {
-  min-height: 44px;
-}
-
 /* Seletor grande Clínica / Domicílio (local é por sessão) */
 .seletor-local-rotulo { display:block; font-weight:600; margin-bottom:6px; }
 .seletor-local { display:grid; grid-template-columns:1fr 1fr; gap:10px; }

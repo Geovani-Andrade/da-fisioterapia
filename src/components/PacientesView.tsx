@@ -229,18 +229,6 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
     },
   );
 
-  function limparRascunhoNovoPaciente() {
-    rascunhoNovoPaciente.limpar();
-    setNomeCompleto('');
-    setTelefone('');
-    setCpfCnpj('');
-    setTipoAtendimento('clinica');
-    setEnderecoPartes(ENDERECO_VAZIO);
-    setValorSessao('');
-    setObservacoes('');
-    setAvisoDuplicado(null);
-  }
-
   // Edição de paciente existente
   const [pacienteEditandoId, setPacienteEditandoId] = useState<string | null>(
     null,
@@ -1146,18 +1134,6 @@ export function PacientesView({ modo = 'todos' }: PacientesViewProps) {
       {mostrarCadastro && mostrarFormNovo && (
         <form onSubmit={handleSubmit} className="card">
           <h3>Novo Paciente</h3>
-          {rascunhoNovoPaciente.restaurado && (
-            <div className="rascunho-aviso" role="status">
-              <span>Rascunho restaurado — continue de onde parou.</span>
-              <button
-                type="button"
-                className="btn rascunho-limpar"
-                onClick={limparRascunhoNovoPaciente}
-              >
-                Limpar rascunho
-              </button>
-            </div>
-          )}
           <div className="form-grid">
             <div className="field">
               <label htmlFor="nome-paciente">Nome completo</label>

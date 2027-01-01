@@ -142,14 +142,6 @@ export function LoginView({
     },
   );
 
-  function limparRascunhoCadastro() {
-    rascunhoCadastro.limpar();
-    setNomeCompleto('');
-    setCrefito('');
-    setTelefone('');
-    setEmail('');
-  }
-
   useEffect(() => {
     if (modo !== 'cadastro' || tipoPerfil !== 'paciente') return;
 
@@ -512,23 +504,6 @@ export function LoginView({
         )}
 
         <form onSubmit={handleSubmit} className="form-grid">
-          {modo === 'cadastro' && rascunhoCadastro.restaurado && (
-            <div className="field field-full">
-              <div className="rascunho-aviso" role="status">
-                <span>
-                  Rascunho restaurado — continue de onde parou. Só a senha
-                  precisa digitar de novo.
-                </span>
-                <button
-                  type="button"
-                  className="btn rascunho-limpar"
-                  onClick={limparRascunhoCadastro}
-                >
-                  Limpar rascunho
-                </button>
-              </div>
-            </div>
-          )}
           {modo === 'cadastro' && (
             <>
               <div className="field field-full">
