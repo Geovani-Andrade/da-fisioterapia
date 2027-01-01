@@ -1450,10 +1450,38 @@ const PALAVRAS_IGNORADAS_NOME = new Set([
  * Pontua por palavras do nome presentes na transcrição; empate no
  * topo = ambíguo (pergunta, não escolhe). Nenhum nome dito = vazio.
  */
+/** Distância de edição entre duas palavras (para nome ouvido errado). */
+function distanciaEdicao(a: string, b: string): number {
+  const m = a.length;
+  const n = b.length;
+  if (m === 0) return n;
+  if (n === 0) return m;
+  let anterior = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    const atual = [i];
+    for (let j = 1; j <= n; j++) {
+      atual[j] = Math.min(
+        anterior[j] + 1,
+        atual[j - 1] + 1,
+        anterior[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
+    }
+    anterior = atual;
+  }
+  return anterior[n];
+}
+
+/** 1 = idênticas; 0 = nada a ver. */
+function similaridadePalavra(a: string, b: string): number {
+  const maior = Math.max(a.length, b.length);
+  if (maior === 0) return 1;
+  return 1 - distanciaEdicao(a, b) / maior;
+}
+
 function casarPaciente(
   textoNorm: string,
   pacientes: Registro[],
-): { unico: Registro | null; ambiguos: Registro[] } {
+): { unico: Registro | null; ambiguos: Registro[]; sugerido?: boolean } {
   const palavrasDitas = new Set(textoNorm.split(/[^a-z0-9]+/).filter(Boolean));
 
   const pontuados = pacientes
@@ -1470,15 +1498,56 @@ function casarPaciente(
     .filter((item) => item.pontos > 0)
     .sort((a, b) => b.pontos - a.pontos);
 
-  if (pontuados.length === 0) return { unico: null, ambiguos: [] };
-  const topo = pontuados[0].pontos;
-  const empatados = pontuados.filter((item) => item.pontos === topo);
-  if (empatados.length === 1) {
-    return { unico: empatados[0].paciente, ambiguos: [] };
+  if (pontuados.length > 0) {
+    const topo = pontuados[0].pontos;
+    const empatados = pontuados.filter((item) => item.pontos === topo);
+    if (empatados.length === 1) {
+      return { unico: empatados[0].paciente, ambiguos: [] };
+    }
+    return {
+      unico: null,
+      ambiguos: empatados.slice(0, 5).map((item) => item.paciente),
+    };
+  }
+
+  // Busca tolerante (transcrição erra nome: "Giovanni Silvandrade" para
+  // Geovani Silva Andrade). Compara cada palavra do nome com a melhor
+  // palavra dita parecida E com as palavras ditas coladas (sobrenomes
+  // ditos juntos). Só sugere com folga sobre o segundo colocado; a
+  // confirmação Sim/Não continua obrigatória e o resumo avisa.
+  const ditas = [...palavrasDitas];
+  const ditasColadas = ditas.join("");
+  const avaliados = pacientes
+    .map((paciente) => {
+      const nomeNorm = normalizarTexto(comoTexto(paciente.nome_completo));
+      const palavrasNome = nomeNorm
+        .split(/[^a-z0-9]+/)
+        .filter((p) => p && !PALAVRAS_IGNORADAS_NOME.has(p));
+      if (palavrasNome.length === 0) return { paciente, nota: 0 };
+      let soma = 0;
+      for (const palavra of palavrasNome) {
+        let melhor = 0;
+        for (const dita of ditas) {
+          melhor = Math.max(melhor, similaridadePalavra(palavra, dita));
+        }
+        // Sobrenome colado ao anterior ("silvandrade" ~ silva+andrade).
+        if (ditasColadas.includes(palavra)) melhor = Math.max(melhor, 0.9);
+        soma += melhor;
+      }
+      return { paciente, nota: soma / palavrasNome.length };
+    })
+    .filter((item) => item.nota >= 0.72)
+    .sort((a, b) => b.nota - a.nota);
+
+  if (avaliados.length === 0) return { unico: null, ambiguos: [] };
+  const melhorNota = avaliados[0].nota;
+  const segundaNota = avaliados.length > 1 ? avaliados[1].nota : 0;
+  if (melhorNota - segundaNota >= 0.08) {
+    return { unico: avaliados[0].paciente, ambiguos: [], sugerido: true };
   }
   return {
     unico: null,
-    ambiguos: empatados.slice(0, 5).map((item) => item.paciente),
+    ambiguos: avaliados.slice(0, 5).map((item) => item.paciente),
   };
 }
 
@@ -1757,7 +1826,10 @@ async function processarAudioEquipe(
     .map((item: unknown) => comoRegistro(item))
     .filter((item: Registro | null): item is Registro => item !== null);
 
-  const { unico: paciente, ambiguos } = casarPaciente(textoNorm, pacientes);
+  const { unico: paciente, ambiguos, sugerido } = casarPaciente(
+    textoNorm,
+    pacientes,
+  );
   const data = interpretarData(textoNorm);
   const hora = interpretarHora(textoNorm);
 
@@ -1882,8 +1954,12 @@ async function processarAudioEquipe(
     `${entendi}\n\nAgendar sessão para ` +
     `${comoTexto(paciente.nome_completo)}\n` +
     `Quando: ${quando}\n` +
-    `Local: ${local === "domiciliar" ? "domicílio" : "clínica"}\n\n` +
-    "Confirma? (vale por 15 minutos)";
+    `Local: ${local === "domiciliar" ? "domicílio" : "clínica"}\n` +
+    (sugerido
+      ? "\n⚠️ O nome que ouvi não bateu exatamente com o cadastro — " +
+        "confira se é este paciente mesmo antes de confirmar.\n"
+      : "\n") +
+    "\nConfirma? (vale por 15 minutos)";
 
   await enviarConfirmacaoAudio(remetente, pendenteId, resumo);
 }
