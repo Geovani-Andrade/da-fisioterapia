@@ -1121,17 +1121,27 @@ function payloadDoBotao(mensagem: Registro): string {
 
 
 // ---------------------------------------------------------------------------
-// Comando por áudio da equipe (v1 enxuta)
+// Comando por áudio da equipe (v2)
 //
 // A equipe (WHATSAPP_NUMEROS_EQUIPE) manda um áudio para o número da
 // clínica; a função baixa o áudio da Meta, transcreve (OpenAI, segredo
-// OPENAI_API_KEY) e interpreta SOMENTE o comando mais seguro:
-// agendar sessão para paciente JÁ cadastrado. Nada é gravado na agenda
-// antes de a equipe confirmar: o pedido fica guardado por 15 minutos
-// em whatsapp_comandos_pendentes (SQL whatsapp_comando_audio.sql) e a
-// resposta chega com botões Sim/Não (ou a equipe responde "sim"/"não"
-// escrevendo). Nome ambíguo ou inexistente: pergunta, nunca inventa.
-// Cadastro de paciente novo e evolução por áudio ficam para a v2.
+// OPENAI_API_KEY) e interpreta três comandos sobre paciente JÁ
+// cadastrado: AGENDAR sessão nova, CANCELAR uma sessão existente e
+// REMARCAR uma sessão existente para outra data/hora. Nada é gravado
+// nem alterado na agenda antes de a equipe confirmar: o pedido fica
+// guardado por 15 minutos em whatsapp_comandos_pendentes (SQL
+// whatsapp_comando_audio.sql) e a resposta chega com botões Sim/Não
+// (ou a equipe responde "sim"/"não" escrevendo). Nome ambíguo ou
+// inexistente: pergunta, nunca inventa. Cadastro de paciente novo e
+// evolução por áudio seguem fora do áudio.
+//
+// A coluna "tipo" do pendente distingue a ação ("agendar_audio",
+// "cancelar_audio", "remarcar_audio" — o check da coluna é alargado
+// pelo SQL whatsapp_comando_audio_v2.sql). Em cancelar/remarcar, a
+// sessão alvo vai em atendimento_id do pendente e, no remarcar,
+// data_hora guarda o NOVO horário pedido (o atual é relido da sessão
+// na confirmação). Cancelar nunca apaga a linha: só muda o status
+// para "cancelado", como na tela da agenda.
 //
 // A interpretação é determinística (regras em português conferidas
 // contra a lista real de pacientes), sem uma segunda chamada de IA:
@@ -1436,6 +1446,84 @@ function interpretarLocal(textoNorm: string): "clinica" | "domiciliar" | null {
   return null;
 }
 
+type AcaoAudio = "agendar" | "cancelar" | "remarcar";
+
+/**
+ * Qual comando a equipe pediu no áudio. Sem verbo de cancelar nem de
+ * remarcar, é agendar (comportamento da v1). "desmarcar" é cancelar e
+ * vem testado antes: ele contém "marcar", mas não "remarcar".
+ */
+function interpretarAcaoAudio(textoNorm: string): AcaoAudio {
+  if (/\b(cancelar|cancela|desmarcar|desmarca)\b/.test(textoNorm)) {
+    return "cancelar";
+  }
+  if (
+    /\b(remarcar|remarca|reagendar|reagenda|adiar|adia|antecipar|antecipa)\b/
+      .test(textoNorm)
+  ) {
+    return "remarcar";
+  }
+  return "agendar";
+}
+
+interface InterpretacaoRemarcar {
+  /** Data da sessão atual (antes do "para"); null se não foi dita. */
+  origemData: DataInterpretada | null;
+  /** Hora da sessão atual; null = procurar todas as sessões do dia. */
+  origemHora: { hora: number; minuto: number } | null;
+  /** Nova data dita (depois do "para"); null = manter a data atual. */
+  destinoData: DataInterpretada | null;
+  /** Nova hora dita (depois do "para"); null = manter a hora atual. */
+  destinoHora: { hora: number; minuto: number } | null;
+  /** true quando houve um "para ..." com alguma data ou hora nova. */
+  destinoDito: boolean;
+}
+
+/**
+ * Remarcar tem DUAS datas/horas no mesmo áudio: a da sessão atual e a
+ * nova ("remarca a Maria de amanhã às 15 para sexta às 10"). A frase é
+ * cortada no primeiro "para": interpreta cada metade com as mesmas
+ * regras do agendar. Sem "para", não há destino — quem chama pede o
+ * esclarecimento em vez de chutar.
+ */
+function interpretarRemarcar(textoNorm: string): InterpretacaoRemarcar {
+  const corte = textoNorm.search(/\bpara\b/);
+  if (corte < 0) {
+    return {
+      origemData: interpretarData(textoNorm),
+      origemHora: interpretarHora(textoNorm),
+      destinoData: null,
+      destinoHora: null,
+      destinoDito: false,
+    };
+  }
+  const antes = textoNorm.slice(0, corte);
+  const depois = textoNorm.slice(corte + "para".length);
+  const destinoData = interpretarData(depois);
+  const destinoHora = interpretarHora(depois);
+  return {
+    origemData: interpretarData(antes),
+    origemHora: interpretarHora(antes),
+    destinoData,
+    destinoHora,
+    destinoDito: destinoData !== null || destinoHora !== null,
+  };
+}
+
+/** Data/hora por extenso, como no resumo do agendar (v1). */
+function formatarQuandoExtenso(data: Date): string {
+  return new Intl.DateTimeFormat("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    weekday: "long",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(data);
+}
+
 const PALAVRAS_IGNORADAS_NOME = new Set([
   "de",
   "da",
@@ -1656,6 +1744,8 @@ async function enviarConfirmacaoAudio(
   destinatario: string,
   pendenteId: string,
   resumo: string,
+  tituloSim = "Sim, agendar",
+  instrucaoSim = "agendar",
 ): Promise<void> {
   const para = somenteDigitos(destinatario);
   if (WHATSAPP_TOKEN && PHONE_NUMBER_ID && para) {
@@ -1682,7 +1772,7 @@ async function enviarConfirmacaoAudio(
                     type: "reply",
                     reply: {
                       id: `audio_confirmar:${pendenteId}`,
-                      title: "Sim, agendar",
+                      title: tituloSim,
                     },
                   },
                   {
@@ -1708,24 +1798,31 @@ async function enviarConfirmacaoAudio(
   }
   await enviarTextoWhatsApp(
     destinatario,
-    `${resumo}\n\nResponda SIM para agendar ou NÃO para descartar.`,
+    `${resumo}\n\nResponda SIM para ${instrucaoSim} ou NÃO para descartar.`,
   );
 }
 
 /** Conflito de agenda na janela da sessão (mesma regra do texto). */
-async function horarioOcupado(dataHora: Date): Promise<boolean> {
+async function horarioOcupado(
+  dataHora: Date,
+  ignorarAtendimentoId?: string,
+): Promise<boolean> {
   const inicioJanela = new Date(dataHora.getTime() - 49 * 60 * 1000)
     .toISOString();
   const fimJanela = new Date(dataHora.getTime() + 50 * 60 * 1000)
     .toISOString();
-  const { data: conflitos, error } = await getSupabase()
+  let consulta = getSupabase()
     .from("atendimentos")
     .select("id")
     .gte("data_hora", inicioJanela)
     .lt("data_hora", fimJanela)
     .neq("status", "cancelado")
-    .neq("status", "faltou")
-    .limit(1);
+    .neq("status", "faltou");
+  // No remarcar, a própria sessão não conta como conflito consigo.
+  if (ignorarAtendimentoId) {
+    consulta = consulta.neq("id", ignorarAtendimentoId);
+  }
+  const { data: conflitos, error } = await consulta.limit(1);
   if (error) {
     console.error("Falha ao conferir conflito de agenda (áudio).", {
       codigo: error.code ?? "desconhecido",
@@ -1737,6 +1834,329 @@ async function horarioOcupado(dataHora: Date): Promise<boolean> {
 
 const EXEMPLO_AUDIO =
   'Exemplo: "agendar Maria Silva amanhã às 14h na clínica".';
+
+const EXEMPLO_AUDIO_V2 =
+  'Exemplos: "cancelar Maria Silva amanhã às 14h" ou "remarcar ' +
+  'Maria Silva de amanhã às 14h para sexta às 10h".';
+
+/**
+ * Sessões do paciente (nunca as já canceladas) na data dita; com hora
+ * dita, só a sessão daquele horário exato. Ordenadas pelo horário.
+ */
+async function buscarSessoesPaciente(
+  pacienteId: string,
+  data: DataInterpretada,
+  hora: { hora: number; minuto: number } | null,
+): Promise<Registro[]> {
+  let consulta = getSupabase()
+    .from("atendimentos")
+    .select("id, data_hora, tipo_atendimento, status")
+    .eq("paciente_id", pacienteId)
+    .neq("status", "cancelado")
+    .order("data_hora", { ascending: true })
+    .limit(10);
+
+  if (hora) {
+    const alvo = montarDataHora(data.ano, data.mes, data.dia, hora.hora, hora.minuto);
+    if (!alvo) return [];
+    consulta = consulta.eq("data_hora", alvo.toISOString());
+  } else {
+    const inicio = montarDataHora(data.ano, data.mes, data.dia, 0, 0);
+    if (!inicio) return [];
+    const fim = new Date(inicio.getTime() + 24 * 60 * 60 * 1000);
+    consulta = consulta
+      .gte("data_hora", inicio.toISOString())
+      .lt("data_hora", fim.toISOString());
+  }
+
+  const { data: linhas, error } = await consulta;
+  if (error) {
+    console.error("Falha ao buscar sessões do paciente (áudio).", {
+      codigo: error.code ?? "desconhecido",
+      mensagem: error.message ?? "desconhecida",
+    });
+    throw new Error("falha_buscar_sessoes_audio");
+  }
+  return (linhas ?? [])
+    .map((item: unknown) => comoRegistro(item))
+    .filter((item: Registro | null): item is Registro => item !== null);
+}
+
+/**
+ * Guarda o pendente de cancelar/remarcar (um por número, como no
+ * agendar: o pedido novo substitui o anterior). Retorna o id do
+ * pendente, ou null se o banco recusou — no cancelar/remarcar isso
+ * quase sempre significa que o SQL whatsapp_comando_audio_v2 ainda
+ * não foi rodado (o check da coluna tipo só aceita "agendar_audio"
+ * antes dele).
+ */
+async function guardarPendenteAudio(
+  remetente: string,
+  campos: {
+    tipo: string;
+    pacienteId: string;
+    atendimentoId: string;
+    dataHoraIso: string;
+    tipoAtendimento: string;
+  },
+): Promise<string | null> {
+  const supabase = getSupabase();
+  await supabase
+    .from("whatsapp_comandos_pendentes")
+    .update({ status: "cancelado", resolvido_em: new Date().toISOString() })
+    .eq("telefone", somenteDigitos(remetente))
+    .eq("status", "pendente");
+
+  const { data: pendenteBruto, error: erroPendente } = await supabase
+    .from("whatsapp_comandos_pendentes")
+    .insert({
+      telefone: somenteDigitos(remetente),
+      tipo: campos.tipo,
+      paciente_id: campos.pacienteId,
+      atendimento_id: campos.atendimentoId,
+      data_hora: campos.dataHoraIso,
+      tipo_atendimento: campos.tipoAtendimento,
+    })
+    .select("id")
+    .single();
+
+  if (erroPendente || !pendenteBruto) {
+    console.error("Falha ao guardar o pendente de cancelar/remarcar.", {
+      codigo: erroPendente?.code ?? "desconhecido",
+      mensagem: erroPendente?.message ?? "desconhecida",
+    });
+    return null;
+  }
+  const pendente = comoRegistro(pendenteBruto);
+  return pendente ? comoTexto(pendente.id) : null;
+}
+
+/**
+ * Cancelar/remarcar por áudio: localiza a sessão dita, mostra o
+ * resumo e pede Sim/Não. Sessão nenhuma ou mais de uma no dia/hora:
+ * pergunta (listando as encontradas), sem alterar nada.
+ */
+async function processarCancelarRemarcarAudio(params: {
+  remetente: string;
+  entendi: string;
+  textoNorm: string;
+  acao: "cancelar" | "remarcar";
+  paciente: Registro | null;
+  sugerido: boolean;
+}): Promise<void> {
+  const { remetente, entendi, textoNorm, acao, paciente, sugerido } = params;
+  const verbo = acao === "cancelar" ? "cancelo" : "remarco";
+  const nomePaciente = paciente ? comoTexto(paciente.nome_completo) : "";
+
+  if (!paciente) {
+    await enviarTextoWhatsApp(
+      remetente,
+      `${entendi}\n\nNão ${verbo} nada: faltou o nome de um paciente ` +
+        `já cadastrado. Mande outro áudio completando.\n${EXEMPLO_AUDIO_V2}`,
+    );
+    return;
+  }
+
+  // Data/hora da sessão atual e, no remarcar, o destino.
+  let dataOrigem: DataInterpretada | null;
+  let horaOrigem: { hora: number; minuto: number } | null;
+  let novaDataHora: Date | null = null;
+
+  if (acao === "cancelar") {
+    dataOrigem = interpretarData(textoNorm);
+    horaOrigem = interpretarHora(textoNorm);
+  } else {
+    const partes = interpretarRemarcar(textoNorm);
+    dataOrigem = partes.origemData;
+    horaOrigem = partes.origemHora;
+
+    if (!partes.destinoDito) {
+      await enviarTextoWhatsApp(
+        remetente,
+        `${entendi}\n\nPara remarcar, preciso da nova data e do novo ` +
+          "horário no mesmo áudio (\"... para sexta às 10h\"). Não " +
+          `alterei nada.\n${EXEMPLO_AUDIO_V2}`,
+      );
+      return;
+    }
+    const dataDestino = partes.destinoData ?? partes.origemData;
+    const horaDestino = partes.destinoHora ?? partes.origemHora;
+    if (!dataDestino || !horaDestino) {
+      await enviarTextoWhatsApp(
+        remetente,
+        `${entendi}\n\nNão entendi a nova data/hora completa do ` +
+          "remarcar. Não alterei nada.\n" + EXEMPLO_AUDIO_V2,
+      );
+      return;
+    }
+    novaDataHora = montarDataHora(
+      dataDestino.ano,
+      dataDestino.mes,
+      dataDestino.dia,
+      horaDestino.hora,
+      horaDestino.minuto,
+    );
+    if (!novaDataHora) {
+      await enviarTextoWhatsApp(
+        remetente,
+        `${entendi}\n\nA nova data não existe no calendário. ` +
+          `Confira o dia e mande outro áudio.\n${EXEMPLO_AUDIO_V2}`,
+      );
+      return;
+    }
+    // Mesmo truque do agendar: dia da semana/"dia DD" com a hora já
+    // passada vale para a próxima ocorrência.
+    if (novaDataHora.getTime() <= Date.now() && dataDestino.rolavel) {
+      const ehDiaSemana = /\b(domingo|segunda|terca|quarta|quinta|sexta|sabado)\b/
+        .test(textoNorm);
+      if (ehDiaSemana) {
+        novaDataHora = new Date(novaDataHora.getTime() + 7 * 24 * 60 * 60 * 1000);
+      } else {
+        const mesSeguinte = dataDestino.mes === 12 ? 1 : dataDestino.mes + 1;
+        const anoSeguinte = dataDestino.mes === 12
+          ? dataDestino.ano + 1
+          : dataDestino.ano;
+        novaDataHora = montarDataHora(
+          anoSeguinte,
+          mesSeguinte,
+          dataDestino.dia,
+          horaDestino.hora,
+          horaDestino.minuto,
+        ) ?? novaDataHora;
+      }
+    }
+    if (novaDataHora.getTime() <= Date.now()) {
+      await enviarTextoWhatsApp(
+        remetente,
+        `${entendi}\n\nO novo horário já passou, então não remarquei ` +
+          "nada. Mande outro áudio com um horário futuro.",
+      );
+      return;
+    }
+  }
+
+  if (!dataOrigem) {
+    await enviarTextoWhatsApp(
+      remetente,
+      `${entendi}\n\nNão ${verbo} nada: faltou a data da sessão ` +
+        `(hoje, amanhã, dia da semana ou DD/MM).\n${EXEMPLO_AUDIO_V2}`,
+    );
+    return;
+  }
+
+  const sessoes = await buscarSessoesPaciente(
+    comoTexto(paciente.id),
+    dataOrigem,
+    horaOrigem,
+  );
+  const quandoDito = formatarDataHoraBR(
+    (montarDataHora(
+      dataOrigem.ano,
+      dataOrigem.mes,
+      dataOrigem.dia,
+      horaOrigem?.hora ?? 0,
+      horaOrigem?.minuto ?? 0,
+    ) ?? new Date()).toISOString(),
+  );
+
+  if (sessoes.length === 0) {
+    await enviarTextoWhatsApp(
+      remetente,
+      `${entendi}\n\nNão encontrei sessão de ${nomePaciente} em ` +
+        `${quandoDito}${horaOrigem ? "" : " (em nenhum horário do dia)"}. ` +
+        "Não alterei nada. Confira a data/hora e mande outro áudio.",
+    );
+    return;
+  }
+  if (sessoes.length > 1) {
+    const lista = sessoes
+      .map((s) =>
+        `• ${formatarDataHoraBR(comoTexto(s.data_hora))} ` +
+        `(${comoTexto(s.tipo_atendimento) === "domiciliar" ? "domicílio" : "clínica"})`
+      )
+      .join("\n");
+    await enviarTextoWhatsApp(
+      remetente,
+      `${entendi}\n\n${nomePaciente} tem mais de uma sessão nesse dia:\n` +
+        `${lista}\n\nMande outro áudio dizendo o horário exato da ` +
+        "sessão. Não alterei nada.",
+    );
+    return;
+  }
+
+  const sessao = sessoes[0];
+  const sessaoId = comoTexto(sessao.id);
+  const sessaoQuando = new Date(comoTexto(sessao.data_hora));
+  const localSessao = comoTexto(sessao.tipo_atendimento) === "domiciliar"
+    ? "domiciliar"
+    : "clinica";
+  const localRotulo = localSessao === "domiciliar" ? "domicílio" : "clínica";
+  const avisoNome = sugerido
+    ? "\n⚠️ O nome que ouvi não bateu exatamente com o cadastro — " +
+      "confira se é este paciente mesmo antes de confirmar.\n"
+    : "\n";
+
+  if (acao === "remarcar" && novaDataHora) {
+    if (novaDataHora.getTime() === sessaoQuando.getTime()) {
+      await enviarTextoWhatsApp(
+        remetente,
+        `${entendi}\n\nO novo horário é o mesmo da sessão atual ` +
+          `(${formatarDataHoraBR(sessaoQuando.toISOString())}). ` +
+          "Não alterei nada; mande outro áudio com outro horário.",
+      );
+      return;
+    }
+    if (await horarioOcupado(novaDataHora, sessaoId)) {
+      await enviarTextoWhatsApp(
+        remetente,
+        `${entendi}\n\nHorário ocupado em ` +
+          `${formatarDataHoraBR(novaDataHora.toISOString())}. ` +
+          "Não remarquei nada; mande outro áudio com outro horário.",
+      );
+      return;
+    }
+  }
+
+  const pendenteId = await guardarPendenteAudio(remetente, {
+    tipo: acao === "cancelar" ? "cancelar_audio" : "remarcar_audio",
+    pacienteId: comoTexto(paciente.id),
+    atendimentoId: sessaoId,
+    dataHoraIso: acao === "cancelar"
+      ? sessaoQuando.toISOString()
+      : (novaDataHora as Date).toISOString(),
+    tipoAtendimento: localSessao,
+  });
+  if (!pendenteId) {
+    await enviarTextoWhatsApp(
+      remetente,
+      `${entendi}\n\nEntendi o pedido, mas não consegui guardar a ` +
+        "confirmação. Se o SQL whatsapp_comando_audio_v2 ainda não " +
+        "foi rodado no Supabase, é isso que falta. Não alterei nada.",
+    );
+    return;
+  }
+
+  const resumo = acao === "cancelar"
+    ? `${entendi}\n\nCancelar a sessão de ${nomePaciente}\n` +
+      `Quando: ${formatarQuandoExtenso(sessaoQuando)}\n` +
+      `Local: ${localRotulo}\n` +
+      avisoNome +
+      "\nConfirma? (vale por 15 minutos)"
+    : `${entendi}\n\nRemarcar a sessão de ${nomePaciente}\n` +
+      `De: ${formatarQuandoExtenso(sessaoQuando)}\n` +
+      `Para: ${formatarQuandoExtenso(novaDataHora as Date)}\n` +
+      `Local: ${localRotulo}\n` +
+      avisoNome +
+      "\nConfirma? (vale por 15 minutos)";
+
+  await enviarConfirmacaoAudio(
+    remetente,
+    pendenteId,
+    resumo,
+    acao === "cancelar" ? "Sim, cancelar" : "Sim, remarcar",
+    "confirmar",
+  );
+}
 
 /** Áudio da equipe: transcreve, interpreta e pede confirmação. */
 async function processarAudioEquipe(
@@ -1800,16 +2220,6 @@ async function processarAudioEquipe(
     );
     return;
   }
-  if (/\b(cancelar|remarcar|desmarcar)\b/.test(textoNorm)) {
-    await enviarTextoWhatsApp(
-      remetente,
-      `${entendi}\n\nPor áudio eu só agendo sessão nova; não cancelo ` +
-        "nem remarco, para não mexer na sessão errada. Use a tela " +
-        "da agenda ou o comando escrito cancelar.",
-    );
-    return;
-  }
-
   const supabase = getSupabase();
   const { data: pacientesBrutos, error: erroPacientes } = await supabase
     .from("pacientes")
@@ -1841,8 +2251,23 @@ async function processarAudioEquipe(
       remetente,
       `${entendi}\n\nEncontrei mais de um paciente com esse nome:\n` +
         `${nomes}\n\nMande outro áudio com o nome mais completo. ` +
-        "Não agendei nada.",
+        "Não alterei nada.",
     );
+    return;
+  }
+
+  // v2: cancelar e remarcar sessão existente saem daqui; o agendar
+  // (v1) segue no fluxo abaixo, sem nenhuma mudança de comportamento.
+  const acaoAudio = interpretarAcaoAudio(textoNorm);
+  if (acaoAudio !== "agendar") {
+    await processarCancelarRemarcarAudio({
+      remetente,
+      entendi,
+      textoNorm,
+      acao: acaoAudio,
+      paciente,
+      sugerido: sugerido === true,
+    });
     return;
   }
 
@@ -1977,7 +2402,7 @@ async function processarConfirmacaoAudio(
 
   let consulta = supabase
     .from("whatsapp_comandos_pendentes")
-    .select("id, telefone, paciente_id, data_hora, tipo_atendimento, status, expira_em")
+    .select("id, telefone, tipo, paciente_id, atendimento_id, data_hora, tipo_atendimento, status, expira_em")
     .eq("status", "pendente")
     .order("criado_em", { ascending: false })
     .limit(1);
@@ -2007,7 +2432,7 @@ async function processarConfirmacaoAudio(
   if (!pendente) {
     await enviarTextoWhatsApp(
       remetente,
-      "Não encontrei nenhum agendamento por áudio aguardando " +
+      "Não encontrei nenhum comando por áudio aguardando " +
         "confirmação neste número (pode ter expirado). " +
         `Mande o áudio de novo.\n${EXEMPLO_AUDIO}`,
     );
@@ -2015,6 +2440,8 @@ async function processarConfirmacaoAudio(
   }
 
   const id = comoTexto(pendente.id);
+  const tipoPendente = comoTexto(pendente.tipo) || "agendar_audio";
+  const ehAgendar = tipoPendente === "agendar_audio";
   const expiraEm = new Date(comoTexto(pendente.expira_em)).getTime();
   if (!Number.isNaN(expiraEm) && expiraEm < Date.now()) {
     await supabase
@@ -2025,7 +2452,8 @@ async function processarConfirmacaoAudio(
     await enviarTextoWhatsApp(
       remetente,
       "Esse pedido por áudio expirou (passaram 15 minutos) e eu " +
-        `não agendei nada. Mande o áudio de novo.\n${EXEMPLO_AUDIO}`,
+        `${ehAgendar ? "não agendei nada" : "não alterei nada"}. ` +
+        `Mande o áudio de novo.\n${EXEMPLO_AUDIO}`,
     );
     return;
   }
@@ -2038,7 +2466,9 @@ async function processarConfirmacaoAudio(
       .eq("status", "pendente");
     await enviarTextoWhatsApp(
       remetente,
-      "Combinado, descartei o pedido. Não agendei nada.",
+      ehAgendar
+        ? "Combinado, descartei o pedido. Não agendei nada."
+        : "Combinado, descartei o pedido. Não alterei nada na agenda.",
     );
     return;
   }
@@ -2054,8 +2484,16 @@ async function processarConfirmacaoAudio(
   if (erroReserva || (reservados ?? []).length === 0) {
     await enviarTextoWhatsApp(
       remetente,
-      "Esse pedido já foi resolvido; não agendei de novo.",
+      ehAgendar
+        ? "Esse pedido já foi resolvido; não agendei de novo."
+        : "Esse pedido já foi resolvido; não alterei nada de novo.",
     );
+    return;
+  }
+
+  // v2: cancelar/remarcar mexem numa sessão que já existe.
+  if (!ehAgendar) {
+    await concluirCancelarRemarcarAudio(remetente, pendente, tipoPendente);
     return;
   }
 
@@ -2144,6 +2582,136 @@ async function processarConfirmacaoAudio(
     `Agendado: ${comoTexto(paciente.nome_completo)} em ` +
       `${formatarDataHoraBR(dataHora.toISOString())} ` +
       `(${comoTexto(pendente.tipo_atendimento) === "domiciliar" ? "domicílio" : "clínica"}).`,
+  );
+}
+
+/**
+ * Conclusão do Sim num pendente de cancelar/remarcar: relê a sessão
+ * alvo (ela pode ter mudado desde o áudio) e aplica a alteração.
+ * Cancelar só muda o status para "cancelado" — a linha fica na
+ * tabela, como na tela da agenda. Remarcar muda data_hora da mesma
+ * linha, depois de conferir conflito sem contar a própria sessão.
+ * Em erro de gravação, o pendente volta a "pendente" para a equipe
+ * poder tocar Sim de novo, como no agendar.
+ */
+async function concluirCancelarRemarcarAudio(
+  remetente: string,
+  pendente: Registro,
+  tipoPendente: string,
+): Promise<void> {
+  const supabase = getSupabase();
+  const id = comoTexto(pendente.id);
+  const atendimentoId = comoTexto(pendente.atendimento_id);
+
+  const { data: pacienteBruto } = await supabase
+    .from("pacientes")
+    .select("id, nome_completo")
+    .eq("id", comoTexto(pendente.paciente_id))
+    .maybeSingle();
+  const paciente = comoRegistro(pacienteBruto);
+  const nomePaciente = paciente
+    ? comoTexto(paciente.nome_completo)
+    : "o paciente";
+
+  const { data: atendimentoBruto } = await supabase
+    .from("atendimentos")
+    .select("id, data_hora, tipo_atendimento, status")
+    .eq("id", atendimentoId)
+    .maybeSingle();
+  const atendimento = comoRegistro(atendimentoBruto);
+
+  if (!atendimento) {
+    await supabase
+      .from("whatsapp_comandos_pendentes")
+      .update({ status: "cancelado" })
+      .eq("id", id);
+    await enviarTextoWhatsApp(
+      remetente,
+      "Essa sessão não está mais na agenda; não alterei nada.",
+    );
+    return;
+  }
+
+  const localRotulo = comoTexto(atendimento.tipo_atendimento) === "domiciliar"
+    ? "domicílio"
+    : "clínica";
+  const quandoAtual = formatarDataHoraBR(comoTexto(atendimento.data_hora));
+
+  if (tipoPendente === "cancelar_audio") {
+    if (comoTexto(atendimento.status) === "cancelado") {
+      await enviarTextoWhatsApp(
+        remetente,
+        `A sessão de ${nomePaciente} em ${quandoAtual} já estava ` +
+          "cancelada; não alterei nada.",
+      );
+      return;
+    }
+    const { error: erroUpdate } = await supabase
+      .from("atendimentos")
+      .update({ status: "cancelado" })
+      .eq("id", atendimentoId);
+    if (erroUpdate) {
+      console.error("Falha ao cancelar após confirmação do áudio.", {
+        codigo: erroUpdate.code ?? "desconhecido",
+        mensagem: erroUpdate.message ?? "desconhecida",
+      });
+      await supabase
+        .from("whatsapp_comandos_pendentes")
+        .update({ status: "pendente", resolvido_em: null })
+        .eq("id", id);
+      await enviarTextoWhatsApp(
+        remetente,
+        "Não consegui cancelar na agenda agora. Toque Sim de novo " +
+          "em instantes ou use a tela da agenda.",
+      );
+      return;
+    }
+    await enviarTextoWhatsApp(
+      remetente,
+      `Cancelado: ${nomePaciente} em ${quandoAtual} (${localRotulo}).`,
+    );
+    return;
+  }
+
+  // remarcar_audio: data_hora do pendente é o NOVO horário.
+  const novaDataHora = new Date(comoTexto(pendente.data_hora));
+  if (await horarioOcupado(novaDataHora, atendimentoId)) {
+    await supabase
+      .from("whatsapp_comandos_pendentes")
+      .update({ status: "cancelado" })
+      .eq("id", id);
+    await enviarTextoWhatsApp(
+      remetente,
+      `Horário ocupado em ${formatarDataHoraBR(novaDataHora.toISOString())} ` +
+        "(alguém agendou nesse meio-tempo). Não remarquei; mande " +
+        "outro áudio com outro horário.",
+    );
+    return;
+  }
+  const { error: erroUpdate } = await supabase
+    .from("atendimentos")
+    .update({ data_hora: novaDataHora.toISOString() })
+    .eq("id", atendimentoId);
+  if (erroUpdate) {
+    console.error("Falha ao remarcar após confirmação do áudio.", {
+      codigo: erroUpdate.code ?? "desconhecido",
+      mensagem: erroUpdate.message ?? "desconhecida",
+    });
+    await supabase
+      .from("whatsapp_comandos_pendentes")
+      .update({ status: "pendente", resolvido_em: null })
+      .eq("id", id);
+    await enviarTextoWhatsApp(
+      remetente,
+      "Não consegui remarcar na agenda agora. Toque Sim de novo " +
+        "em instantes ou use a tela da agenda.",
+    );
+    return;
+  }
+  await enviarTextoWhatsApp(
+    remetente,
+    `Remarcado: ${nomePaciente} de ${quandoAtual} para ` +
+      `${formatarDataHoraBR(novaDataHora.toISOString())} (${localRotulo}).`,
   );
 }
 
