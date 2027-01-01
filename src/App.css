@@ -2862,6 +2862,47 @@ tr:last-child td {
   .lp2-faixa-frase { font-size: 1.45rem; }
 }
 
+/* Faixa de confiança: 3 garantias curtas abaixo das fisioterapeutas */
+.lp2-confianca {
+  margin: 26px auto 0;
+  padding: 14px 18px;
+  background: #F3EAD8;
+  border-radius: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+}
+.lp2-confianca-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 20px;
+  color: #22312B;
+  font-size: 0.95rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.lp2-confianca-item + .lp2-confianca-item {
+  border-left: 1px solid rgba(201, 162, 75, 0.55);
+}
+.lp2-confianca-icone {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: #1E6B4F;
+}
+@media (max-width: 640px) {
+  .lp2-confianca {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 14px 16px;
+  }
+  .lp2-confianca-item { padding: 2px 0; white-space: normal; }
+  .lp2-confianca-item + .lp2-confianca-item { border-left: none; }
+}
+
 .lp2-logo-wrap {
   width: min(380px, 92vw);
   margin: 0 auto 18px;
