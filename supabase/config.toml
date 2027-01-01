@@ -27,3 +27,8 @@ enabled = true
 # a proteção é a senha WHATSAPP_AVISO_SECRET no cabeçalho x-aviso-secret.
 verify_jwt = false
 entrypoint = "./functions/whatsapp-aviso-solicitacao/index.ts"
+
+[functions.whatsapp-lembrete]
+enabled = true
+verify_jwt = false
+entrypoint = "./functions/whatsapp-lembrete/index.ts"
