@@ -46,10 +46,10 @@ jobs:
             echo "Publicando $nome..."
             case "$nome" in
               whatsapp-webhook|whatsapp-lembrete|whatsapp-aviso-solicitacao|telegram-webhook)
-                supabase functions deploy "$nome" --project-ref "$projeto" --no-verify-jwt
+                supabase functions deploy "$nome" --project-ref "$projeto" --no-verify-jwt --yes
                 ;;
               *)
-                supabase functions deploy "$nome" --project-ref "$projeto"
+                supabase functions deploy "$nome" --project-ref "$projeto" --yes
                 ;;
             esac
           done
