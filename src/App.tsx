@@ -5,7 +5,9 @@ import { AgendaView } from './components/AgendaView';
 import { FisiosPendentesView } from './components/FisiosPendentesView';
 import { listarFisiosPendentes } from './services/clinicaService';
 import { LandingView } from './components/LandingView';
+import { ListaEsperaView } from './components/ListaEsperaView';
 import { LoginView, type ModoAcesso } from './components/LoginView';
+import { SobreView } from './components/SobreView';
 import { NovaSenhaView } from './components/NovaSenhaView';
 import { MinhaNotaView } from './components/MinhaNotaView';
 import { MeuCadastroPacienteView } from './components/MeuCadastroPacienteView';
@@ -32,6 +34,8 @@ type AbaAtiva =
   | 'meu_cadastro'
   | 'fisios_pendentes'
   | 'meu_perfil'
+  | 'lista_espera'
+  | 'sobre'
   | 'login';
 
 type TipoPerfilUsuario = 'paciente' | 'fisioterapeuta' | 'dev';
@@ -98,6 +102,8 @@ const TITULOS_ABAS: Record<AbaAtiva, string> = {
   meu_cadastro: 'Meu cadastro',
   fisios_pendentes: 'Fisioterapeutas aguardando aprovação',
   meu_perfil: 'Meu perfil público',
+  lista_espera: 'Lista de espera',
+  sobre: 'Conheça a Viver Melhor',
   login: 'Entrar',
 };
 
@@ -114,6 +120,8 @@ const TODAS_ABAS: AbaAtiva[] = [
   'meu_cadastro',
   'fisios_pendentes',
   'meu_perfil',
+  'lista_espera',
+  'sobre',
   'login',
 ];
 
@@ -141,6 +149,8 @@ const ABAS_COM_TITULO_PROPRIO: AbaAtiva[] = [
   'meu_cadastro',
   'fisios_pendentes',
   'meu_perfil',
+  'lista_espera',
+  'sobre',
 ];
 const BREAKPOINT_MOBILE = 820;
 
@@ -443,8 +453,15 @@ export function App() {
           }
         }
       } else {
-        // Deslogado: página de entrada é o padrão; Mural salvo continua.
-        atualizarAba(abaSalva === 'mural' ? 'mural' : 'inicio');
+        // Deslogado: página de entrada é o padrão; Mural, Lista de
+        // espera e Sobre salvos continuam.
+        atualizarAba(
+          abaSalva === 'mural' ||
+            abaSalva === 'lista_espera' ||
+            abaSalva === 'sobre'
+            ? abaSalva
+            : 'inicio',
+        );
         if (verificarTelaMobile()) atualizarMenuMobile(false);
       }
       setCarregandoSessao(false);
@@ -497,7 +514,11 @@ export function App() {
         setTelefonePacienteLogado(null);
         setAbaAtiva((atual) => {
           const proxima: AbaAtiva =
-            atual === 'inicio' || atual === 'mural' || atual === 'login'
+            atual === 'inicio' ||
+            atual === 'mural' ||
+            atual === 'login' ||
+            atual === 'lista_espera' ||
+            atual === 'sobre'
               ? atual
               : 'inicio';
           salvarAba(proxima);
@@ -655,7 +676,12 @@ export function App() {
 
   function podeAcessarAba(destino: AbaAtiva): boolean {
     if (destino === 'fisios_pendentes') return podeVerFilaFisios;
-    if (destino === 'inicio' || destino === 'mural') return true;
+    if (
+      destino === 'inicio' ||
+      destino === 'mural' ||
+      destino === 'lista_espera' ||
+      destino === 'sobre'
+    ) return true;
     if (destino === 'login') return !estaLogado;
     if (!estaLogado) return false;
     if (ehFisioterapeuta) return true;
@@ -1111,7 +1137,13 @@ export function App() {
           <div
             className="mobile-back-bar"
             style={{
-              display: abaAtiva === 'inicio' && !estaLogado ? 'none' : 'flex',
+              display:
+                (abaAtiva === 'inicio' ||
+                  abaAtiva === 'lista_espera' ||
+                  abaAtiva === 'sobre') &&
+                !estaLogado
+                  ? 'none'
+                  : 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
               gap: '12px',
@@ -1161,10 +1193,18 @@ export function App() {
                   }
                   onEntrar={() => abrirAcesso('login', 'paciente')}
                   onMural={() => selecionarAba('mural')}
+                  onListaEspera={() => selecionarAba('lista_espera')}
+                  onSobre={() => selecionarAba('sobre')}
                   onVoltarSistema={() =>
                     selecionarAba('agenda')
                   }
                 />
+              )}
+              {abaAtiva === 'lista_espera' && !estaLogado && (
+                <ListaEsperaView onVoltar={() => selecionarAba('inicio')} />
+              )}
+              {abaAtiva === 'sobre' && (
+                <SobreView onVoltar={() => selecionarAba('inicio')} />
               )}
               {abaAtiva === 'login' && !estaLogado && (
                 <LoginView
