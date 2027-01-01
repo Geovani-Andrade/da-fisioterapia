@@ -95,11 +95,11 @@ export function ListaEsperaView({ onVoltar }: ListaEsperaViewProps) {
               />
             </label>
             <label>
-              O que você procura?
+              O que você procura? (opcional)
               <input value={esperaProcura} onChange={(e) => setEsperaProcura(e.target.value)} placeholder="Ex.: dor no joelho, pós-operatório, Pilates" />
             </label>
             <label>
-              Melhor horário
+              Melhor horário (opcional)
               <select value={esperaHorario} onChange={(e) => setEsperaHorario(e.target.value as PreferenciaHorario)}>
                 <option value="qualquer">Qualquer horário</option>
                 <option value="manha">Manhã</option>
@@ -108,7 +108,7 @@ export function ListaEsperaView({ onVoltar }: ListaEsperaViewProps) {
               </select>
             </label>
             <label>
-              Cidade / bairro (se quiser)
+              Cidade / bairro (opcional)
               <input value={esperaCidade} onChange={(e) => setEsperaCidade(e.target.value)} placeholder="Ex.: Itajubá, Centro" />
             </label>
             {esperaErro && <p className="lp2-espera-erro" role="alert">{esperaErro}</p>}

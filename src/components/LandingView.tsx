@@ -193,6 +193,15 @@ export function LandingView({
         domicílio.
       </p>
 
+      {!estaLogado && (
+        <p className="lp2-entrar lp2-reveal">
+          Já tenho conta ·{' '}
+          <button type="button" className="lp2-link" onClick={onEntrar}>
+            Entrar
+          </button>
+        </p>
+      )}
+
       {estaLogado ? (
         <div className="lp2-acoes lp2-reveal">
           <button
