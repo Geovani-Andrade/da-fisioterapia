@@ -9,6 +9,7 @@ export const AREAS_ATUACAO = [
   'Fisioterapia Geriátrica',
   'Fisioterapia Cardiorrespiratória',
   'Fisioterapia Pélvica',
+  'Fisioterapia em Saúde da Mulher',
   'Fisioterapia Dermato-funcional',
   'Fisioterapia Esportiva',
   'Pilates Clínico',

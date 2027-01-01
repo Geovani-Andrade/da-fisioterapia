@@ -3159,6 +3159,29 @@ tr:last-child td {
   padding: 4px 10px; border-radius: 999px; background: #e7f3ee;
   color: #0b5a46 !important; font-size: 0.8rem; font-weight: 600; line-height: 1.35;
 }
+/* Selos de áreas no cartão da fisio (página inicial): faixa de largura
+   total sob foto/nome/botões, com rótulo e a área principal em destaque */
+.lp2-areas-faixa {
+  flex-basis: 100%; width: 100%; box-sizing: border-box;
+  display: grid; gap: 8px;
+  margin-top: 4px; padding-top: 12px;
+  border-top: 1px solid #e9dfc8;
+}
+.lp2-areas-rotulo {
+  font-size: 0.72rem; font-weight: 700;
+  letter-spacing: 0.14em; text-transform: uppercase;
+  color: var(--marca-verde);
+}
+.lp2-areas-faixa .lp2-areas { margin-top: 0; gap: 8px; }
+.lp2-areas-faixa .lp2-area-chip {
+  padding: 6px 12px;
+  background: var(--marca-areia);
+  color: var(--marca-verde) !important;
+}
+.lp2-areas-faixa .lp2-area-chip-principal {
+  background: var(--marca-verde);
+  color: #fff !important;
+}
 .lp2-rodape-links a {
   display: inline-flex;
   align-items: center;
