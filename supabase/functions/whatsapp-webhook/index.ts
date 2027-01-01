@@ -2095,20 +2095,20 @@ async function processarConfirmacaoAudio(
     return;
   }
 
-  // Mesmas convenções do comando escrito "agendar": 50 minutos,
-  // status "realizado" (a tela deriva "Agendado" pela data futura),
-  // valor da sessão do cadastro, ainda não pago.
+  // Mesmas convenções do comando escrito "agendar": status
+  // "realizado" (a tela deriva "Agendado" pela data futura) e valor
+  // da sessão do cadastro. O insert usa só as colunas que a tabela
+  // atendimentos tem (sem fisioterapeuta_id); duração e pagamento
+  // ficam com os padrões do banco.
   const { data: atendimentoBruto, error: erroInsert } = await supabase
     .from("atendimentos")
     .insert({
       paciente_id: pacienteId,
-      paciente_telefone: comoTexto(paciente.telefone) || null,
       data_hora: dataHora.toISOString(),
-      duracao_minutos: 50,
       tipo_atendimento: comoTexto(pendente.tipo_atendimento) || "clinica",
       status: "realizado",
       valor: Number(paciente.valor_sessao ?? 0),
-      pago: false,
+      observacoes: "Agendado por comando de áudio no WhatsApp",
     })
     .select("id")
     .single();
@@ -2116,6 +2116,7 @@ async function processarConfirmacaoAudio(
   if (erroInsert || !atendimentoBruto) {
     console.error("Falha ao agendar após confirmação do áudio.", {
       codigo: erroInsert?.code ?? "desconhecido",
+      mensagem: erroInsert?.message ?? "desconhecida",
     });
     // Devolve o pendente para a equipe poder tocar Sim de novo.
     await supabase
