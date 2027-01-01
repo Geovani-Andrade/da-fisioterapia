@@ -1553,9 +1553,17 @@ async function transcreverAudio(mediaId: string): Promise<string | null> {
       },
     );
     if (!transcricaoResposta.ok) {
-      // Só o status; nunca o corpo (pode conter a transcrição).
+      // Registra status + código/mensagem do erro da OpenAI (o corpo de
+      // erro não contém chave nem transcrição) para diagnóstico.
+      const erroCorpo = comoRegistro(
+        await transcricaoResposta.json().catch(() => null),
+      );
+      const erroDetalhe = erroCorpo ? comoRegistro(erroCorpo.error) : null;
       console.error("OpenAI recusou a transcrição do áudio.", {
         status: transcricaoResposta.status,
+        codigo: erroDetalhe ? comoTexto(erroDetalhe.code) : "",
+        tipo: erroDetalhe ? comoTexto(erroDetalhe.type) : "",
+        mensagem: erroDetalhe ? comoTexto(erroDetalhe.message) : "",
       });
       return null;
     }
