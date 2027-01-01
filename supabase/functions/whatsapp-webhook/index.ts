@@ -9,6 +9,8 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 // - processar respostas aos botões do lembrete de sessão;
 // - acompanhar entrega/leitura/falha das mensagens enviadas;
 // - aceitar comandos de texto somente de números da equipe;
+// - comando por áudio da equipe (v1): agendar paciente já cadastrado,
+//   sempre com confirmação Sim/Não antes de gravar na agenda;
 // - saudar quem escreve pela primeira vez no dia (1x a cada 24h);
 // - avisar a fisioterapeuta no WhatsApp quando o paciente pede
 //   remarcar/cancelar (texto livre; se a janela de 24h estiver
@@ -711,6 +713,7 @@ const TEXTO_AJUDA_EQUIPE = [
   "• agendar Nome dia DD/MM hora HH:MM",
   "• listar [DD/MM]",
   "• cancelar Nome dia DD/MM hora HH:MM",
+  "• ou mande um áudio: agendar Nome amanhã às 14h na clínica",
 ].join("\n");
 
 async function processarComandoEquipe(
@@ -1116,6 +1119,979 @@ function payloadDoBotao(mensagem: Registro): string {
   return "";
 }
 
+
+// ---------------------------------------------------------------------------
+// Comando por áudio da equipe (v1 enxuta)
+//
+// A equipe (WHATSAPP_NUMEROS_EQUIPE) manda um áudio para o número da
+// clínica; a função baixa o áudio da Meta, transcreve (OpenAI, segredo
+// OPENAI_API_KEY) e interpreta SOMENTE o comando mais seguro:
+// agendar sessão para paciente JÁ cadastrado. Nada é gravado na agenda
+// antes de a equipe confirmar: o pedido fica guardado por 15 minutos
+// em whatsapp_comandos_pendentes (SQL whatsapp_comando_audio.sql) e a
+// resposta chega com botões Sim/Não (ou a equipe responde "sim"/"não"
+// escrevendo). Nome ambíguo ou inexistente: pergunta, nunca inventa.
+// Cadastro de paciente novo e evolução por áudio ficam para a v2.
+//
+// A interpretação é determinística (regras em português conferidas
+// contra a lista real de pacientes), sem uma segunda chamada de IA:
+// custo só da transcrição e nenhum risco de a IA "inventar" um nome,
+// uma data ou um horário que não foi dito. A confirmação mostra
+// paciente, data, hora e local por extenso antes de gravar.
+// ---------------------------------------------------------------------------
+
+const OPENAI_API_KEY = Deno.env.get("OPENAI_API_KEY") ?? "";
+// Modelo de transcrição; trocável pelo segredo sem mexer no código.
+// Padrão gpt-transcribe (US$ 0,0045/min na tabela de dez/2026).
+const OPENAI_TRANSCRIBE_MODEL =
+  Deno.env.get("OPENAI_TRANSCRIBE_MODEL") ?? "gpt-transcribe";
+
+// Áudio de comando é curto; acima disso é engano ou abuso. O limite da
+// OpenAI é 25 MB, mas aqui cortamos bem antes (10 MB).
+const TAMANHO_MAXIMO_AUDIO_BYTES = 10 * 1024 * 1024;
+
+function normalizarTexto(texto: string): string {
+  return texto
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
+const MESES_POR_NOME: Record<string, number> = {
+  janeiro: 1,
+  fevereiro: 2,
+  marco: 3,
+  abril: 4,
+  maio: 5,
+  junho: 6,
+  julho: 7,
+  agosto: 8,
+  setembro: 9,
+  outubro: 10,
+  novembro: 11,
+  dezembro: 12,
+};
+
+// 0 = domingo ... 6 = sábado (mesma convenção do Date em UTC abaixo).
+const DIAS_SEMANA: Record<string, number> = {
+  domingo: 0,
+  segunda: 1,
+  terca: 2,
+  quarta: 3,
+  quinta: 4,
+  sexta: 5,
+  sabado: 6,
+};
+
+const NUMEROS_POR_EXTENSO: Record<string, number> = {
+  uma: 1,
+  um: 1,
+  duas: 2,
+  dois: 2,
+  tres: 3,
+  quatro: 4,
+  cinco: 5,
+  seis: 6,
+  sete: 7,
+  oito: 8,
+  nove: 9,
+  dez: 10,
+  onze: 11,
+  doze: 12,
+};
+
+/** Data de hoje em America/Sao_Paulo como { ano, mes, dia }. */
+function hojeSaoPaulo(): { ano: number; mes: number; dia: number } {
+  const partes = new Intl.DateTimeFormat("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).format(new Date()).split("/");
+  return {
+    dia: Number(partes[0]),
+    mes: Number(partes[1]),
+    ano: Number(partes[2]),
+  };
+}
+
+/**
+ * Monta a data/hora no fuso da clínica (-03:00, sem horário de verão
+ * desde 2019 — mesma convenção do comando de texto "agendar").
+ * Retorna null se dia/mês não existirem (ex.: 31/02).
+ */
+function montarDataHora(
+  ano: number,
+  mes: number,
+  dia: number,
+  hora: number,
+  minuto: number,
+): Date | null {
+  const dois = (n: number) => String(n).padStart(2, "0");
+  const data = new Date(
+    `${ano}-${dois(mes)}-${dois(dia)}T${dois(hora)}:${dois(minuto)}:00-03:00`,
+  );
+  if (Number.isNaN(data.getTime())) return null;
+  // Confere se o calendário não "empurrou" para outro dia (31/02 -> 03/03).
+  const confere = new Intl.DateTimeFormat("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).format(data).split("/");
+  if (
+    Number(confere[0]) !== dia || Number(confere[1]) !== mes ||
+    Number(confere[2]) !== ano
+  ) {
+    return null;
+  }
+  return data;
+}
+
+interface DataInterpretada {
+  ano: number;
+  mes: number;
+  dia: number;
+  /** true quando a data veio de dia da semana ou "dia DD" (pode rolar). */
+  rolavel: boolean;
+}
+
+/** Interpreta a data dita no áudio; null se nenhuma data foi dita. */
+function interpretarData(textoNorm: string): DataInterpretada | null {
+  const hoje = hojeSaoPaulo();
+
+  // 05/01, 05/01/2027, 5-1
+  const barra = textoNorm.match(
+    /\b(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2,4}))?\b/,
+  );
+  if (barra) {
+    const dia = Number(barra[1]);
+    const mes = Number(barra[2]);
+    let ano = barra[3]
+      ? (barra[3].length === 2 ? 2000 + Number(barra[3]) : Number(barra[3]))
+      : hoje.ano;
+    // Sem ano dito e a data já passou neste ano (ex.: em dezembro,
+    // "05/01"): entende como o ano que vem. A confirmação mostra o ano.
+    if (
+      !barra[3] &&
+      (mes < hoje.mes || (mes === hoje.mes && dia < hoje.dia))
+    ) {
+      ano += 1;
+    }
+    return { ano, mes, dia, rolavel: false };
+  }
+
+  // 5 de janeiro (de 2027)
+  const porExtenso = textoNorm.match(
+    /\b(\d{1,2})\s+de\s+(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)(?:\s+de\s+(\d{4}))?\b/,
+  );
+  if (porExtenso) {
+    const dia = Number(porExtenso[1]);
+    const mes = MESES_POR_NOME[porExtenso[2]];
+    let ano = porExtenso[3] ? Number(porExtenso[3]) : hoje.ano;
+    if (
+      !porExtenso[3] &&
+      (mes < hoje.mes || (mes === hoje.mes && dia < hoje.dia))
+    ) {
+      ano += 1;
+    }
+    return { ano, mes, dia, rolavel: false };
+  }
+
+  if (/\bdepois de amanha\b/.test(textoNorm)) {
+    const base = montarDataHora(hoje.ano, hoje.mes, hoje.dia, 12, 0);
+    if (!base) return null;
+    const alvo = new Date(base.getTime() + 2 * 24 * 60 * 60 * 1000);
+    const p = new Intl.DateTimeFormat("pt-BR", {
+      timeZone: "America/Sao_Paulo",
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+    }).format(alvo).split("/");
+    return { dia: Number(p[0]), mes: Number(p[1]), ano: Number(p[2]), rolavel: false };
+  }
+  if (/\bamanha\b/.test(textoNorm)) {
+    const base = montarDataHora(hoje.ano, hoje.mes, hoje.dia, 12, 0);
+    if (!base) return null;
+    const alvo = new Date(base.getTime() + 24 * 60 * 60 * 1000);
+    const p = new Intl.DateTimeFormat("pt-BR", {
+      timeZone: "America/Sao_Paulo",
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+    }).format(alvo).split("/");
+    return { dia: Number(p[0]), mes: Number(p[1]), ano: Number(p[2]), rolavel: false };
+  }
+  if (/\bhoje\b/.test(textoNorm)) {
+    return { ...hoje, rolavel: false };
+  }
+
+  // segunda, terça-feira, próxima sexta, sexta que vem...
+  const semana = textoNorm.match(
+    /\b(proxima\s+|proximo\s+)?(domingo|segunda|terca|quarta|quinta|sexta|sabado)(?:-feira)?(\s+que\s+vem)?\b/,
+  );
+  if (semana) {
+    const alvoDiaSemana = DIAS_SEMANA[semana[2]];
+    const base = montarDataHora(hoje.ano, hoje.mes, hoje.dia, 12, 0);
+    if (!base) return null;
+    // Dia da semana de hoje em São Paulo (0=domingo).
+    const nomeHoje = new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/Sao_Paulo",
+      weekday: "short",
+    }).format(base);
+    const hojeDiaSemana = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+      .indexOf(nomeHoje);
+    let diferenca = (alvoDiaSemana - hojeDiaSemana + 7) % 7;
+    // "próxima segunda" dito numa segunda = a da semana que vem.
+    if (diferenca === 0 && (semana[1] || semana[3])) diferenca = 7;
+    const alvo = new Date(base.getTime() + diferenca * 24 * 60 * 60 * 1000);
+    const p = new Intl.DateTimeFormat("pt-BR", {
+      timeZone: "America/Sao_Paulo",
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+    }).format(alvo).split("/");
+    return { dia: Number(p[0]), mes: Number(p[1]), ano: Number(p[2]), rolavel: true };
+  }
+
+  // "dia 5" (sem mês): este mês se ainda não passou, senão o próximo.
+  const diaSolto = textoNorm.match(/\bdia\s+(\d{1,2})\b/);
+  if (diaSolto) {
+    const dia = Number(diaSolto[1]);
+    let { ano, mes } = hoje;
+    if (dia < hoje.dia) {
+      mes += 1;
+      if (mes > 12) {
+        mes = 1;
+        ano += 1;
+      }
+    }
+    return { ano, mes, dia, rolavel: true };
+  }
+
+  return null;
+}
+
+/** Interpreta a hora dita no áudio; null se nenhuma hora foi dita. */
+function interpretarHora(
+  textoNorm: string,
+): { hora: number; minuto: number } | null {
+  if (/\bmeio-?dia\b/.test(textoNorm)) return { hora: 12, minuto: 0 };
+  if (/\bmeia-?noite\b/.test(textoNorm)) return { hora: 0, minuto: 0 };
+
+  let hora: number | null = null;
+  let minuto = 0;
+  let periodoDito = false;
+
+  // 14:30, 14h30, 14h, 14 horas
+  const numerica = textoNorm.match(
+    /\b(\d{1,2})(?::(\d{2})|h(\d{2})?\b|\s*horas?\b)/,
+  );
+  // às 14 (sem minutos nem "horas")
+  const asNumero = textoNorm.match(/\bas\s+(\d{1,2})\b(?!\s*\/)/);
+  // às duas, duas da tarde, sete e meia...
+  const extenso = textoNorm.match(
+    /\b(uma|um|duas|dois|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze)\b(\s+e\s+(meia|quinze))?/,
+  );
+
+  if (numerica) {
+    hora = Number(numerica[1]);
+    minuto = Number(numerica[2] ?? numerica[3] ?? 0);
+  } else if (asNumero) {
+    hora = Number(asNumero[1]);
+  } else if (extenso) {
+    hora = NUMEROS_POR_EXTENSO[extenso[1]];
+    if (extenso[3] === "meia") minuto = 30;
+    if (extenso[3] === "quinze") minuto = 15;
+  } else {
+    return null;
+  }
+
+  if (/\bda\s+(tarde|noite)\b/.test(textoNorm)) {
+    periodoDito = true;
+    if (hora < 12) hora += 12;
+  } else if (/\bda\s+(manha|madrugada)\b/.test(textoNorm)) {
+    periodoDito = true;
+  } else if (!periodoDito && hora >= 1 && hora <= 7) {
+    // "às 2" sem dizer manhã/tarde: em horário de clínica, 1h-7h da
+    // manhã não existe; entende como tarde/noite (13h-19h). A
+    // confirmação mostra a hora por extenso antes de gravar.
+    hora += 12;
+  }
+
+  if (hora > 23 || minuto > 59) return null;
+  return { hora, minuto };
+}
+
+/** Local dito no áudio; null = usar a preferência do cadastro. */
+function interpretarLocal(textoNorm: string): "clinica" | "domiciliar" | null {
+  if (
+    /\b(domiciliar|domicilio|em casa|na casa|a domicilio)\b/.test(textoNorm)
+  ) {
+    return "domiciliar";
+  }
+  if (/\b(clinica|no consultorio|consultorio)\b/.test(textoNorm)) {
+    return "clinica";
+  }
+  return null;
+}
+
+const PALAVRAS_IGNORADAS_NOME = new Set([
+  "de",
+  "da",
+  "do",
+  "das",
+  "dos",
+  "e",
+]);
+
+/**
+ * Casa o nome dito no áudio com os pacientes cadastrados ativos.
+ * Pontua por palavras do nome presentes na transcrição; empate no
+ * topo = ambíguo (pergunta, não escolhe). Nenhum nome dito = vazio.
+ */
+function casarPaciente(
+  textoNorm: string,
+  pacientes: Registro[],
+): { unico: Registro | null; ambiguos: Registro[] } {
+  const palavrasDitas = new Set(textoNorm.split(/[^a-z0-9]+/).filter(Boolean));
+
+  const pontuados = pacientes
+    .map((paciente) => {
+      const nomeNorm = normalizarTexto(comoTexto(paciente.nome_completo));
+      const palavrasNome = nomeNorm
+        .split(/[^a-z0-9]+/)
+        .filter((p) => p && !PALAVRAS_IGNORADAS_NOME.has(p));
+      const acertos = palavrasNome.filter((p) => palavrasDitas.has(p)).length;
+      // Nome completo dito por inteiro vale mais que palavras soltas.
+      const bonus = nomeNorm && textoNorm.includes(nomeNorm) ? 10 : 0;
+      return { paciente, pontos: acertos + bonus };
+    })
+    .filter((item) => item.pontos > 0)
+    .sort((a, b) => b.pontos - a.pontos);
+
+  if (pontuados.length === 0) return { unico: null, ambiguos: [] };
+  const topo = pontuados[0].pontos;
+  const empatados = pontuados.filter((item) => item.pontos === topo);
+  if (empatados.length === 1) {
+    return { unico: empatados[0].paciente, ambiguos: [] };
+  }
+  return {
+    unico: null,
+    ambiguos: empatados.slice(0, 5).map((item) => item.paciente),
+  };
+}
+
+/** Baixa o áudio da Meta e transcreve. Retorna null em qualquer falha. */
+async function transcreverAudio(mediaId: string): Promise<string | null> {
+  try {
+    // 1) A Meta entrega uma URL temporária do arquivo.
+    const metaResposta = await fetch(
+      `https://graph.facebook.com/${GRAPH_API_VERSION}/${mediaId}`,
+      { headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}` } },
+    );
+    if (!metaResposta.ok) {
+      console.error("Meta recusou localizar o áudio.", {
+        status: metaResposta.status,
+      });
+      return null;
+    }
+    const meta = comoRegistro(await metaResposta.json().catch(() => null));
+    const url = meta ? comoTexto(meta.url) : "";
+    const mime = meta ? comoTexto(meta.mime_type) : "";
+    const tamanho = meta && typeof meta.file_size === "number"
+      ? meta.file_size
+      : 0;
+    if (!url) return null;
+    if (tamanho > TAMANHO_MAXIMO_AUDIO_BYTES) {
+      console.warn("Áudio da equipe acima do tamanho máximo; ignorado.");
+      return null;
+    }
+
+    // 2) Baixa o arquivo (a URL da Meta também exige o token).
+    const arquivoResposta = await fetch(url, {
+      headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}` },
+    });
+    if (!arquivoResposta.ok) {
+      console.error("Falha ao baixar o áudio da Meta.", {
+        status: arquivoResposta.status,
+      });
+      return null;
+    }
+    const blob = await arquivoResposta.blob();
+    if (blob.size > TAMANHO_MAXIMO_AUDIO_BYTES) return null;
+
+    // 3) Transcreve. O WhatsApp grava em ogg/opus; a extensão no nome
+    // do arquivo é o que a OpenAI usa para reconhecer o formato.
+    const extensao = mime.includes("mp4") || mime.includes("m4a")
+      ? "m4a"
+      : mime.includes("mpeg") || mime.includes("mp3")
+      ? "mp3"
+      : "ogg";
+    const formulario = new FormData();
+    formulario.append(
+      "file",
+      new File([blob], `comando.${extensao}`, {
+        type: mime || "audio/ogg",
+      }),
+    );
+    formulario.append("model", OPENAI_TRANSCRIBE_MODEL);
+    formulario.append("language", "pt");
+    formulario.append(
+      "prompt",
+      "Comando de agendamento de fisioterapia em português brasileiro: " +
+        "nome do paciente, data ou dia da semana, horário e local " +
+        "(clínica ou domicílio).",
+    );
+
+    const transcricaoResposta = await fetch(
+      "https://api.openai.com/v1/audio/transcriptions",
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${OPENAI_API_KEY}` },
+        body: formulario,
+      },
+    );
+    if (!transcricaoResposta.ok) {
+      // Só o status; nunca o corpo (pode conter a transcrição).
+      console.error("OpenAI recusou a transcrição do áudio.", {
+        status: transcricaoResposta.status,
+      });
+      return null;
+    }
+    const resultado = comoRegistro(
+      await transcricaoResposta.json().catch(() => null),
+    );
+    const texto = resultado ? comoTexto(resultado.text).trim() : "";
+    return texto || null;
+  } catch {
+    console.error("Falha de rede ao transcrever o áudio da equipe.");
+    return null;
+  }
+}
+
+/**
+ * Envia a pergunta de confirmação com botões Sim/Não. Se a Meta
+ * recusar os botões, cai para texto pedindo "sim" ou "não" escrito
+ * (o processarMensagem reconhece os dois caminhos).
+ */
+async function enviarConfirmacaoAudio(
+  destinatario: string,
+  pendenteId: string,
+  resumo: string,
+): Promise<void> {
+  const para = somenteDigitos(destinatario);
+  if (WHATSAPP_TOKEN && PHONE_NUMBER_ID && para) {
+    try {
+      const resposta = await fetch(
+        `https://graph.facebook.com/${GRAPH_API_VERSION}/${PHONE_NUMBER_ID}/messages`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${WHATSAPP_TOKEN}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            messaging_product: "whatsapp",
+            recipient_type: "individual",
+            to: para,
+            type: "interactive",
+            interactive: {
+              type: "button",
+              body: { text: resumo },
+              action: {
+                buttons: [
+                  {
+                    type: "reply",
+                    reply: {
+                      id: `audio_confirmar:${pendenteId}`,
+                      title: "Sim, agendar",
+                    },
+                  },
+                  {
+                    type: "reply",
+                    reply: {
+                      id: `audio_cancelar:${pendenteId}`,
+                      title: "Não",
+                    },
+                  },
+                ],
+              },
+            },
+          }),
+        },
+      );
+      if (resposta.ok) return;
+      console.error("Meta recusou os botões de confirmação do áudio.", {
+        status: resposta.status,
+      });
+    } catch {
+      console.error("Falha de rede nos botões de confirmação do áudio.");
+    }
+  }
+  await enviarTextoWhatsApp(
+    destinatario,
+    `${resumo}\n\nResponda SIM para agendar ou NÃO para descartar.`,
+  );
+}
+
+/** Conflito de agenda na janela da sessão (mesma regra do texto). */
+async function horarioOcupado(dataHora: Date): Promise<boolean> {
+  const inicioJanela = new Date(dataHora.getTime() - 49 * 60 * 1000)
+    .toISOString();
+  const fimJanela = new Date(dataHora.getTime() + 50 * 60 * 1000)
+    .toISOString();
+  const { data: conflitos, error } = await getSupabase()
+    .from("atendimentos")
+    .select("id")
+    .gte("data_hora", inicioJanela)
+    .lt("data_hora", fimJanela)
+    .neq("status", "cancelado")
+    .neq("status", "faltou")
+    .limit(1);
+  if (error) {
+    console.error("Falha ao conferir conflito de agenda (áudio).", {
+      codigo: error.code ?? "desconhecido",
+    });
+    throw new Error("falha_conflito_agenda_audio");
+  }
+  return (conflitos ?? []).length > 0;
+}
+
+const EXEMPLO_AUDIO =
+  'Exemplo: "agendar Maria Silva amanhã às 14h na clínica".';
+
+/** Áudio da equipe: transcreve, interpreta e pede confirmação. */
+async function processarAudioEquipe(
+  remetente: string,
+  mensagem: Registro,
+): Promise<void> {
+  const audio = comoRegistro(mensagem.audio);
+  const mediaId = audio ? comoTexto(audio.id) : "";
+  if (!mediaId) return;
+
+  if (!OPENAI_API_KEY) {
+    await enviarTextoWhatsApp(
+      remetente,
+      "Recebi seu áudio, mas o comando por áudio ainda não está " +
+        "configurado: falta criar o segredo OPENAI_API_KEY nos " +
+        "Secrets da Edge Function whatsapp-webhook no Supabase " +
+        "(a chave vem da conta da OpenAI e nunca vai pelo chat). " +
+        "Enquanto isso, use o comando escrito: agendar Nome dia " +
+        "DD/MM hora HH:MM.",
+    );
+    return;
+  }
+  if (!WHATSAPP_TOKEN) {
+    await enviarTextoWhatsApp(
+      remetente,
+      "Recebi seu áudio, mas não consigo baixar o arquivo agora " +
+        "(token do WhatsApp não configurado). Tente o comando escrito.",
+    );
+    return;
+  }
+
+  const transcricao = await transcreverAudio(mediaId);
+  if (!transcricao) {
+    await enviarTextoWhatsApp(
+      remetente,
+      "Não consegui transcrever esse áudio. Tente de novo, falando " +
+        `perto do celular, ou use o comando escrito.\n${EXEMPLO_AUDIO}`,
+    );
+    return;
+  }
+
+  const textoNorm = normalizarTexto(transcricao);
+  const entendi = `Entendi: "${transcricao}"`;
+
+  // v1 só agenda. Outros pedidos são recusados sem executar nada.
+  if (/\b(cadastrar|cadastro|paciente novo|nova paciente)\b/.test(textoNorm)) {
+    await enviarTextoWhatsApp(
+      remetente,
+      `${entendi}\n\nPor áudio, por enquanto, eu só agendo paciente ` +
+        "já cadastrado. Cadastro de paciente novo por áudio fica " +
+        "para a próxima versão; use a tela de Pacientes ou o " +
+        "comando escrito cadastrar.",
+    );
+    return;
+  }
+  if (/\b(evolucao|evoluir)\b/.test(textoNorm)) {
+    await enviarTextoWhatsApp(
+      remetente,
+      `${entendi}\n\nEvolução por áudio fica para a próxima versão. ` +
+        "Por enquanto, registre pela tela do paciente.",
+    );
+    return;
+  }
+  if (/\b(cancelar|remarcar|desmarcar)\b/.test(textoNorm)) {
+    await enviarTextoWhatsApp(
+      remetente,
+      `${entendi}\n\nPor áudio eu só agendo sessão nova; não cancelo ` +
+        "nem remarco, para não mexer na sessão errada. Use a tela " +
+        "da agenda ou o comando escrito cancelar.",
+    );
+    return;
+  }
+
+  const supabase = getSupabase();
+  const { data: pacientesBrutos, error: erroPacientes } = await supabase
+    .from("pacientes")
+    .select("id, nome_completo, telefone, tipo_atendimento, valor_sessao, fisioterapeuta_id")
+    .eq("ativo", true)
+    .limit(1000);
+  if (erroPacientes) {
+    console.error("Falha ao listar pacientes para o áudio.", {
+      codigo: erroPacientes.code ?? "desconhecido",
+    });
+    throw new Error("falha_pacientes_audio");
+  }
+  const pacientes = (pacientesBrutos ?? [])
+    .map((item: unknown) => comoRegistro(item))
+    .filter((item: Registro | null): item is Registro => item !== null);
+
+  const { unico: paciente, ambiguos } = casarPaciente(textoNorm, pacientes);
+  const data = interpretarData(textoNorm);
+  const hora = interpretarHora(textoNorm);
+
+  if (ambiguos.length > 0) {
+    const nomes = ambiguos
+      .map((p) => `• ${comoTexto(p.nome_completo)}`)
+      .join("\n");
+    await enviarTextoWhatsApp(
+      remetente,
+      `${entendi}\n\nEncontrei mais de um paciente com esse nome:\n` +
+        `${nomes}\n\nMande outro áudio com o nome mais completo. ` +
+        "Não agendei nada.",
+    );
+    return;
+  }
+
+  const faltando: string[] = [];
+  if (!paciente) faltando.push("o nome de um paciente já cadastrado");
+  if (!data) faltando.push("a data (hoje, amanhã, dia da semana ou DD/MM)");
+  if (!hora) faltando.push("o horário (ex.: às 14h)");
+  if (faltando.length > 0 || !paciente || !data || !hora) {
+    await enviarTextoWhatsApp(
+      remetente,
+      `${entendi}\n\nNão agendei nada: faltou ${faltando.join(", ")}. ` +
+        `Mande outro áudio completando.\n${EXEMPLO_AUDIO}`,
+    );
+    return;
+  }
+
+  let dataHora = montarDataHora(data.ano, data.mes, data.dia, hora.hora, hora.minuto);
+  if (!dataHora) {
+    await enviarTextoWhatsApp(
+      remetente,
+      `${entendi}\n\nEssa data não existe no calendário. ` +
+        `Mande outro áudio conferindo o dia.\n${EXEMPLO_AUDIO}`,
+    );
+    return;
+  }
+  // Dia da semana / "dia DD" de hoje com a hora já passada: entende a
+  // próxima ocorrência (semana/mês que vem). A confirmação mostra.
+  if (dataHora.getTime() <= Date.now() && data.rolavel) {
+    const ehDiaSemana = /\b(domingo|segunda|terca|quarta|quinta|sexta|sabado)\b/
+      .test(textoNorm);
+    const salto = ehDiaSemana ? 7 * 24 * 60 * 60 * 1000 : null;
+    if (salto) {
+      dataHora = new Date(dataHora.getTime() + salto);
+    } else {
+      const mesSeguinte = data.mes === 12 ? 1 : data.mes + 1;
+      const anoSeguinte = data.mes === 12 ? data.ano + 1 : data.ano;
+      dataHora = montarDataHora(anoSeguinte, mesSeguinte, data.dia, hora.hora, hora.minuto) ??
+        dataHora;
+    }
+  }
+  if (dataHora.getTime() <= Date.now()) {
+    await enviarTextoWhatsApp(
+      remetente,
+      `${entendi}\n\nEsse horário já passou, então não agendei nada. ` +
+        "Mande outro áudio com um horário futuro.",
+    );
+    return;
+  }
+
+  const local = interpretarLocal(textoNorm) ??
+    (comoTexto(paciente.tipo_atendimento) === "domiciliar"
+      ? "domiciliar"
+      : "clinica");
+
+  if (await horarioOcupado(dataHora)) {
+    await enviarTextoWhatsApp(
+      remetente,
+      `${entendi}\n\nHorário ocupado em ${formatarDataHoraBR(dataHora.toISOString())}. ` +
+        "Não agendei nada; mande outro áudio com outro horário.",
+    );
+    return;
+  }
+
+  // Um pendente por número: o áudio novo substitui o anterior.
+  await supabase
+    .from("whatsapp_comandos_pendentes")
+    .update({ status: "cancelado", resolvido_em: new Date().toISOString() })
+    .eq("telefone", somenteDigitos(remetente))
+    .eq("status", "pendente");
+
+  const { data: pendenteBruto, error: erroPendente } = await supabase
+    .from("whatsapp_comandos_pendentes")
+    .insert({
+      telefone: somenteDigitos(remetente),
+      tipo: "agendar_audio",
+      paciente_id: comoTexto(paciente.id),
+      data_hora: dataHora.toISOString(),
+      tipo_atendimento: local,
+    })
+    .select("id")
+    .single();
+
+  if (erroPendente || !pendenteBruto) {
+    console.error("Falha ao guardar o comando de áudio pendente.", {
+      codigo: erroPendente?.code ?? "desconhecido",
+    });
+    await enviarTextoWhatsApp(
+      remetente,
+      `${entendi}\n\nEntendi o pedido, mas não consegui guardar a ` +
+        "confirmação. Se o SQL whatsapp_comando_audio ainda não foi " +
+        "rodado no Supabase, é isso que falta. Não agendei nada.",
+    );
+    return;
+  }
+
+  const pendente = comoRegistro(pendenteBruto);
+  const pendenteId = pendente ? comoTexto(pendente.id) : "";
+  const quando = new Intl.DateTimeFormat("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    weekday: "long",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(dataHora);
+  const resumo =
+    `${entendi}\n\nAgendar sessão para ` +
+    `${comoTexto(paciente.nome_completo)}\n` +
+    `Quando: ${quando}\n` +
+    `Local: ${local === "domiciliar" ? "domicílio" : "clínica"}\n\n` +
+    "Confirma? (vale por 15 minutos)";
+
+  await enviarConfirmacaoAudio(remetente, pendenteId, resumo);
+}
+
+/**
+ * Sim/Não da confirmação do áudio (botão ou escrito). Só o número da
+ * equipe que pediu pode confirmar o próprio pendente.
+ */
+async function processarConfirmacaoAudio(
+  remetente: string,
+  pendenteId: string | null,
+  confirmado: boolean,
+): Promise<void> {
+  const supabase = getSupabase();
+
+  let consulta = supabase
+    .from("whatsapp_comandos_pendentes")
+    .select("id, telefone, paciente_id, data_hora, tipo_atendimento, status, expira_em")
+    .eq("status", "pendente")
+    .order("criado_em", { ascending: false })
+    .limit(1);
+  if (pendenteId) consulta = consulta.eq("id", pendenteId);
+
+  const { data: pendentes, error: erroBusca } = await consulta;
+  if (erroBusca) {
+    console.error("Falha ao buscar o comando de áudio pendente.", {
+      codigo: erroBusca.code ?? "desconhecido",
+    });
+    await enviarTextoWhatsApp(
+      remetente,
+      "Não consegui conferir a confirmação agora. Se o SQL " +
+        "whatsapp_comando_audio ainda não foi rodado no Supabase, " +
+        "é isso que falta. Não agendei nada.",
+    );
+    return;
+  }
+
+  const pendente = (pendentes ?? [])
+    .map((item: unknown) => comoRegistro(item))
+    .find((item: Registro | null) =>
+      item !== null &&
+      telefonesEquivalentes(remetente, comoTexto(item.telefone))
+    ) ?? null;
+
+  if (!pendente) {
+    await enviarTextoWhatsApp(
+      remetente,
+      "Não encontrei nenhum agendamento por áudio aguardando " +
+        "confirmação neste número (pode ter expirado). " +
+        `Mande o áudio de novo.\n${EXEMPLO_AUDIO}`,
+    );
+    return;
+  }
+
+  const id = comoTexto(pendente.id);
+  const expiraEm = new Date(comoTexto(pendente.expira_em)).getTime();
+  if (!Number.isNaN(expiraEm) && expiraEm < Date.now()) {
+    await supabase
+      .from("whatsapp_comandos_pendentes")
+      .update({ status: "cancelado", resolvido_em: new Date().toISOString() })
+      .eq("id", id)
+      .eq("status", "pendente");
+    await enviarTextoWhatsApp(
+      remetente,
+      "Esse pedido por áudio expirou (passaram 15 minutos) e eu " +
+        `não agendei nada. Mande o áudio de novo.\n${EXEMPLO_AUDIO}`,
+    );
+    return;
+  }
+
+  if (!confirmado) {
+    await supabase
+      .from("whatsapp_comandos_pendentes")
+      .update({ status: "cancelado", resolvido_em: new Date().toISOString() })
+      .eq("id", id)
+      .eq("status", "pendente");
+    await enviarTextoWhatsApp(
+      remetente,
+      "Combinado, descartei o pedido. Não agendei nada.",
+    );
+    return;
+  }
+
+  // Reserva o pendente de forma atômica: toque duplo no Sim não
+  // agenda duas vezes (o segundo encontra status já confirmado).
+  const { data: reservados, error: erroReserva } = await supabase
+    .from("whatsapp_comandos_pendentes")
+    .update({ status: "confirmado", resolvido_em: new Date().toISOString() })
+    .eq("id", id)
+    .eq("status", "pendente")
+    .select("id");
+  if (erroReserva || (reservados ?? []).length === 0) {
+    await enviarTextoWhatsApp(
+      remetente,
+      "Esse pedido já foi resolvido; não agendei de novo.",
+    );
+    return;
+  }
+
+  const dataHora = new Date(comoTexto(pendente.data_hora));
+  const pacienteId = comoTexto(pendente.paciente_id);
+
+  // O horário pode ter sido ocupado entre o áudio e o Sim.
+  if (await horarioOcupado(dataHora)) {
+    await supabase
+      .from("whatsapp_comandos_pendentes")
+      .update({ status: "cancelado" })
+      .eq("id", id);
+    await enviarTextoWhatsApp(
+      remetente,
+      `Horário ocupado em ${formatarDataHoraBR(dataHora.toISOString())} ` +
+        "(alguém agendou nesse meio-tempo). Não agendei; mande " +
+        "outro áudio com outro horário.",
+    );
+    return;
+  }
+
+  const { data: pacienteBruto } = await supabase
+    .from("pacientes")
+    .select("id, nome_completo, telefone, valor_sessao")
+    .eq("id", pacienteId)
+    .maybeSingle();
+  const paciente = comoRegistro(pacienteBruto);
+  if (!paciente) {
+    await supabase
+      .from("whatsapp_comandos_pendentes")
+      .update({ status: "cancelado" })
+      .eq("id", id);
+    await enviarTextoWhatsApp(
+      remetente,
+      "Esse paciente não está mais no cadastro; não agendei nada.",
+    );
+    return;
+  }
+
+  // Mesmas convenções do comando escrito "agendar": 50 minutos,
+  // status "realizado" (a tela deriva "Agendado" pela data futura),
+  // valor da sessão do cadastro, ainda não pago.
+  const { data: atendimentoBruto, error: erroInsert } = await supabase
+    .from("atendimentos")
+    .insert({
+      paciente_id: pacienteId,
+      paciente_telefone: comoTexto(paciente.telefone) || null,
+      data_hora: dataHora.toISOString(),
+      duracao_minutos: 50,
+      tipo_atendimento: comoTexto(pendente.tipo_atendimento) || "clinica",
+      status: "realizado",
+      valor: Number(paciente.valor_sessao ?? 0),
+      pago: false,
+    })
+    .select("id")
+    .single();
+
+  if (erroInsert || !atendimentoBruto) {
+    console.error("Falha ao agendar após confirmação do áudio.", {
+      codigo: erroInsert?.code ?? "desconhecido",
+    });
+    // Devolve o pendente para a equipe poder tocar Sim de novo.
+    await supabase
+      .from("whatsapp_comandos_pendentes")
+      .update({ status: "pendente", resolvido_em: null })
+      .eq("id", id);
+    await enviarTextoWhatsApp(
+      remetente,
+      "Não consegui gravar na agenda agora. Toque Sim de novo em " +
+        "instantes ou use o comando escrito.",
+    );
+    return;
+  }
+
+  const atendimento = comoRegistro(atendimentoBruto);
+  if (atendimento) {
+    await supabase
+      .from("whatsapp_comandos_pendentes")
+      .update({ atendimento_id: comoTexto(atendimento.id) })
+      .eq("id", id);
+  }
+
+  await enviarTextoWhatsApp(
+    remetente,
+    `Agendado: ${comoTexto(paciente.nome_completo)} em ` +
+      `${formatarDataHoraBR(dataHora.toISOString())} ` +
+      `(${comoTexto(pendente.tipo_atendimento) === "domiciliar" ? "domicílio" : "clínica"}).`,
+  );
+}
+
+/** "sim"/"não" escritos pela equipe com um pendente aguardando. */
+async function textoEhRespostaAudio(
+  remetente: string,
+  texto: string,
+): Promise<boolean | null> {
+  const limpo = normalizarTexto(texto).trim().replace(/[!.,]+$/g, "");
+  const ehSim = ["sim", "pode", "confirma", "confirmar", "confirmado", "ok", "isso"]
+    .includes(limpo);
+  const ehNao = ["nao", "descartar", "descarta"].includes(limpo);
+  if (!ehSim && !ehNao) return null;
+
+  const { data, error } = await getSupabase()
+    .from("whatsapp_comandos_pendentes")
+    .select("id, telefone, expira_em")
+    .eq("status", "pendente")
+    .order("criado_em", { ascending: false })
+    .limit(5);
+  if (error) return null; // tabela ausente: segue o fluxo normal
+
+  const temPendente = (data ?? [])
+    .map((item: unknown) => comoRegistro(item))
+    .some((item: Registro | null) =>
+      item !== null &&
+      telefonesEquivalentes(remetente, comoTexto(item.telefone)) &&
+      new Date(comoTexto(item.expira_em)).getTime() >= Date.now()
+    );
+  return temPendente ? ehSim : null;
+}
+
+
 async function processarMensagem(mensagemBruta: unknown): Promise<void> {
   const mensagem = comoRegistro(mensagemBruta);
   if (!mensagem) return;
@@ -1134,6 +2110,20 @@ async function processarMensagem(mensagemBruta: unknown): Promise<void> {
 
   const payloadBotao = payloadDoBotao(mensagem);
   if (payloadBotao) {
+    // Botões Sim/Não do comando por áudio: só a equipe confirma.
+    const botaoAudio = payloadBotao.trim().match(
+      /^audio_(confirmar|cancelar):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i,
+    );
+    if (botaoAudio) {
+      if (numeroEhDaEquipe(remetente)) {
+        await processarConfirmacaoAudio(
+          remetente,
+          botaoAudio[2],
+          botaoAudio[1].toLowerCase() === "confirmar",
+        );
+      }
+      return;
+    }
     if (/^(confirmar|remarcar|cancelar):/i.test(payloadBotao.trim())) {
       await processarBotao(mensagem, payloadBotao);
       return;
@@ -1147,6 +2137,15 @@ async function processarMensagem(mensagemBruta: unknown): Promise<void> {
     return;
   }
 
+  // Áudio só vira comando vindo de número da equipe. Áudio de
+  // paciente continua sem resposta automática, como antes.
+  if (tipo === "audio") {
+    if (numeroEhDaEquipe(remetente)) {
+      await processarAudioEquipe(remetente, mensagem);
+    }
+    return;
+  }
+
   if (tipo !== "text") return;
 
   const textoRegistro = comoRegistro(mensagem.text);
@@ -1157,6 +2156,13 @@ async function processarMensagem(mensagemBruta: unknown): Promise<void> {
   // confirmar/remarcar/cancelar a própria próxima sessão escrevendo a
   // palavra; qualquer outro texto recebe a saudação (1x a cada 24h).
   if (numeroEhDaEquipe(remetente)) {
+    // "sim"/"não" escritos respondem à confirmação do áudio quando
+    // há um pedido aguardando; sem pendente, segue o comando normal.
+    const respostaAudio = await textoEhRespostaAudio(remetente, texto);
+    if (respostaAudio !== null) {
+      await processarConfirmacaoAudio(remetente, null, respostaAudio);
+      return;
+    }
     await processarComandoEquipe(remetente, texto);
     return;
   }
