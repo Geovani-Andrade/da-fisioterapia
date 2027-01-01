@@ -283,13 +283,6 @@ export function LandingView({
                   {(perfil?.crefito || fisio.crefito) ? ` · CREFITO ${perfil?.crefito || fisio.crefito}` : ''}
                   {perfil?.cidade ? ` · ${perfil.cidade}` : ''}
                 </span>
-                {areas.length > 0 && (
-                  <span className="lp2-areas">
-                    {areas.map((area) => (
-                      <span key={area} className="lp2-area-chip">{area}</span>
-                    ))}
-                  </span>
-                )}
               </div>
               {perfil && (
                 <button type="button" className="lp2-fisio-btn" onClick={() => setPerfilAberto(aberto ? null : fisio.id)}>
@@ -304,6 +297,21 @@ export function LandingView({
                 >
                   Quero ser paciente
                 </button>
+              )}
+              {areas.length > 0 && (
+                <div className="lp2-areas-faixa">
+                  <span className="lp2-areas-rotulo">Áreas de atendimento</span>
+                  <span className="lp2-areas">
+                    {areas.map((area, indice) => (
+                      <span
+                        key={area}
+                        className={indice === 0 ? 'lp2-area-chip lp2-area-chip-principal' : 'lp2-area-chip'}
+                      >
+                        {area}
+                      </span>
+                    ))}
+                  </span>
+                </div>
               )}
               {perfil && aberto && (
                 <div className="lp2-perfil-detalhe">
