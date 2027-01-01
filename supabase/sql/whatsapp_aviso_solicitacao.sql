@@ -69,43 +69,88 @@ revoke all on public.whatsapp_avisos_solicitacao from authenticated;
 grant all on public.whatsapp_avisos_solicitacao to service_role;
 
 -- Enfileira o aviso. TG_ARGV[0] = 'solicitacao' ou 'lista_espera'.
+-- Correção 01/01/2027: a versão anterior lia NEW.whatsapp /
+-- NEW.paciente_telefone direto dentro das consultas de duplicidade e
+-- tudo (duplicidade + insert) vivia no mesmo bloco de exceção: se a
+-- consulta de duplicidade falhava (referência ambígua/inexistente no
+-- contexto da consulta), o "exception when others" engolia o erro e o
+-- insert do aviso nunca acontecia — a lista gravava e a fila ficava 0.
+-- Agora: 1) os valores do NEW são copiados para variáveis locais fora
+-- de qualquer consulta; 2) a duplicidade roda em bloco próprio, com
+-- todas as colunas qualificadas pelo apelido da tabela; 3) o insert
+-- principal roda em bloco separado e acontece mesmo se a duplicidade
+-- falhar por qualquer motivo.
 create or replace function public.enfileirar_aviso_whatsapp()
 returns trigger
 language plpgsql
 security definer
 set search_path = public
 as $$
+declare
+  v_tipo text := TG_ARGV[0];
+  v_whatsapp text;
+  v_paciente_telefone text;
+  v_data_hora timestamptz;
 begin
+  -- 1) Copia os valores da linha nova para variáveis locais.
+  --    Se algum campo não existir na tabela do gatilho, só essa cópia
+  --    falha e a variável fica nula (a duplicidade daquele ramo é
+  --    pulada); o insert principal abaixo não é afetado.
   begin
-    -- Trava contra clique duplo/spam: mesmo telefone repetindo o
-    -- mesmo pedido em menos de 5 minutos não gera outro aviso
-    -- (o registro em si continua gravado normalmente no site).
-    if TG_ARGV[0] = 'lista_espera' and exists (
+    if v_tipo = 'lista_espera' then
+      v_whatsapp := NEW.whatsapp;
+    elsif v_tipo = 'solicitacao' then
+      v_paciente_telefone := NEW.paciente_telefone;
+      v_data_hora := NEW.data_hora;
+    end if;
+  exception when others then
+    v_whatsapp := null;
+    v_paciente_telefone := null;
+    v_data_hora := null;
+  end;
+
+  -- 2) Trava contra clique duplo/spam: mesmo telefone repetindo o
+  --    mesmo pedido em menos de 5 minutos não gera outro aviso
+  --    (o registro em si continua gravado normalmente no site).
+  --    Bloco de exceção próprio: se esta consulta falhar, quem decide
+  --    é o insert principal (a trava unique tipo+referencia_id
+  --    continua impedindo aviso duplicado do mesmo registro).
+  begin
+    if v_tipo = 'lista_espera'
+       and v_whatsapp is not null
+       and exists (
       select 1
       from public.whatsapp_avisos_solicitacao a
       join public.lista_espera l on l.id = a.referencia_id
       where a.tipo = 'lista_espera'
-        and l.whatsapp = NEW.whatsapp
+        and l.whatsapp = v_whatsapp
         and a.criado_em > now() - interval '5 minutes'
     ) then
       return NEW;
     end if;
-    if TG_ARGV[0] = 'solicitacao'
-       and NEW.paciente_telefone is not null
+    if v_tipo = 'solicitacao'
+       and v_paciente_telefone is not null
        and exists (
       select 1
       from public.whatsapp_avisos_solicitacao a
       join public.solicitacoes_agendamento s on s.id = a.referencia_id
       where a.tipo = 'solicitacao'
-        and s.paciente_telefone = NEW.paciente_telefone
-        and s.data_hora = NEW.data_hora
+        and s.paciente_telefone = v_paciente_telefone
+        and s.data_hora = v_data_hora
         and a.criado_em > now() - interval '5 minutes'
     ) then
       return NEW;
     end if;
+  exception when others then
+    -- Duplicidade não conferida não pode impedir o aviso.
+    null;
+  end;
 
+  -- 3) Insert principal, em bloco separado: acontece mesmo se a
+  --    cópia dos valores ou a duplicidade acima falharem.
+  begin
     insert into public.whatsapp_avisos_solicitacao (tipo, referencia_id)
-    values (TG_ARGV[0], NEW.id)
+    values (v_tipo, NEW.id)
     on conflict (tipo, referencia_id) do nothing;
   exception when others then
     -- Nunca travar a solicitação/lista do paciente por causa do aviso.
