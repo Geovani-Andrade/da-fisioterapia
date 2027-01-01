@@ -268,10 +268,12 @@ export function MeuCadastroPacienteView() {
         <h3 style={{ marginTop: 0 }}>Onde você prefere ser atendido?</h3>
         <p style={{ color: 'var(--muted)', fontSize: '0.9rem' }}>
           É só a sua preferência: cada sessão pode ser em outro local,
-          é só combinar. Se for em domicílio, confira cidade, bairro,
-          rua e número — e, se tiver, um ponto de referência.
+          é só combinar.
+          {preferenciaLocal === 'domiciliar' &&
+            ' Se for em domicílio, confira cidade, bairro, rua e número — e, se tiver, um ponto de referência.'}
         </p>
-        {paciente?.endereco &&
+        {preferenciaLocal === 'domiciliar' &&
+          paciente?.endereco &&
           !paciente.rua &&
           !paciente.bairro && (
             <p className="endereco-antigo">
@@ -287,11 +289,13 @@ export function MeuCadastroPacienteView() {
             valor={preferenciaLocal}
             onChange={setPreferenciaLocal}
           />
-          <CamposEndereco
-            prefixoId="meu"
-            valor={enderecoPartes}
-            onChange={setEnderecoPartes}
-          />
+          {preferenciaLocal === 'domiciliar' && (
+            <CamposEndereco
+              prefixoId="meu"
+              valor={enderecoPartes}
+              onChange={setEnderecoPartes}
+            />
+          )}
           <div className="field field-full">
             <button
               type="submit"
@@ -299,7 +303,11 @@ export function MeuCadastroPacienteView() {
               style={{ width: '100%', minHeight: '48px' }}
               disabled={salvandoEndereco}
             >
-              {salvandoEndereco ? 'Salvando...' : 'Salvar preferência e endereço'}
+              {salvandoEndereco
+                ? 'Salvando...'
+                : preferenciaLocal === 'domiciliar'
+                  ? 'Salvar preferência e endereço'
+                  : 'Salvar preferência'}
             </button>
           </div>
         </form>

@@ -1227,6 +1227,7 @@ export function App() {
                   nomePacienteLogado={nomePerfil || session?.user.email || ''}
                   pacienteIdLogado={pacienteIdLogado}
                   telefonePacienteLogado={telefonePacienteLogado}
+                  nomeFisioterapeutaPaciente={contatoFisio?.nome ?? undefined}
                 />
               )}
               {abaAtiva === 'tributario' && ehFisioterapeuta && <SimuladorTributarioView />}

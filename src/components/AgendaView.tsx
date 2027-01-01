@@ -31,6 +31,8 @@ interface AgendaViewProps {
   /** Vínculo forte (perfis.paciente_id); null = conta antiga sem vínculo. */
   pacienteIdLogado?: string | null;
   telefonePacienteLogado?: string | null;
+  /** Fisioterapeuta vinculada do paciente, para a confirmação da solicitação. */
+  nomeFisioterapeutaPaciente?: string;
 }
 
 interface SnapshotDesfazerAgenda {
@@ -210,6 +212,7 @@ export function AgendaView({
   nomePacienteLogado = '',
   pacienteIdLogado = null,
   telefonePacienteLogado = null,
+  nomeFisioterapeutaPaciente,
 }: AgendaViewProps) {
   const hoje = new Date();
   const chaveHoje = chaveDataLocal(hoje);
@@ -250,6 +253,9 @@ export function AgendaView({
   // Local escolhido pelo paciente ao solicitar horário.
   const [localSolicitacao, setLocalSolicitacao] =
     useState<TipoAtendimento>('clinica');
+  // Hora que o paciente tocou para solicitar, aguardando a confirmação
+  // (data, hora, fisioterapeuta e local) antes de enviar de verdade.
+  const [confirmandoHora, setConfirmandoHora] = useState<number | null>(null);
 
   const [reagendandoItem, setReagendandoItem] =
     useState<AtendimentoAgenda | null>(null);
@@ -541,6 +547,7 @@ export function AgendaView({
         tipo_atendimento: localSolicitacao,
       });
 
+      setConfirmandoHora(null);
       setMensagemSucesso(
         `Solicitação enviada para ${formatarHoraCheia(horaVaga)} em ${formatarDataBr(diaSelecionado)}, ${localSolicitacao === 'domiciliar' ? 'em domicílio' : 'na clínica'}. A equipe recebeu sua solicitação e confirma pelo WhatsApp.`,
       );
@@ -1155,6 +1162,43 @@ export function AgendaView({
                 valor={localSolicitacao}
                 onChange={setLocalSolicitacao}
               />
+              {confirmandoHora !== null && (
+                <div className="agenda2-confirmacao" role="group" aria-label="Confirmar solicitação">
+                  <h4 style={{ margin: '8px 0' }}>Confirmar solicitação</h4>
+                  <p style={{ margin: '4px 0' }}>
+                    <strong>Data:</strong> {formatarDataBr(diaSelecionado)}
+                  </p>
+                  <p style={{ margin: '4px 0' }}>
+                    <strong>Hora:</strong> {formatarHoraCheia(confirmandoHora)}
+                  </p>
+                  <p style={{ margin: '4px 0' }}>
+                    <strong>Fisioterapeuta:</strong>{' '}
+                    {nomeFisioterapeutaPaciente || 'equipe da Viver Melhor'}
+                  </p>
+                  <p style={{ margin: '4px 0' }}>
+                    <strong>Local:</strong>{' '}
+                    {localSolicitacao === 'domiciliar' ? 'Em domicílio' : 'Na clínica'}
+                  </p>
+                  <div className="agenda2-actions" style={{ marginTop: '10px' }}>
+                    <button
+                      type="button"
+                      className="btn btn-primary agenda2-btn-auto"
+                      disabled={salvando}
+                      onClick={() => void handleSolicitarHorario(confirmandoHora)}
+                    >
+                      {salvando ? 'Enviando...' : 'Confirmar'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn agenda2-btn-auto"
+                      disabled={salvando}
+                      onClick={() => setConfirmandoHora(null)}
+                    >
+                      Voltar
+                    </button>
+                  </div>
+                </div>
+              )}
               {carregando ? (
                 <p>Carregando horários vagos...</p>
               ) : horariosVagosDia.length === 0 ? (
@@ -1176,9 +1220,7 @@ export function AgendaView({
                             type="button"
                             className="btn btn-primary agenda2-btn-auto"
                             disabled={salvando}
-                            onClick={() =>
-                              void handleSolicitarHorario(horaVaga)
-                            }
+                            onClick={() => setConfirmandoHora(horaVaga)}
                           >
                             Solicitar este horário
                           </button>
