@@ -1,11 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
-  entrarListaEspera,
-  formatarWhatsAppBr,
   listarFisioterapeutas,
   listarPerfisPublicos,
-  validarWhatsAppBr,
-  type PreferenciaHorario,
   type FisioterapeutaOpcao,
   type PerfilPublicoFisio,
 } from '../services/clinicaService';
@@ -16,6 +12,7 @@ import {
   urlWhatsAppGeovani,
 } from '../utils/contato';
 import { separarAreas } from '../utils/areasAtuacao';
+import { useRevealOnScroll } from '../utils/useReveal';
 
 interface LandingViewProps {
   estaLogado: boolean;
@@ -23,6 +20,8 @@ interface LandingViewProps {
   onSouFisioterapeuta: () => void;
   onEntrar: () => void;
   onMural: () => void;
+  onListaEspera: () => void;
+  onSobre: () => void;
   onVoltarSistema: () => void;
 }
 
@@ -83,45 +82,15 @@ export function LandingView({
   onSouFisioterapeuta,
   onEntrar,
   onMural,
+  onListaEspera,
+  onSobre,
   onVoltarSistema,
 }: LandingViewProps) {
+  const raizRef = useRevealOnScroll<HTMLElement>();
   const [fisios, setFisios] = useState<FisioterapeutaOpcao[]>([]);
   const [perfis, setPerfis] = useState<Record<string, PerfilPublicoFisio>>({});
   const [perfilAberto, setPerfilAberto] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(true);
-  const [esperaAberta, setEsperaAberta] = useState(false);
-  const [esperaNome, setEsperaNome] = useState('');
-  const [esperaWhats, setEsperaWhats] = useState('');
-  const [esperaProcura, setEsperaProcura] = useState('');
-  const [esperaHorario, setEsperaHorario] = useState<PreferenciaHorario>('qualquer');
-  const [esperaCidade, setEsperaCidade] = useState('');
-  const [esperaEnviando, setEsperaEnviando] = useState(false);
-  const [esperaErro, setEsperaErro] = useState<string | null>(null);
-  const [esperaOk, setEsperaOk] = useState(false);
-
-  async function enviarListaEspera() {
-    setEsperaErro(null);
-    if (esperaNome.trim().length < 2) { setEsperaErro('Escreva seu nome.'); return; }
-    if (!validarWhatsAppBr(esperaWhats)) {
-      setEsperaErro('Confira o WhatsApp: celular com DDD, por exemplo (35) 9 9999-9999.');
-      return;
-    }
-    try {
-      setEsperaEnviando(true);
-      await entrarListaEspera({
-        nome: esperaNome,
-        whatsapp: esperaWhats,
-        procura: esperaProcura,
-        preferenciaHorario: esperaHorario,
-        cidadeBairro: esperaCidade,
-      });
-      setEsperaOk(true);
-    } catch (err) {
-      setEsperaErro(err instanceof Error ? err.message : 'Não foi possível enviar. Tente de novo.');
-    } finally {
-      setEsperaEnviando(false);
-    }
-  }
 
   useEffect(() => {
     let ativo = true;
@@ -143,9 +112,9 @@ export function LandingView({
   }, []);
 
   return (
-    <section className="lp2">
+    <section className="lp2" ref={raizRef}>
       <div
-        className="lp2-logo-wrap"
+        className="lp2-logo-wrap lp2-reveal"
         role="img"
         aria-label="Viver Melhor Fisioterapia"
       >
@@ -157,18 +126,18 @@ export function LandingView({
         >
           <defs>
             <linearGradient id="lp2-folha-esquerda" x1="0" y1="1" x2="1" y2="0">
-              <stop offset="0%" stopColor="#0b6e8c" />
-              <stop offset="100%" stopColor="#20b486" />
+              <stop offset="0%" stopColor="#1e6b4f" />
+              <stop offset="100%" stopColor="#3e9b74" />
             </linearGradient>
             <linearGradient id="lp2-folha-direita" x1="0" y1="1" x2="1" y2="0">
-              <stop offset="0%" stopColor="#087f8c" />
-              <stop offset="100%" stopColor="#15917b" />
+              <stop offset="0%" stopColor="#1e6b4f" />
+              <stop offset="100%" stopColor="#3e9b74" />
             </linearGradient>
           </defs>
           <path
             d="M43 121C27 67 61 18 119 9"
             fill="none"
-            stroke="#15917b"
+            stroke="#3e9b74"
             strokeLinecap="round"
             strokeWidth="7"
             opacity="0.32"
@@ -189,7 +158,7 @@ export function LandingView({
             strokeWidth="3"
             opacity="0.38"
           />
-          <circle cx="128" cy="34" r="13" fill="#0b4f6c" />
+          <circle cx="128" cy="34" r="13" fill="#1e6b4f" />
           <path
             d="M124 54C105 78 97 108 105 145"
             fill="none"
@@ -209,14 +178,14 @@ export function LandingView({
         <div className="lp2-logo-subtitulo">FISIOTERAPIA</div>
       </div>
 
-      <h2 className="lp2-frase">Encontre a fisioterapeuta certa para você</h2>
-      <p className="lp2-sub">
+      <h2 className="lp2-frase lp2-reveal">Encontre a fisioterapeuta certa para você</h2>
+      <p className="lp2-sub lp2-reveal">
         Profissionais aprovadas pela plataforma, atendimento na clínica e em
         domicílio.
       </p>
 
       {estaLogado ? (
-        <div className="lp2-acoes">
+        <div className="lp2-acoes lp2-reveal">
           <button
             type="button"
             className="lp2-btn lp2-btn-principal"
@@ -226,7 +195,7 @@ export function LandingView({
           </button>
         </div>
       ) : (
-        <div className="lp2-acoes">
+        <div className="lp2-acoes lp2-reveal">
           <button
             type="button"
             className="lp2-btn lp2-btn-principal"
@@ -252,8 +221,7 @@ export function LandingView({
           <button
             type="button"
             className="lp2-btn lp2-btn-espera"
-            onClick={() => setEsperaAberta((v) => !v)}
-            aria-expanded={esperaAberta}
+            onClick={onListaEspera}
           >
             Entrar na lista de espera
           </button>
@@ -264,7 +232,7 @@ export function LandingView({
         </div>
       )}
 
-      <h3 className="lp2-titulo-fisios">Nossas fisioterapeutas</h3>
+      <h3 className="lp2-titulo-fisios lp2-reveal">Nossas fisioterapeutas</h3>
       {carregando ? (
         <p className="lp2-vazio">Carregando…</p>
       ) : fisios.length === 0 ? (
@@ -272,7 +240,7 @@ export function LandingView({
           Em breve, os perfis das nossas fisioterapeutas aqui.
         </p>
       ) : (
-        <div className="lp2-fisios">
+        <div className="lp2-fisios lp2-reveal">
           {fisios.map((fisio) => {
             const perfil = perfis[fisio.id];
             const areas = separarAreas(perfil?.especialidades);
@@ -350,101 +318,18 @@ export function LandingView({
         </button>
       </p>
 
-
-      {esperaAberta && !estaLogado && (
-        <section className="lp2-espera" aria-label="Lista de espera">
-          {esperaOk ? (
-            <p className="lp2-espera-ok" role="status">
-              Recebido! Quando abrir um horário, chamamos você no WhatsApp.
-            </p>
-          ) : (
-            <>
-              <h3>Lista de espera</h3>
-              <p>Preencha rapidinho. Não precisa criar conta.</p>
-              <label>
-                Seu nome
-                <input value={esperaNome} onChange={(e) => setEsperaNome(e.target.value)} autoComplete="name" placeholder="Nome" />
-              </label>
-              <label>
-                WhatsApp
-                <input
-                  value={esperaWhats}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    const d = validarWhatsAppBr(v);
-                    setEsperaWhats(d ? formatarWhatsAppBr(d) : v);
-                  }}
-                  inputMode="tel"
-                  autoComplete="tel"
-                  placeholder="(35) 9 9999-9999"
-                />
-              </label>
-              <label>
-                O que você procura?
-                <input value={esperaProcura} onChange={(e) => setEsperaProcura(e.target.value)} placeholder="Ex.: dor no joelho, pós-operatório, Pilates" />
-              </label>
-              <label>
-                Melhor horário
-                <select value={esperaHorario} onChange={(e) => setEsperaHorario(e.target.value as PreferenciaHorario)}>
-                  <option value="qualquer">Qualquer horário</option>
-                  <option value="manha">Manhã</option>
-                  <option value="tarde">Tarde</option>
-                  <option value="noite">Noite</option>
-                </select>
-              </label>
-              <label>
-                Cidade / bairro (se quiser)
-                <input value={esperaCidade} onChange={(e) => setEsperaCidade(e.target.value)} placeholder="Ex.: Itajubá, Centro" />
-              </label>
-              {esperaErro && <p className="lp2-espera-erro" role="alert">{esperaErro}</p>}
-              <button type="button" className="lp2-btn lp2-btn-principal" disabled={esperaEnviando} onClick={() => void enviarListaEspera()}>
-                {esperaEnviando ? 'Enviando…' : 'Quero entrar na lista'}
-              </button>
-            </>
-          )}
-        </section>
-      )}
-
-      <section className="lp2-conheca" aria-label="Conheça a Viver Melhor">
+      <section className="lp2-destaque-sobre lp2-reveal" aria-label="Conheça a Viver Melhor">
         <h3>Conheça a Viver Melhor</h3>
         <p>
-          Fisioterapia com cuidado e movimento, em Itajubá e região —
-          atendimento na clínica e em domicílio.
+          Como funciona o atendimento, as áreas atendidas e as respostas
+          para as dúvidas mais comuns.
         </p>
-        <h4>Como funciona</h4>
-        <ol>
-          <li><strong>Avaliação:</strong> a fisioterapeuta conhece seu caso e suas queixas.</li>
-          <li><strong>Plano de tratamento:</strong> vocês combinam objetivos e frequência das sessões.</li>
-          <li><strong>Sessões:</strong> tratamento acompanhado de perto, ajustando conforme sua evolução.</li>
-          <li><strong>Lembrete no WhatsApp:</strong> você recebe aviso da sessão e confirma pelo celular.</li>
-        </ol>
-        <h4>Áreas atendidas</h4>
-        <p>
-          Reabilitação ortopédica e neurológica, fisioterapia geriátrica,
-          cardiorrespiratória, pélvica, esportiva, Pilates clínico e
-          atendimento domiciliar. A área de cada profissional aparece no
-          cartão dela, aqui em cima.
-        </p>
-        <h4>Perguntas frequentes</h4>
-        <details>
-          <summary>Vocês atendem convênio?</summary>
-          <p>Trabalhamos com atendimento particular e com convênios selecionados. Chame no WhatsApp da clínica que confirmamos o seu caso.</p>
-        </details>
-        <details>
-          <summary>Atendem em domicílio?</summary>
-          <p>Sim, em Itajubá e região, conforme a agenda da fisioterapeuta.</p>
-        </details>
-        <details>
-          <summary>Como agendo?</summary>
-          <p>Toque em “Sou paciente” para criar sua conta, ou entre na lista de espera aqui em cima — sem cadastro — que chamamos você no WhatsApp quando abrir horário.</p>
-        </details>
-        <details>
-          <summary>Preciso de encaminhamento médico?</summary>
-          <p>Não é obrigatório para a avaliação. Se você tiver exames ou encaminhamento, traga: ajuda no plano de tratamento.</p>
-        </details>
+        <button type="button" className="lp2-btn lp2-btn-dourado" onClick={onSobre}>
+          Conhecer a Viver Melhor
+        </button>
       </section>
 
-      <footer className="lp2-rodape">
+      <footer className="lp2-rodape lp2-reveal">
         <strong>Viver Melhor Fisioterapia</strong>
         <nav className="lp2-rodape-links" aria-label="Contato da clínica">
           <a href={urlWhatsAppClinica()} target="_blank" rel="noreferrer">

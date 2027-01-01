@@ -15,6 +15,15 @@
   --radius: 18px;
   --radius-sm: 12px;
   --shadow-card: 0 8px 24px rgba(45, 42, 38, 0.05);
+  /* Paleta oficial da marca Viver Melhor (Paleta A, 2027-01-01):
+     verde + dourado. Uso por enquanto na página inicial e nas telas
+     públicas novas (lista de espera e Sobre); o restante do app segue
+     com as cores de sempre até uma rodada própria de troca. */
+  --marca-verde: #1e6b4f;
+  --marca-verde-vivo: #3e9b74;
+  --marca-dourado: #c9a24b;
+  --marca-areia: #f3ead8;
+  --marca-grafite: #22312b;
 }
 
 body {
@@ -2648,6 +2657,74 @@ tr:last-child td {
   margin: 0 auto;
   padding: 24px 4px 32px;
   text-align: center;
+  /* Degradê sutil verde → areia no topo da página */
+  background:
+    linear-gradient(180deg, var(--marca-areia) 0%, rgba(243, 234, 216, 0) 380px),
+    linear-gradient(180deg, rgba(62, 155, 116, 0.10) 0%, rgba(62, 155, 116, 0) 200px);
+  border-radius: 24px;
+}
+
+/* Animação suave ao rolar: as seções aparecem com fade + leve subida
+   quando entram na tela (classe "visivel" via IntersectionObserver). */
+.lp2-reveal {
+  opacity: 0;
+  transform: translateY(14px);
+  transition: opacity 0.6s ease, transform 0.6s ease;
+}
+.lp2-reveal.visivel {
+  opacity: 1;
+  transform: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lp2-reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+}
+
+/* Telas públicas próprias (lista de espera e Sobre) */
+.lp2-pagina { text-align: center; }
+.lp2-voltar {
+  display: flex;
+  width: fit-content;
+  align-items: center;
+  min-height: 48px;
+  padding: 10px 18px;
+  margin: 4px auto 10px 0;
+  border-radius: 12px;
+  border: 1.5px solid var(--marca-verde-vivo);
+  background: #fff;
+  color: var(--marca-verde);
+  font-size: 1rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.lp2-pagina-titulo {
+  margin: 8px 0 6px;
+  font-size: 1.6rem;
+  line-height: 1.25;
+  color: var(--marca-grafite);
+}
+
+/* Bloco de destaque do "Conheça a Viver Melhor" na página inicial */
+.lp2-destaque-sobre {
+  margin: 30px auto 0;
+  max-width: 460px;
+  padding: 22px 20px;
+  border: 1px solid var(--marca-dourado);
+  border-radius: 18px;
+  background: var(--marca-areia);
+  display: grid;
+  gap: 10px;
+  text-align: center;
+}
+.lp2-destaque-sobre h3 { margin: 0; font-size: 1.3rem; color: var(--marca-verde); }
+.lp2-destaque-sobre p { margin: 0; color: var(--marca-grafite); font-size: 1.02rem; line-height: 1.5; }
+.lp2-btn-dourado {
+  background: var(--marca-dourado);
+  border-color: transparent;
+  color: var(--marca-grafite);
 }
 .lp2-logo-wrap {
   width: min(380px, 92vw);
@@ -2662,7 +2739,7 @@ tr:last-child td {
   overflow: visible;
 }
 .lp2-logo-nome {
-  color: #0b5a72;
+  color: var(--marca-verde);
   font-family: Georgia, 'Times New Roman', serif;
   font-size: clamp(2.55rem, 12vw, 3.8rem);
   font-style: italic;
@@ -2672,7 +2749,7 @@ tr:last-child td {
 }
 .lp2-logo-subtitulo {
   margin-top: 9px;
-  color: #15917b;
+  color: var(--marca-verde-vivo);
   font-size: clamp(0.78rem, 3.6vw, 1rem);
   font-weight: 700;
   letter-spacing: 0.48em;
@@ -2682,7 +2759,7 @@ tr:last-child td {
   margin: 10px 0 6px;
   font-size: 1.45rem;
   line-height: 1.25;
-  color: #0b4f6c;
+  color: var(--marca-grafite);
 }
 .lp2-sub {
   margin: 0 auto 20px;
@@ -2703,23 +2780,23 @@ tr:last-child td {
   min-height: 56px;
   padding: 14px 18px;
   border-radius: 14px;
-  border: 1.5px solid #15917b;
+  border: 1.5px solid var(--marca-verde-vivo);
   background: #fff;
-  color: #0b4f6c;
+  color: var(--marca-verde);
   font-size: 1.05rem;
   font-weight: 700;
   text-decoration: none;
   cursor: pointer;
 }
 .lp2-btn-principal {
-  background: linear-gradient(135deg, #15917b, #0b6e8c);
+  background: linear-gradient(135deg, var(--marca-verde-vivo), var(--marca-verde));
   border-color: transparent;
   color: #fff;
 }
 .lp2-titulo-fisios {
   margin: 30px 0 12px;
   font-size: 1.15rem;
-  color: #0b4f6c;
+  color: var(--marca-verde);
   text-align: left;
 }
 .lp2-vazio {
@@ -2750,7 +2827,7 @@ tr:last-child td {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, #15917b, #0b6e8c);
+  background: linear-gradient(135deg, var(--marca-verde-vivo), var(--marca-verde));
   color: #fff;
   font-weight: 800;
   font-size: 1.05rem;
@@ -2771,7 +2848,7 @@ tr:last-child td {
   padding: 10px 14px;
   border-radius: 12px;
   border: none;
-  background: #15917b;
+  background: var(--marca-verde);
   color: #fff;
   font-weight: 700;
   cursor: pointer;
@@ -2785,7 +2862,7 @@ tr:last-child td {
   border: none;
   background: none;
   padding: 4px 2px;
-  color: #0b6e8c;
+  color: var(--marca-verde);
   font: inherit;
   font-weight: 700;
   cursor: pointer;
@@ -2795,7 +2872,7 @@ tr:last-child td {
   margin-top: 36px;
   padding-top: 20px;
   border-top: 1px solid var(--border);
-  color: #0b4f6c;
+  color: var(--marca-verde);
   font-size: 0.92rem;
 }
 .lp2-rodape-links {
@@ -2806,7 +2883,7 @@ tr:last-child td {
   margin-top: 10px;
 }
 .lp2-rodape-links a {
-  color: #0b6e8c;
+  color: var(--marca-verde);
   font-weight: 700;
   text-decoration: none;
   overflow-wrap: anywhere;
@@ -2994,27 +3071,27 @@ tr:last-child td {
   .agenda2-chip { min-height: 52px; }
 }
 
-/* Lista de espera sem login + Conheça a Viver Melhor (página de entrada) */
-.lp2-btn-espera { border-style: dashed; }
+/* Lista de espera sem login + Conheça a Viver Melhor (telas próprias) */
+.lp2-btn-espera { border-style: dashed; border-color: var(--marca-dourado); color: var(--marca-verde); }
 .lp2-espera-nota { margin: 0; color: var(--muted); font-size: 1rem; line-height: 1.45; }
 .lp2-espera {
   margin: 26px auto 0; max-width: 460px; text-align: left;
   padding: 20px; border: 1px solid var(--border); border-radius: 18px; background: #fff;
   display: grid; gap: 14px;
 }
-.lp2-espera h3 { margin: 0; font-size: 1.3rem; color: #0b4f6c; }
+.lp2-espera h3 { margin: 0; font-size: 1.3rem; color: var(--marca-verde); }
 .lp2-espera p { margin: 0; font-size: 1.05rem; color: var(--muted); }
-.lp2-espera label { display: grid; gap: 6px; font-size: 1.05rem; font-weight: 700; color: var(--text); }
+.lp2-espera label { display: grid; gap: 6px; font-size: 1.05rem; font-weight: 700; color: var(--marca-grafite); }
 .lp2-espera input, .lp2-espera select {
   min-height: 56px; padding: 12px 14px; font-size: 1.1rem;
   border: 1.5px solid var(--border); border-radius: 12px; background: #fff; color: var(--text);
   width: 100%; box-sizing: border-box;
 }
 .lp2-espera-erro { color: #b3261e !important; font-weight: 700; }
-.lp2-espera-ok { color: #15917b !important; font-weight: 800; font-size: 1.15rem !important; line-height: 1.5; }
-.lp2-conheca { margin: 34px auto 0; max-width: 560px; text-align: left; font-size: 1.08rem; line-height: 1.6; color: var(--text); }
-.lp2-conheca h3 { font-size: 1.35rem; color: #0b4f6c; margin: 0 0 8px; }
-.lp2-conheca h4 { font-size: 1.15rem; color: #0b4f6c; margin: 22px 0 6px; }
+.lp2-espera-ok { color: var(--marca-verde) !important; font-weight: 800; font-size: 1.15rem !important; line-height: 1.5; }
+.lp2-conheca { margin: 10px auto 0; max-width: 560px; text-align: left; font-size: 1.08rem; line-height: 1.6; color: var(--marca-grafite); }
+.lp2-conheca h3 { font-size: 1.35rem; color: var(--marca-verde); margin: 0 0 8px; }
+.lp2-conheca h4 { font-size: 1.15rem; color: var(--marca-verde); margin: 22px 0 6px; }
 .lp2-conheca p { margin: 0 0 10px; }
 .lp2-conheca ol { margin: 0; padding-left: 1.4em; display: grid; gap: 8px; }
 .lp2-conheca details { border: 1px solid var(--border); border-radius: 14px; background: #fff; padding: 14px 16px; margin-bottom: 10px; }
