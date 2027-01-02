@@ -2955,10 +2955,27 @@ tr:last-child td {
   z-index: -1;
   background: linear-gradient(
     180deg,
-    rgba(243, 234, 216, 0.90) 0%,
-    rgba(243, 234, 216, 0.86) 34%,
-    rgba(243, 234, 216, 0.90) 100%
+    rgba(243, 234, 216, 0.55) 0%,
+    rgba(243, 234, 216, 0.62) 50%,
+    rgba(243, 234, 216, 0.68) 100%
   );
+}
+
+/* Textos soltos sobre a colagem (títulos e rodapé fora dos cartões):
+   um halo areia suave atrás das letras mantém a leitura com o véu
+   mais leve, sem precisar escurecer o fundo de novo. */
+.lp2-colagem .lp2-titulo-fisios,
+.lp2-colagem .lp2-vazio,
+.lp2-colagem .lp2-rodape,
+.lp2-colagem .lp2-rodape-links a,
+.lp2-com-fundo .lp2-pagina-titulo,
+.lp2-com-fundo .lp2-sub,
+.lp2-mural-publico h1,
+.lp2-mural-publico h2,
+.lp2-mural-publico h3 {
+  text-shadow:
+    0 1px 8px rgba(243, 234, 216, 0.95),
+    0 0 3px rgba(243, 234, 216, 0.95);
 }
 
 /* Na página inicial, a colagem cobre toda a área abaixo do topo (hero),
