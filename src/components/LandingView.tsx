@@ -119,10 +119,10 @@ export function LandingView({
   const [perfis, setPerfis] = useState<Record<string, PerfilPublicoFisio>>({});
   const [perfilAberto, setPerfilAberto] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(true);
-  // Faixa de confiança recolhível: começa aberta (mais compacta que a
-  // versão fixa) e a pessoa pode recolher para a barrinha do título.
+  // Áreas de atuação no cartão de cada fisio: começam recolhidas
+  // (só o selo principal ao lado do rótulo) e expandem ao tocar.
   // Estado só na sessão da página, sem gravar nada.
-  const [confiancaAberta, setConfiancaAberta] = useState(true);
+  const [areasAbertas, setAreasAbertas] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     let ativo = true;
@@ -302,6 +302,7 @@ export function LandingView({
             const perfil = perfis[fisio.id];
             const areas = separarAreas(perfil?.especialidades);
             const aberto = perfilAberto === fisio.id;
+            const areasAberto = areasAbertas[fisio.id] ?? false;
             return (
             <article key={fisio.id} className="lp2-fisio-card">
               {perfil?.foto_url ? (
@@ -337,17 +338,45 @@ export function LandingView({
               )}
               {areas.length > 0 && (
                 <div className="lp2-areas-faixa">
-                  <span className="lp2-areas-rotulo">Áreas de atendimento</span>
-                  <span className="lp2-areas">
-                    {areas.map((area, indice) => (
-                      <span
-                        key={area}
-                        className={indice === 0 ? 'lp2-area-chip lp2-area-chip-principal' : 'lp2-area-chip'}
+                  <button
+                    type="button"
+                    className="lp2-areas-toggle"
+                    aria-expanded={areasAberto}
+                    aria-label={areasAberto ? 'Recolher áreas de atuação' : 'Ver todas as áreas de atuação'}
+                    onClick={() =>
+                      setAreasAbertas((anterior) => ({
+                        ...anterior,
+                        [fisio.id]: !areasAberto,
+                      }))
+                    }
+                  >
+                    <span className="lp2-areas-rotulo">Áreas de atuação</span>
+                    <span className="lp2-area-chip lp2-area-chip-principal">{areas[0]}</span>
+                    {areas.length > 1 && (
+                      <svg
+                        className={areasAberto ? 'lp2-areas-seta aberta' : 'lp2-areas-seta'}
+                        viewBox="0 0 24 24"
+                        aria-hidden="true"
+                        focusable="false"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.4"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
                       >
-                        {area}
-                      </span>
-                    ))}
-                  </span>
+                        <path d="m6 9 6 6 6-6" />
+                      </svg>
+                    )}
+                  </button>
+                  {areasAberto && areas.length > 1 && (
+                    <span className="lp2-areas">
+                      {areas.slice(1).map((area) => (
+                        <span key={area} className="lp2-area-chip">
+                          {area}
+                        </span>
+                      ))}
+                    </span>
+                  )}
                 </div>
               )}
               {perfil && aberto && (
@@ -369,41 +398,18 @@ export function LandingView({
         </div>
       )}
 
-      <section className="lp2-confianca lp2-reveal" aria-label="Por que confiar na Viver Melhor">
-        <button
-          type="button"
-          className="lp2-confianca-toggle"
-          aria-expanded={confiancaAberta}
-          onClick={() => setConfiancaAberta((aberta) => !aberta)}
-        >
-          <span>Por que confiar</span>
-          <svg
-            className={confiancaAberta ? 'lp2-confianca-seta aberta' : 'lp2-confianca-seta'}
-            viewBox="0 0 24 24"
-            aria-hidden="true"
-            focusable="false"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.4"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="m6 9 6 6 6-6" />
-          </svg>
-        </button>
-        {confiancaAberta && (
-          <div className="lp2-confianca-itens">
-            <span className="lp2-confianca-item">
-              <IconeEscudoCheck /> CREFITO verificado
-            </span>
-            <span className="lp2-confianca-item">
-              <IconeConversa /> Confirmação pelo WhatsApp
-            </span>
-            <span className="lp2-confianca-item">
-              <IconeCasa /> Na clínica ou na sua casa
-            </span>
-          </div>
-        )}
+      <section className="lp2-confianca lp2-reveal" aria-label="Confiança e atendimento">
+        <div className="lp2-confianca-itens">
+          <span className="lp2-confianca-item">
+            <IconeEscudoCheck /> CREFITO verificado
+          </span>
+          <span className="lp2-confianca-item">
+            <IconeConversa /> Confirmação pelo WhatsApp
+          </span>
+          <span className="lp2-confianca-item">
+            <IconeCasa /> Na clínica ou na sua casa
+          </span>
+        </div>
       </section>
 
       <div className="lp2-mural-acao">

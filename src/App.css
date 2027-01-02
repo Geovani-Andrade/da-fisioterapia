@@ -2862,40 +2862,15 @@ tr:last-child td {
   .lp2-faixa-frase { font-size: 1.45rem; }
 }
 
-/* Faixa de confiança recolhível: barrinha com o título "Por que confiar"
-   e uma seta; um toque recolhe para a barrinha, outro expande de volta.
-   Começa expandida, em altura mais compacta que a versão fixa antiga. */
+/* Faixa de confiança fixa e compacta: só os 3 itens, sem título,
+   sem seta e sem clique. */
 .lp2-confianca {
   margin: 18px auto 0;
-  padding: 6px 14px 10px;
+  padding: 10px 14px;
   background: #F3EAD8;
   border-radius: 14px;
   text-align: left;
 }
-.lp2-confianca-toggle {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  min-height: 40px;
-  padding: 4px 2px;
-  border: none;
-  background: none;
-  color: #1E6B4F;
-  font: inherit;
-  font-size: 0.9rem;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  cursor: pointer;
-}
-.lp2-confianca-seta {
-  width: 18px;
-  height: 18px;
-  flex: none;
-  transition: transform 0.25s ease;
-}
-.lp2-confianca-seta.aberta { transform: rotate(180deg); }
 .lp2-confianca-itens {
   display: flex;
   flex-wrap: wrap;
@@ -2955,10 +2930,27 @@ tr:last-child td {
   z-index: -1;
   background: linear-gradient(
     180deg,
-    rgba(243, 234, 216, 0.90) 0%,
-    rgba(243, 234, 216, 0.86) 34%,
-    rgba(243, 234, 216, 0.90) 100%
+    rgba(243, 234, 216, 0.55) 0%,
+    rgba(243, 234, 216, 0.62) 50%,
+    rgba(243, 234, 216, 0.68) 100%
   );
+}
+
+/* Textos soltos sobre a colagem (títulos e rodapé fora dos cartões):
+   um halo areia suave atrás das letras mantém a leitura com o véu
+   mais leve, sem precisar escurecer o fundo de novo. */
+.lp2-colagem .lp2-titulo-fisios,
+.lp2-colagem .lp2-vazio,
+.lp2-colagem .lp2-rodape,
+.lp2-colagem .lp2-rodape-links a,
+.lp2-com-fundo .lp2-pagina-titulo,
+.lp2-com-fundo .lp2-sub,
+.lp2-mural-publico h1,
+.lp2-mural-publico h2,
+.lp2-mural-publico h3 {
+  text-shadow:
+    0 1px 8px rgba(243, 234, 216, 0.95),
+    0 0 3px rgba(243, 234, 216, 0.95);
 }
 
 /* Na página inicial, a colagem cobre toda a área abaixo do topo (hero),
@@ -3371,7 +3363,8 @@ tr:last-child td {
   color: #0b5a46 !important; font-size: 0.8rem; font-weight: 600; line-height: 1.35;
 }
 /* Selos de áreas no cartão da fisio (página inicial): faixa de largura
-   total sob foto/nome/botões, com rótulo e a área principal em destaque */
+   total sob foto/nome/botões, recolhível — começa só com o rótulo
+   "Áreas de atuação", o selo principal em destaque e a seta */
 .lp2-areas-faixa {
   flex-basis: 100%; width: 100%; box-sizing: border-box;
   display: grid; gap: 8px;
@@ -3383,6 +3376,20 @@ tr:last-child td {
   letter-spacing: 0.14em; text-transform: uppercase;
   color: var(--marca-verde);
 }
+/* Rótulo das áreas recolhível: recolhido mostra só o selo principal
+   ao lado do rótulo e da seta; tocar expande os demais selos. */
+.lp2-areas-toggle {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px;
+  width: 100%; padding: 2px 0;
+  border: none; background: none;
+  font: inherit; text-align: left; cursor: pointer;
+}
+.lp2-areas-seta {
+  width: 16px; height: 16px; flex: none;
+  color: var(--marca-verde);
+  transition: transform 0.25s ease;
+}
+.lp2-areas-seta.aberta { transform: rotate(180deg); }
 .lp2-areas-faixa .lp2-areas { margin-top: 0; gap: 8px; }
 .lp2-areas-faixa .lp2-area-chip {
   padding: 6px 12px;
