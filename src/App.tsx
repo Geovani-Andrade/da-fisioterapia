@@ -5,6 +5,7 @@ import { AgendaView } from './components/AgendaView';
 import { FisiosPendentesView } from './components/FisiosPendentesView';
 import { listarFisiosPendentes } from './services/clinicaService';
 import { LandingView } from './components/LandingView';
+import { FundoColagem } from './components/FundoColagem';
 import { ListaEsperaView } from './components/ListaEsperaView';
 import { LoginView, type ModoAcesso } from './components/LoginView';
 import { SobreView } from './components/SobreView';
@@ -1231,7 +1232,15 @@ export function App() {
                 />
               )}
               {abaAtiva === 'tributario' && ehFisioterapeuta && <SimuladorTributarioView />}
-              {abaAtiva === 'mural' && <MuralView />}
+              {/* Mural público (deslogado) ganha o fundo em colagem das
+                  telas públicas; logado, é tela de trabalho e fica limpo. */}
+              {abaAtiva === 'mural' && estaLogado && <MuralView />}
+              {abaAtiva === 'mural' && !estaLogado && (
+                <div className="lp2-mural-publico">
+                  <FundoColagem />
+                  <MuralView />
+                </div>
+              )}
               {abaAtiva === 'whatsapp' && ehFisioterapeuta && <WhatsAppView />}
               {abaAtiva === 'notas_fiscais' && ehFisioterapeuta && <NotasFiscaisView />}
               {abaAtiva === 'meu_perfil' && ehFisioterapeuta && <MeuPerfilFisioView />}

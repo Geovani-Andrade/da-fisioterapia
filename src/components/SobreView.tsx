@@ -1,17 +1,31 @@
 import { useRevealOnScroll } from '../utils/useReveal';
+import { FundoColagem } from './FundoColagem';
 
 interface SobreViewProps {
   onVoltar: () => void;
 }
 
-// Tela própria "Conheça a Viver Melhor" (antes era uma seção no meio da
-// página inicial). Os textos são os mesmos de antes; só mudaram o lugar
-// e a apresentação.
+const AREAS_ATUACAO = [
+  'Geriátrica (idosos)',
+  'Ortopédica e traumatológica',
+  'Neurológica adulto e pediátrica',
+  'Cardiorrespiratória',
+  'Saúde da mulher',
+  'Pélvica',
+  'Esportiva',
+  'Pilates clínico',
+  'Atendimento domiciliar',
+];
+
+// Tela própria "Conheça a Viver Melhor": conteúdo em três blocos —
+// Nosso atendimento, Áreas de atuação e Dúvidas frequentes — em itens
+// curtos, sobre o mesmo fundo em colagem das outras telas públicas.
 export function SobreView({ onVoltar }: SobreViewProps) {
   const raizRef = useRevealOnScroll<HTMLElement>();
 
   return (
-    <section className="lp2 lp2-pagina" ref={raizRef}>
+    <section className="lp2 lp2-pagina lp2-com-fundo" ref={raizRef}>
+      <FundoColagem />
       <button type="button" className="lp2-voltar" onClick={onVoltar}>
         ← Voltar
       </button>
@@ -25,21 +39,24 @@ export function SobreView({ onVoltar }: SobreViewProps) {
       </div>
 
       <section className="lp2-conheca lp2-reveal" aria-label="Conheça a Viver Melhor">
-        <h4>Como funciona</h4>
-        <ol>
-          <li><strong>Avaliação:</strong> a fisioterapeuta conhece seu caso e suas queixas.</li>
-          <li><strong>Plano de tratamento:</strong> vocês combinam objetivos e frequência das sessões.</li>
-          <li><strong>Sessões:</strong> tratamento acompanhado de perto, ajustando conforme sua evolução.</li>
-          <li><strong>Lembrete no WhatsApp:</strong> você recebe aviso da sessão e confirma pelo celular.</li>
-        </ol>
-        <h4>Áreas atendidas</h4>
-        <p>
-          Reabilitação ortopédica e neurológica, fisioterapia geriátrica,
-          cardiorrespiratória, pélvica, esportiva, Pilates clínico e
-          atendimento domiciliar. A área de cada profissional aparece no
-          cartão dela, na página inicial.
+        <h4>Nosso atendimento</h4>
+        <ul className="lp2-lista">
+          <li>Avaliação completa na primeira sessão</li>
+          <li>Plano de tratamento feito para o seu caso</li>
+          <li>Sessões na clínica ou na sua casa, em Itajubá e região</li>
+          <li>Lembrete e confirmação pelo WhatsApp, sem precisar ligar</li>
+        </ul>
+        <h4>Áreas de atuação</h4>
+        <span className="lp2-areas">
+          {AREAS_ATUACAO.map((area) => (
+            <span key={area} className="lp2-area-chip">{area}</span>
+          ))}
+        </span>
+        <p className="lp2-conheca-nota">
+          A área de cada fisioterapeuta aparece no cartão dela, na página
+          inicial.
         </p>
-        <h4>Perguntas frequentes</h4>
+        <h4>Dúvidas frequentes</h4>
         <details>
           <summary>Vocês atendem convênio?</summary>
           <p>Trabalhamos com atendimento particular e com convênios selecionados. Chame no WhatsApp da clínica que confirmamos o seu caso.</p>

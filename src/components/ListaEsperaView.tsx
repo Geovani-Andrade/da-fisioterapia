@@ -6,6 +6,7 @@ import {
   type PreferenciaHorario,
 } from '../services/clinicaService';
 import { useRevealOnScroll } from '../utils/useReveal';
+import { FundoColagem } from './FundoColagem';
 
 interface ListaEsperaViewProps {
   onVoltar: () => void;
@@ -50,7 +51,8 @@ export function ListaEsperaView({ onVoltar }: ListaEsperaViewProps) {
   }
 
   return (
-    <section className="lp2 lp2-pagina" ref={raizRef}>
+    <section className="lp2 lp2-pagina lp2-com-fundo" ref={raizRef}>
+      <FundoColagem />
       <button type="button" className="lp2-voltar" onClick={onVoltar}>
         ← Voltar
       </button>

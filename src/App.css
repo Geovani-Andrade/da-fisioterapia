@@ -2862,12 +2862,41 @@ tr:last-child td {
   .lp2-faixa-frase { font-size: 1.45rem; }
 }
 
-/* Faixa de confiança: 3 garantias curtas abaixo das fisioterapeutas */
+/* Faixa de confiança recolhível: barrinha com o título "Por que confiar"
+   e uma seta; um toque recolhe para a barrinha, outro expande de volta.
+   Começa expandida, em altura mais compacta que a versão fixa antiga. */
 .lp2-confianca {
-  margin: 26px auto 0;
-  padding: 14px 18px;
+  margin: 18px auto 0;
+  padding: 6px 14px 10px;
   background: #F3EAD8;
   border-radius: 14px;
+  text-align: left;
+}
+.lp2-confianca-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 40px;
+  padding: 4px 2px;
+  border: none;
+  background: none;
+  color: #1E6B4F;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.lp2-confianca-seta {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  transition: transform 0.25s ease;
+}
+.lp2-confianca-seta.aberta { transform: rotate(180deg); }
+.lp2-confianca-itens {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
@@ -2893,14 +2922,155 @@ tr:last-child td {
   color: #1E6B4F;
 }
 @media (max-width: 640px) {
-  .lp2-confianca {
+  .lp2-confianca-itens {
     flex-direction: column;
     align-items: flex-start;
-    gap: 8px;
-    padding: 14px 16px;
+    gap: 6px;
   }
   .lp2-confianca-item { padding: 2px 0; white-space: normal; }
   .lp2-confianca-item + .lp2-confianca-item { border-left: none; }
+}
+
+/* Fundo em colagem de fotos (telas públicas): mosaico de fotos lado a
+   lado com véu areia bem translúcido por cima. Os cartões seguem sólidos
+   (branco) sobre a colagem; o véu garante a leitura dos textos. */
+.lp2-colagem-fundo {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(4, 1fr);
+  overflow: hidden;
+}
+.lp2-colagem-fundo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.lp2-colagem-veu {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(
+    180deg,
+    rgba(243, 234, 216, 0.90) 0%,
+    rgba(243, 234, 216, 0.86) 34%,
+    rgba(243, 234, 216, 0.90) 100%
+  );
+}
+
+/* Na página inicial, a colagem cobre toda a área abaixo do topo (hero),
+   que continua com a foto única de sempre. Espaçamentos entre as seções
+   menores que os da versão de fundo liso. */
+.lp2-colagem {
+  position: relative;
+  isolation: isolate;
+  margin: 12px -4px -32px;
+  padding: 14px 10px 24px;
+  border-radius: 24px;
+  overflow: hidden;
+  background: var(--marca-areia);
+}
+@media (min-width: 821px) {
+  .lp2-colagem { margin: 12px -14px -32px; padding: 18px 16px 28px; }
+}
+.lp2-colagem .lp2-titulo-fisios { margin-top: 2px; }
+.lp2-colagem .lp2-confianca { margin-top: 16px; }
+.lp2-colagem .lp2-faixa-pilates { margin-top: 20px; }
+.lp2-colagem .lp2-destaque-sobre { margin-top: 20px; }
+.lp2-colagem .lp2-rodape { margin-top: 22px; padding-top: 16px; }
+
+/* Telas públicas próprias (Conheça e lista de espera) com a colagem
+   cobrindo a página inteira, atrás do título e dos cartões. */
+.lp2-com-fundo {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.lp2-com-fundo .lp2-conheca {
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 20px;
+  margin-top: 14px;
+}
+.lp2-com-fundo .lp2-conheca h4:first-of-type { margin-top: 0; }
+
+/* Mural público (visitante deslogado): mesmo fundo em colagem, em coluna
+   de leitura. O mural de quem está logado não usa este invólucro. */
+.lp2-mural-publico {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 16px 12px 22px;
+  border-radius: 24px;
+  background: var(--marca-areia);
+  text-align: left;
+}
+
+/* "Já tenho conta · Entrar" do topo, destacado em pílula sobre a foto
+   do hero (o repetido do fim da página foi removido). */
+.lp2-entrar-topo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 14px auto 2px;
+  color: var(--marca-areia);
+  font-size: 0.98rem;
+  font-weight: 600;
+  text-shadow: 0 1px 8px rgba(34, 49, 43, 0.55);
+}
+.lp2-entrar-btn {
+  min-height: 48px;
+  padding: 10px 28px;
+  border: none;
+  border-radius: 999px;
+  background: rgba(243, 234, 216, 0.96);
+  color: var(--marca-verde);
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(34, 49, 43, 0.35);
+}
+
+/* "Ver o mural" como botão de verdade, na mesma largura dos demais
+   botões da página inicial. */
+.lp2-mural-acao {
+  display: grid;
+  max-width: 420px;
+  margin: 16px auto 0;
+}
+
+/* Conheça: itens curtos com marcador de confirmação verde */
+.lp2-lista {
+  list-style: none;
+  margin: 0 0 4px;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.lp2-lista li {
+  position: relative;
+  padding-left: 26px;
+}
+.lp2-lista li::before {
+  content: '✓';
+  position: absolute;
+  left: 2px;
+  top: 0;
+  color: var(--marca-verde-vivo);
+  font-weight: 800;
+}
+.lp2-conheca-nota {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 0.98rem;
 }
 
 .lp2-logo-wrap {
