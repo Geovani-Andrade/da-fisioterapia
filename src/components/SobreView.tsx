@@ -19,7 +19,7 @@ const AREAS_ATUACAO = [
 
 // Tela própria "Conheça a Viver Melhor": conteúdo em três blocos —
 // Nosso atendimento, Áreas de atuação e Dúvidas frequentes — em itens
-// curtos, sobre o mesmo fundo em colagem das outras telas públicas.
+// curtos, sobre o mesmo fundo em grade de quadros das telas públicas.
 export function SobreView({ onVoltar }: SobreViewProps) {
   const raizRef = useRevealOnScroll<HTMLElement>();
 
