@@ -13,6 +13,7 @@ import {
 } from '../utils/contato';
 import { separarAreas } from '../utils/areasAtuacao';
 import { useRevealOnScroll } from '../utils/useReveal';
+import { FundoColagem } from './FundoColagem';
 
 interface LandingViewProps {
   estaLogado: boolean;
@@ -118,6 +119,10 @@ export function LandingView({
   const [perfis, setPerfis] = useState<Record<string, PerfilPublicoFisio>>({});
   const [perfilAberto, setPerfilAberto] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(true);
+  // Faixa de confiança recolhível: começa aberta (mais compacta que a
+  // versão fixa) e a pessoa pode recolher para a barrinha do título.
+  // Estado só na sessão da página, sem gravar nada.
+  const [confiancaAberta, setConfiancaAberta] = useState(true);
 
   useEffect(() => {
     let ativo = true;
@@ -221,12 +226,12 @@ export function LandingView({
       </p>
 
       {!estaLogado && (
-        <p className="lp2-entrar lp2-reveal">
-          Já tenho conta ·{' '}
-          <button type="button" className="lp2-link" onClick={onEntrar}>
+        <div className="lp2-entrar-topo lp2-reveal">
+          <span>Já tenho conta</span>
+          <button type="button" className="lp2-entrar-btn" onClick={onEntrar}>
             Entrar
           </button>
-        </p>
+        </div>
       )}
 
       {estaLogado ? (
@@ -278,6 +283,11 @@ export function LandingView({
       )}
         </div>
       </div>
+
+      {/* Daqui para baixo, o fundo é a colagem de fotos com véu areia:
+          os cartões continuam sólidos por cima dela. */}
+      <div className="lp2-colagem">
+      <FundoColagem />
 
       <h3 className="lp2-titulo-fisios lp2-reveal">Nossas fisioterapeutas</h3>
       {carregando ? (
@@ -360,34 +370,51 @@ export function LandingView({
       )}
 
       <section className="lp2-confianca lp2-reveal" aria-label="Por que confiar na Viver Melhor">
-        <span className="lp2-confianca-item">
-          <IconeEscudoCheck /> CREFITO verificado
-        </span>
-        <span className="lp2-confianca-item">
-          <IconeConversa /> Confirmação pelo WhatsApp
-        </span>
-        <span className="lp2-confianca-item">
-          <IconeCasa /> Na clínica ou na sua casa
-        </span>
+        <button
+          type="button"
+          className="lp2-confianca-toggle"
+          aria-expanded={confiancaAberta}
+          onClick={() => setConfiancaAberta((aberta) => !aberta)}
+        >
+          <span>Por que confiar</span>
+          <svg
+            className={confiancaAberta ? 'lp2-confianca-seta aberta' : 'lp2-confianca-seta'}
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+            focusable="false"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="m6 9 6 6 6-6" />
+          </svg>
+        </button>
+        {confiancaAberta && (
+          <div className="lp2-confianca-itens">
+            <span className="lp2-confianca-item">
+              <IconeEscudoCheck /> CREFITO verificado
+            </span>
+            <span className="lp2-confianca-item">
+              <IconeConversa /> Confirmação pelo WhatsApp
+            </span>
+            <span className="lp2-confianca-item">
+              <IconeCasa /> Na clínica ou na sua casa
+            </span>
+          </div>
+        )}
       </section>
 
-      {!estaLogado && (
-        <p className="lp2-entrar">
-          Já tenho conta ·{' '}
-          <button type="button" className="lp2-link" onClick={onEntrar}>
-            Entrar
-          </button>
-        </p>
-      )}
-      <p className="lp2-entrar">
-        <button type="button" className="lp2-link" onClick={onMural}>
+      <div className="lp2-mural-acao">
+        <button type="button" className="lp2-btn" onClick={onMural}>
           Ver o mural
         </button>
-      </p>
+      </div>
 
       <section
         className="lp2-faixa-pilates lp2-reveal"
-        aria-label="Pilates e reabilitação"
+        aria-label="Cuidado em todas as fases da vida"
       >
         <img
           className="lp2-faixa-foto"
@@ -397,7 +424,7 @@ export function LandingView({
         />
         <div className="lp2-faixa-veil" aria-hidden="true" />
         <p className="lp2-faixa-frase">
-          Cuidado em todas as fases da vida — do Pilates à reabilitação
+          Cuidado em todas as fases da vida
         </p>
       </section>
 
@@ -436,6 +463,7 @@ export function LandingView({
           <a href={`mailto:${EMAIL_CLINICA}`}><IconeEmail /> {EMAIL_CLINICA}</a>
         </nav>
       </footer>
+      </div>
     </section>
   );
 }
