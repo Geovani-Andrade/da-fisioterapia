@@ -200,9 +200,8 @@ export function LandingView({
 
       {!estaLogado && (
         <div className="lp2-entrar-topo lp2-reveal">
-          <span>Já tenho conta</span>
           <button type="button" className="lp2-entrar-btn" onClick={onEntrar}>
-            Entrar
+            Já tenho conta · Entrar
           </button>
         </div>
       )}
@@ -257,8 +256,8 @@ export function LandingView({
         </div>
       </div>
 
-      {/* Daqui para baixo, o fundo é a grade de quadros de fotos em
-          força total (sem véu): os cartões continuam sólidos por cima. */}
+      {/* Daqui para baixo, o fundo é a grade de quadros de fotos com
+          o véu claro de ~40%: os cartões continuam sólidos por cima. */}
       <div className="lp2-colagem">
       <FundoColagem />
 
