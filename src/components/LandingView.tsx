@@ -58,33 +58,6 @@ function IconeWhatsApp() {
   );
 }
 
-function IconeEscudoCheck() {
-  return (
-    <svg className="lp2-confianca-icone" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M12 3l7 3v5c0 4.6-3 7.7-7 9-4-1.3-7-4.4-7-9V6l7-3z" />
-      <path d="m9 11.5 2.2 2.2L15.5 9.4" />
-    </svg>
-  );
-}
-
-function IconeConversa() {
-  return (
-    <svg className="lp2-confianca-icone" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-      <path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm5.2 14.2c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.4-.7-2.9-1.2-4.7-4.1-4.9-4.3-.1-.2-1.1-1.5-1.1-2.9s.7-2 1-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.9 2.1c.1.2.1.4 0 .6l-.4.6-.4.5c-.1.1-.3.3-.1.6.2.3.8 1.4 1.8 2.2 1.2 1.1 2.3 1.5 2.6 1.6.3.1.5.1.7-.1l1-1.2c.2-.3.4-.2.7-.1l2.1 1c.3.2.5.3.6.4 0 .1 0 .7-.2 1.3Z"/>
-    </svg>
-  );
-}
-
-function IconeCasa() {
-  return (
-    <svg className="lp2-confianca-icone" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="m3 11 9-8 9 8" />
-      <path d="M5 9.5V21h14V9.5" />
-      <path d="M9.5 21v-6h5v6" />
-    </svg>
-  );
-}
-
 function IconeInstagram() {
   return (
     <svg className="lp2-rodape-icone" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth="2">
@@ -284,8 +257,8 @@ export function LandingView({
         </div>
       </div>
 
-      {/* Daqui para baixo, o fundo é a colagem de fotos com véu areia:
-          os cartões continuam sólidos por cima dela. */}
+      {/* Daqui para baixo, o fundo é a grade de quadros de fotos em
+          força total (sem véu): os cartões continuam sólidos por cima. */}
       <div className="lp2-colagem">
       <FundoColagem />
 
@@ -330,7 +303,7 @@ export function LandingView({
               {!estaLogado && (
                 <button
                   type="button"
-                  className="lp2-fisio-btn"
+                  className="lp2-fisio-btn lp2-fisio-btn-paciente"
                   onClick={() => onSouPaciente(fisio.id)}
                 >
                   Quero ser paciente
@@ -398,20 +371,6 @@ export function LandingView({
         </div>
       )}
 
-      <section className="lp2-confianca lp2-reveal" aria-label="Confiança e atendimento">
-        <div className="lp2-confianca-itens">
-          <span className="lp2-confianca-item">
-            <IconeEscudoCheck /> CREFITO verificado
-          </span>
-          <span className="lp2-confianca-item">
-            <IconeConversa /> Confirmação pelo WhatsApp
-          </span>
-          <span className="lp2-confianca-item">
-            <IconeCasa /> Na clínica ou na sua casa
-          </span>
-        </div>
-      </section>
-
       <div className="lp2-mural-acao">
         <button type="button" className="lp2-btn" onClick={onMural}>
           Ver o mural
@@ -468,6 +427,9 @@ export function LandingView({
           </a>
           <a href={`mailto:${EMAIL_CLINICA}`}><IconeEmail /> {EMAIL_CLINICA}</a>
         </nav>
+        <p className="lp2-rodape-copy">
+          © {new Date().getFullYear()} Viver Melhor Fisioterapia
+        </p>
       </footer>
       </div>
     </section>

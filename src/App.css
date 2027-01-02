@@ -24,6 +24,13 @@
   --marca-dourado: #c9a24b;
   --marca-areia: #f3ead8;
   --marca-grafite: #22312b;
+  /* O site é claro por desenho: sem isto, navegadores em modo escuro
+     pintam o fundo da página (e a área além do conteúdo) de preto. */
+  color-scheme: light;
+}
+
+html {
+  background-color: var(--bg);
 }
 
 body {
@@ -2665,21 +2672,29 @@ tr:last-child td {
 }
 
 /* Animação suave ao rolar: as seções aparecem com fade + leve subida
-   quando entram na tela (classe "visivel" via IntersectionObserver). */
+   quando entram na tela (classe "visivel" via IntersectionObserver).
+   FAIL-SAFE: o conteúdo nasce visível; só esconde quem está dentro de
+   um contêiner com "lp2-reveal-on" — classe que o hook só aplica
+   quando o observador está ativo e confirmou que vai revelar. Se
+   qualquer elo falhar, a página aparece inteira, sem buracos. */
 .lp2-reveal {
-  opacity: 0;
-  transform: translateY(14px);
   transition: opacity 0.6s ease, transform 0.6s ease;
 }
-.lp2-reveal.visivel {
+.lp2-reveal-on .lp2-reveal {
+  opacity: 0;
+  transform: translateY(14px);
+}
+.lp2-reveal-on .lp2-reveal.visivel {
   opacity: 1;
   transform: none;
 }
 @media (prefers-reduced-motion: reduce) {
   .lp2-reveal {
+    transition: none;
+  }
+  .lp2-reveal-on .lp2-reveal {
     opacity: 1;
     transform: none;
-    transition: none;
   }
 }
 
@@ -2816,7 +2831,11 @@ tr:last-child td {
   .lp2-hero-foto { object-position: center 32%; }
 }
 
-/* Faixa temática Pilates/idosos: foto de fundo com frase de destaque */
+/* Faixa temática Pilates/idosos: foto de fundo com frase de destaque.
+   O fundo da faixa é areia: enquanto a foto carrega (ou se ela falhar),
+   aparece claro — nunca preto. E o enquadramento mira nas pessoas:
+   a foto tem um teto preto na parte de cima, então o corte antigo em
+   30% mostrava justamente o teto, parecendo um bloco preto vazando. */
 .lp2-faixa-pilates {
   position: relative;
   margin: 30px auto 0;
@@ -2827,6 +2846,7 @@ tr:last-child td {
   display: flex;
   align-items: flex-end;
   text-align: left;
+  background: var(--marca-areia);
 }
 .lp2-faixa-foto {
   position: absolute;
@@ -2834,7 +2854,7 @@ tr:last-child td {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center 30%;
+  object-position: center 68%;
   z-index: -2;
 }
 .lp2-faixa-veil {
@@ -2862,83 +2882,30 @@ tr:last-child td {
   .lp2-faixa-frase { font-size: 1.45rem; }
 }
 
-/* Faixa de confiança fixa e compacta: só os 3 itens, sem título,
-   sem seta e sem clique. */
-.lp2-confianca {
-  margin: 18px auto 0;
-  padding: 10px 14px;
-  background: #F3EAD8;
-  border-radius: 14px;
-  text-align: left;
-}
-.lp2-confianca-itens {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  align-items: center;
-}
-.lp2-confianca-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 20px;
-  color: #22312B;
-  font-size: 0.95rem;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.lp2-confianca-item + .lp2-confianca-item {
-  border-left: 1px solid rgba(201, 162, 75, 0.55);
-}
-.lp2-confianca-icone {
-  width: 20px;
-  height: 20px;
-  flex: none;
-  color: #1E6B4F;
-}
-@media (max-width: 640px) {
-  .lp2-confianca-itens {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 6px;
-  }
-  .lp2-confianca-item { padding: 2px 0; white-space: normal; }
-  .lp2-confianca-item + .lp2-confianca-item { border-left: none; }
-}
-
-/* Fundo em colagem de fotos (telas públicas): mosaico de fotos lado a
-   lado com véu areia bem translúcido por cima. Os cartões seguem sólidos
-   (branco) sobre a colagem; o véu garante a leitura dos textos. */
+/* Fundo em grade de quadros de fotos (telas públicas): quadros
+   quadrados grandes lado a lado, sem vão e SEM véu — as fotos em
+   força total, estilo vitrine da Oakberry. Os cartões seguem sólidos
+   (branco) por cima da grade; atrás da grade, enquanto as fotos
+   carregam, o invólucro mostra o areia da marca, nunca preto. */
 .lp2-colagem-fundo {
   position: absolute;
   inset: 0;
   z-index: -2;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  grid-template-rows: repeat(4, 1fr);
+  align-content: start;
   overflow: hidden;
 }
 .lp2-colagem-fundo img {
   display: block;
   width: 100%;
-  height: 100%;
+  aspect-ratio: 1 / 1;
   object-fit: cover;
 }
-.lp2-colagem-veu {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: linear-gradient(
-    180deg,
-    rgba(243, 234, 216, 0.55) 0%,
-    rgba(243, 234, 216, 0.62) 50%,
-    rgba(243, 234, 216, 0.68) 100%
-  );
-}
 
-/* Textos soltos sobre a colagem (títulos e rodapé fora dos cartões):
-   um halo areia suave atrás das letras mantém a leitura com o véu
-   mais leve, sem precisar escurecer o fundo de novo. */
+/* Textos soltos sobre a grade de fotos (títulos e rodapé fora dos
+   cartões): um halo areia atrás das letras mantém a leitura sobre
+   as fotos em força total, sem precisar escurecer o fundo. */
 .lp2-colagem .lp2-titulo-fisios,
 .lp2-colagem .lp2-vazio,
 .lp2-colagem .lp2-rodape,
@@ -2950,12 +2917,13 @@ tr:last-child td {
 .lp2-mural-publico h3 {
   text-shadow:
     0 1px 8px rgba(243, 234, 216, 0.95),
-    0 0 3px rgba(243, 234, 216, 0.95);
+    0 0 3px rgba(243, 234, 216, 0.95),
+    0 0 18px rgba(243, 234, 216, 0.9);
 }
 
-/* Na página inicial, a colagem cobre toda a área abaixo do topo (hero),
-   que continua com a foto única de sempre. Espaçamentos entre as seções
-   menores que os da versão de fundo liso. */
+/* Na página inicial, a grade de quadros cobre toda a área abaixo do
+   topo (hero), que continua com a foto única de sempre. Espaçamentos
+   entre as seções menores que os da versão de fundo liso. */
 .lp2-colagem {
   position: relative;
   isolation: isolate;
@@ -2969,17 +2937,18 @@ tr:last-child td {
   .lp2-colagem { margin: 12px -14px -32px; padding: 18px 16px 28px; }
 }
 .lp2-colagem .lp2-titulo-fisios { margin-top: 2px; }
-.lp2-colagem .lp2-confianca { margin-top: 16px; }
 .lp2-colagem .lp2-faixa-pilates { margin-top: 20px; }
 .lp2-colagem .lp2-destaque-sobre { margin-top: 20px; }
 .lp2-colagem .lp2-rodape { margin-top: 22px; padding-top: 16px; }
 
-/* Telas públicas próprias (Conheça e lista de espera) com a colagem
-   cobrindo a página inteira, atrás do título e dos cartões. */
+/* Telas públicas próprias (Conheça e lista de espera) com a grade de
+   quadros cobrindo a página inteira, atrás do título e dos cartões.
+   O fundo areia é a base enquanto os quadros carregam. */
 .lp2-com-fundo {
   position: relative;
   isolation: isolate;
   overflow: hidden;
+  background: var(--marca-areia);
 }
 .lp2-com-fundo .lp2-conheca {
   background: rgba(255, 255, 255, 0.94);
@@ -2990,8 +2959,9 @@ tr:last-child td {
 }
 .lp2-com-fundo .lp2-conheca h4:first-of-type { margin-top: 0; }
 
-/* Mural público (visitante deslogado): mesmo fundo em colagem, em coluna
-   de leitura. O mural de quem está logado não usa este invólucro. */
+/* Mural público (visitante deslogado): mesmo fundo em grade de quadros,
+   em coluna de leitura. O mural de quem está logado não usa este
+   invólucro. */
 .lp2-mural-publico {
   position: relative;
   isolation: isolate;
@@ -3159,8 +3129,8 @@ tr:last-child td {
   flex-wrap: wrap;
 }
 .lp2-avatar {
-  width: 52px;
-  height: 52px;
+  width: 62px;
+  height: 62px;
   border-radius: 50%;
   flex: none;
   display: flex;
@@ -3191,6 +3161,11 @@ tr:last-child td {
   color: #fff;
   font-weight: 700;
   cursor: pointer;
+}
+/* "Quero ser paciente" em linha própria de largura total: antes ele
+   ocupava metade da linha e deixava um vazio ao lado. */
+.lp2-fisio-btn-paciente {
+  flex-basis: 100%;
 }
 .lp2-entrar {
   margin: 22px 0 0;
@@ -3226,6 +3201,11 @@ tr:last-child td {
   font-weight: 700;
   text-decoration: none;
   overflow-wrap: anywhere;
+}
+.lp2-rodape-copy {
+  margin: 12px 0 0;
+  font-size: 0.85rem;
+  color: var(--marca-verde);
 }
 
 /* =========================================================
@@ -3309,7 +3289,9 @@ tr:last-child td {
   }
 }
 
-.lp2-avatar-foto { object-fit: cover; }
+/* Foto circular da fisio: enquadramento um pouco acima do centro,
+   para o rosto não ficar colado na borda de cima do círculo. */
+.lp2-avatar-foto { object-fit: cover; object-position: center 20%; }
 .lp2-perfil-detalhe { flex-basis: 100%; text-align: left; font-size: .9rem; }
 .lp2-perfil-detalhe p { margin: 6px 0; }
 
@@ -3339,7 +3321,7 @@ tr:last-child td {
 .mp2 .lp2-fisio-card { width: 100%; box-sizing: border-box; }
 .mp2 .lp2-perfil-detalhe { flex-basis: 100%; display: grid; gap: 8px; }
 .mp2 .lp2-perfil-detalhe p { margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
-.lp2-avatar-foto { object-fit: cover; }
+.lp2-avatar-foto { object-fit: cover; object-position: center 20%; }
 
 /* Áreas de atuação — checkboxes do perfil e selos no cartão público */
 .mp2-areas { margin: 0; padding: 0; border: 0; min-width: 0; }
@@ -3379,13 +3361,14 @@ tr:last-child td {
 /* Rótulo das áreas recolhível: recolhido mostra só o selo principal
    ao lado do rótulo e da seta; tocar expande os demais selos. */
 .lp2-areas-toggle {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px;
-  width: 100%; padding: 2px 0;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 10px 12px;
+  width: 100%; padding: 4px 0;
   border: none; background: none;
   font: inherit; text-align: left; cursor: pointer;
 }
 .lp2-areas-seta {
   width: 16px; height: 16px; flex: none;
+  margin-left: auto;
   color: var(--marca-verde);
   transition: transform 0.25s ease;
 }
