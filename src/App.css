@@ -2883,10 +2883,11 @@ tr:last-child td {
 }
 
 /* Fundo em grade de quadros de fotos (telas públicas): quadros
-   quadrados grandes lado a lado, sem vão e SEM véu — as fotos em
-   força total, estilo vitrine da Oakberry. Os cartões seguem sólidos
-   (branco) por cima da grade; atrás da grade, enquanto as fotos
-   carregam, o invólucro mostra o areia da marca, nunca preto. */
+   quadrados grandes lado a lado, sem vão, estilo vitrine da Oakberry.
+   Sobre a grade vai um VÉU CLARO de ~40% (areia translúcido): as
+   fotos continuam reconhecíveis, mas clarinhas e calmas. Os cartões
+   seguem sólidos (branco) por cima da grade; atrás da grade, enquanto
+   as fotos carregam, o invólucro mostra o areia da marca, nunca preto. */
 .lp2-colagem-fundo {
   position: absolute;
   inset: 0;
@@ -2902,23 +2903,54 @@ tr:last-child td {
   aspect-ratio: 1 / 1;
   object-fit: cover;
 }
+/* Véu claro da grade: camada areia a 40% sobre os quadros do fundo
+   (z-index -1, acima das fotos em -2 e abaixo do conteúdo). Clareia
+   SÓ o fundo — fotos dentro dos cartões e a foto do topo (hero) não
+   passam por esta camada e ficam como estão. */
+.lp2-colagem-veu {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: rgba(243, 234, 216, 0.4);
+  pointer-events: none;
+}
 
-/* Textos soltos sobre a grade de fotos (títulos e rodapé fora dos
-   cartões): um halo areia atrás das letras mantém a leitura sobre
-   as fotos em força total, sem precisar escurecer o fundo. */
+/* Textos soltos sobre a grade de fotos: em vez de só um halo atrás
+   das letras, cada texto ganha uma PLAQUINHA de fundo areia quase
+   sólida, arredondada e com respiro — a leitura fica fácil sobre
+   qualquer foto, mesmo com o véu claro da grade. Os cartões que já
+   têm fundo próprio não usam estas regras. */
+.lp2-placa-texto,
 .lp2-colagem .lp2-titulo-fisios,
 .lp2-colagem .lp2-vazio,
-.lp2-colagem .lp2-rodape,
-.lp2-colagem .lp2-rodape-links a,
 .lp2-com-fundo .lp2-pagina-titulo,
 .lp2-com-fundo .lp2-sub,
 .lp2-mural-publico h1,
 .lp2-mural-publico h2,
+.lp2-mural-publico h2 + p,
 .lp2-mural-publico h3 {
-  text-shadow:
-    0 1px 8px rgba(243, 234, 216, 0.95),
-    0 0 3px rgba(243, 234, 216, 0.95),
-    0 0 18px rgba(243, 234, 216, 0.9);
+  background: rgba(243, 234, 216, 0.92);
+  border-radius: 12px;
+  padding: 8px 14px;
+  box-shadow: 0 2px 10px rgba(34, 49, 43, 0.12);
+}
+/* Títulos e mensagens soltos são blocos: a plaquinha ocupa a largura
+   do bloco, como um cartão fino sobre a grade. */
+.lp2-colagem .lp2-titulo-fisios,
+.lp2-com-fundo .lp2-pagina-titulo,
+.lp2-mural-publico h1,
+.lp2-mural-publico h2,
+.lp2-mural-publico h3 {
+  display: block;
+}
+.lp2-com-fundo .lp2-sub {
+  display: block;
+  max-width: 480px;
+  margin-left: auto;
+  margin-right: auto;
+}
+.lp2-colagem .lp2-vazio {
+  display: block;
 }
 
 /* Na página inicial, a grade de quadros cobre toda a área abaixo do
@@ -2940,6 +2972,17 @@ tr:last-child td {
 .lp2-colagem .lp2-faixa-pilates { margin-top: 20px; }
 .lp2-colagem .lp2-destaque-sobre { margin-top: 20px; }
 .lp2-colagem .lp2-rodape { margin-top: 22px; padding-top: 16px; }
+/* Na página inicial, o rodapé inteiro (nome da clínica, contatos e ©)
+   vira UM bloco único com fundo areia quase sólido sobre a grade —
+   nada de letras soltas sobre as fotos. A borda de cima da regra
+   geral do rodapé some aqui dentro, porque o bloco já separa. */
+.lp2-colagem .lp2-rodape {
+  background: rgba(243, 234, 216, 0.94);
+  border-top: none;
+  border-radius: 16px;
+  padding: 18px 16px 16px;
+  box-shadow: 0 2px 10px rgba(34, 49, 43, 0.12);
+}
 
 /* Telas públicas próprias (Conheça e lista de espera) com a grade de
    quadros cobrindo a página inteira, atrás do título e dos cartões.
@@ -2974,18 +3017,15 @@ tr:last-child td {
   text-align: left;
 }
 
-/* "Já tenho conta · Entrar" do topo, destacado em pílula sobre a foto
-   do hero (o repetido do fim da página foi removido). */
+/* "Já tenho conta · Entrar" do topo: UMA pílula só, com a frase
+   inteira clicável e destacada sobre a foto do hero (antes só o
+   "Entrar" era botão e o "Já tenho conta" ficava em texto simples
+   ao lado). O repetido do fim da página foi removido. */
 .lp2-entrar-topo {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
   margin: 14px auto 2px;
-  color: var(--marca-areia);
-  font-size: 0.98rem;
-  font-weight: 600;
-  text-shadow: 0 1px 8px rgba(34, 49, 43, 0.55);
 }
 .lp2-entrar-btn {
   min-height: 48px;
